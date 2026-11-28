@@ -3,11 +3,12 @@ import { h, mount, toast } from "./dom.js";
 import { call, on } from "./bridge-client.js";
 import { getState, setState, applyTheme } from "./state.js";
 import { route, setGuard, start, navigate } from "./router.js";
-import { bind } from "./hotkeys.js";
+import { bind, getScope, setScope } from "./hotkeys.js";
 import { renderLogin } from "./pages/login.js";
 import { renderFirstAccess } from "./pages/first-access.js";
 import { refreshDashboard, isDashboardMounted, initDashboardEvents } from "./pages/dashboard.js";
 import { renderCaixa } from "./pages/caixa.js";
+import { renderPdv, unmountPdv } from "./pages/pdv.js";
 import { renderServico } from "./pages/servico.js";
 import {
   mountShell, isShellMounted, unmountShell, renderHome, renderPlaceholder, toggleFullscreen, marcarAtivo,
@@ -45,7 +46,11 @@ async function logout() {
   navigate("/login");
 }
 
-async function comShell(render) {
+async function comShell(render, manterEscopoPdv = false) {
+  if (!manterEscopoPdv && getScope() === "pdv") {
+    unmountPdv();
+    setScope(null);
+  }
   if (!isShellMounted()) {
     mount(app, h("div", { class: "boot" }, "Abrindo…"));
     await mountShell(app, { onLogout: logout });
@@ -94,6 +99,12 @@ route("/m/:slug", ({ slug }) => {
   return comShell(() => renderPlaceholder("m", slug));
 });
 route("/t/:slug", ({ slug }) => {
+  if (slug === "vender") {
+    return comShell(() => {
+      marcarAtivo("#/t/vender");
+      renderPdv(document.getElementById("content"));
+    }, true);
+  }
   if (slug === "servico") {
     return comShell(() => {
       marcarAtivo("#/t/servico");
