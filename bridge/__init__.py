@@ -30,11 +30,14 @@ __all__ = [
     "EstokeBridge",
     "envelope_fail",
     "envelope_ok",
+    "publico",
+    "requer_permissao",
     "safe_call",
     "to_jsonable",
 ]
 
 PERFIS_MULTI_LOJA = frozenset({"admin", "gerente"})
+_CAMPOS_SESSAO_PROIBIDOS = frozenset({"usuario_id", "loja_id", "operador", "operador_id", "user_id"})
 
 
 class BridgeError(Exception):
@@ -114,23 +117,98 @@ def envelope_fail(code: str, message: str) -> dict:
     return {"ok": False, "data": None, "error": {"code": str(code), "message": str(message)}}
 
 
+def _mapear_excecao(exc: Exception, origem: str) -> dict:
+    """Converte exceção interna ou de domínio para o envelope de erro padrão da bridge."""
+    if isinstance(exc, BridgeError):
+        return envelope_fail(exc.code, exc.message)
+    if isinstance(exc, PermissionError):
+        return envelope_fail("PERMISSION_DENIED", str(exc) or "Permissão negada.")
+    if isinstance(exc, ValueError):
+        logger.info("Bridge %s: entrada inválida: %s", origem, exc)
+        return envelope_fail("INVALID_INPUT", str(exc) or "Entrada inválida.")
+    if isinstance(exc, TypeError):
+        logger.info("Bridge %s: parâmetros inválidos: %s", origem, exc)
+        return envelope_fail("INVALID_INPUT", "Parâmetros inválidos.")
+    logger.exception("Bridge %s: erro interno", origem, exc_info=exc)
+    return envelope_fail("INTERNAL_ERROR", "Erro interno. Consulte o log.")
+
+
+def _sanitizar_valor(valor: Any, campos_ignorados: set[str]) -> Any:
+    if isinstance(valor, dict):
+        limpo: dict[Any, Any] = {}
+        for k, v in valor.items():
+            if isinstance(k, str) and k in _CAMPOS_SESSAO_PROIBIDOS:
+                campos_ignorados.add(k)
+                continue
+            limpo[k] = _sanitizar_valor(v, campos_ignorados)
+        return limpo
+    if isinstance(valor, list):
+        return [_sanitizar_valor(v, campos_ignorados) for v in valor]
+    if isinstance(valor, tuple):
+        return tuple(_sanitizar_valor(v, campos_ignorados) for v in valor)
+    return valor
+
+
+def _sanitizar_argumentos(func: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Remove campos controlados pela sessão vindos do JS e registra aviso sem vazar valores."""
+    campos_ignorados: set[str] = set()
+    permitir_loja_kw = func.__name__ == "set_loja_ativa"
+    new_args = tuple(args[:1]) + tuple(_sanitizar_valor(a, campos_ignorados) for a in args[1:]) if args and hasattr(args[0], "_session") else tuple(_sanitizar_valor(a, campos_ignorados) for a in args)
+    new_kwargs: dict[str, Any] = {}
+    for k, v in kwargs.items():
+        if k in _CAMPOS_SESSAO_PROIBIDOS and not (permitir_loja_kw and k == "loja_id"):
+            campos_ignorados.add(k)
+            continue
+        new_kwargs[k] = _sanitizar_valor(v, campos_ignorados)
+    if campos_ignorados:
+        logger.warning(
+            "Bridge %s: campo(s) controlado(s) pela sessão ignorado(s) (%s).",
+            func.__name__,
+            ", ".join(sorted(campos_ignorados)),
+        )
+    return new_args, new_kwargs
+
+
+def publico(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Marca método da bridge como acessível sem login/permissão prévia."""
+    func._bridge_access = "publico"
+    func._bridge_permissao = None
+    return func
+
+
+def requer_permissao(chave: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Exige sessão autenticada e permissão ``chave`` via ``AuthService.tem_permissao``."""
+    from services.auth_service import AuthService, CHAVES_PERMISSAO_VALIDAS
+
+    if chave not in CHAVES_PERMISSAO_VALIDAS:
+        raise ValueError(f"Chave de permissão desconhecida na bridge: {chave!r}")
+
+    def _decorator(func: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(func)
+        def _wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            user = self._session.require_user()
+            auth = AuthService(self._db, self._config)
+            if not auth.tem_permissao(user, chave):
+                raise PermissionError(f"Seu perfil não possui permissão para esta operação ({chave}).")
+            return func(self, *args, **kwargs)
+
+        _wrapper._bridge_access = "protegido"
+        _wrapper._bridge_permissao = chave
+        return _wrapper
+
+    return _decorator
+
+
 def safe_call(func: Callable[..., Any]) -> Callable[..., dict]:
-    """Decorador: executa ``func`` e devolve sempre o envelope, sem vazar stacktrace."""
+    """Decorador: sanitiza campos de sessão, executa ``func`` e devolve sempre o envelope."""
 
     @functools.wraps(func)
     def _wrapper(*args: Any, **kwargs: Any) -> dict:
         try:
-            return envelope_ok(func(*args, **kwargs))
-        except BridgeError as exc:
-            return envelope_fail(exc.code, exc.message)
-        except PermissionError as exc:
-            return envelope_fail("PERMISSION_DENIED", str(exc) or "Permissão negada.")
-        except (ValueError, TypeError) as exc:
-            logger.info("Bridge %s: entrada inválida: %s", func.__name__, exc)
-            return envelope_fail("INVALID_INPUT", str(exc) or "Entrada inválida.")
-        except Exception:
-            logger.exception("Bridge %s: erro interno", func.__name__)
-            return envelope_fail("INTERNAL_ERROR", "Erro interno. Detalhes registrados no log do sistema.")
+            args_limpos, kwargs_limpos = _sanitizar_argumentos(func, args, kwargs)
+            return envelope_ok(func(*args_limpos, **kwargs_limpos))
+        except Exception as exc:
+            return _mapear_excecao(exc, func.__name__)
 
     return _wrapper
 
@@ -246,93 +324,115 @@ class EstokeBridge:
 
     # -- utilitário --
     @safe_call
+    @publico
     def ping(self) -> dict:
         return {"pong": True}
 
     # -- app_bridge --
     @safe_call
+    @publico
     def get_bootstrap(self) -> dict:
         return self._app.get_bootstrap()
 
     @safe_call
+    @publico
     def get_theme(self) -> str:
         return self._app.get_theme()
 
     @safe_call
+    @publico
     def set_theme(self, theme: str) -> str:
         return self._app.set_theme(theme)
 
     @safe_call
+    @requer_permissao("vender")
     def list_lojas(self) -> dict:
         return self._app.list_lojas()
 
     @safe_call
+    @requer_permissao("ver_config")
     def set_loja_ativa(self, loja_id: Any) -> dict:
         return self._app.set_loja_ativa(loja_id)
 
     @safe_call
+    @publico
     def toggle_fullscreen(self) -> dict:
         return self._app.toggle_fullscreen()
 
     @safe_call
+    @publico
     def get_sidebar_menu(self) -> dict:
         return self._app.get_sidebar_menu()
 
     @safe_call
+    @publico
     def check_updates_status(self) -> dict:
         return self._app.check_updates_status()
 
     # -- dashboard_bridge --
     @safe_call
+    @requer_permissao("vender")
     def get_resumo(self, periodo: Any = "30d") -> dict:
         return self._dash.get_resumo(periodo)
 
     @safe_call
+    @requer_permissao("vender")
     def get_graficos(self, periodo: Any = "30d") -> dict:
         return self._dash.get_graficos(periodo)
 
     @safe_call
+    @requer_permissao("ver_relatorio")
     def list_metas(self) -> list:
         return self._dash.list_metas()
 
     @safe_call
+    @requer_permissao("ver_relatorio")
     def create_meta(self, titulo: Any, prazo: Any = None, descricao: Any = "") -> dict:
         return self._dash.create_meta(titulo, prazo, descricao)
 
     @safe_call
+    @requer_permissao("ver_relatorio")
     def toggle_meta(self, meta_id: Any) -> dict:
         return self._dash.toggle_meta(meta_id)
 
     @safe_call
+    @requer_permissao("ver_relatorio")
     def delete_meta(self, meta_id: Any) -> dict:
         return self._dash.delete_meta(meta_id)
 
     @safe_call
+    @requer_permissao("vender")
     def get_alertas(self) -> dict:
         return self._dash.get_alertas()
 
     # -- auth_bridge --
     @safe_call
+    @publico
     def get_first_access_catalog(self) -> dict:
         return self._auth.get_first_access_catalog()
 
     @safe_call
+    @publico
     def complete_first_access(self, nicho: str, aceite_termos: Any = False) -> dict:
         return self._auth.complete_first_access(nicho, aceite_termos)
 
     @safe_call
+    @publico
     def login(self, login: str, senha: str) -> dict:
         return self._auth.login(login, senha)
 
     @safe_call
+    @publico
     def logout(self) -> dict:
         return self._auth.logout()
 
     @safe_call
+    @publico
     def get_current_session(self) -> dict:
         return self._auth.get_current_session()
 
     @safe_call
+    @requer_permissao("vender")
     def autorizar_supervisor(
         self, login: str, senha: str, acao: str, motivo: str = "", exigir_motivo: Any = False
     ) -> dict:

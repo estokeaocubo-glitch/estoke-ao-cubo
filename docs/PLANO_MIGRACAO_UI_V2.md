@@ -111,6 +111,8 @@ Migrar tela a tela, cada sublote com bridge + página + testes e aprovação do 
 
 ## Diretrizes visuais
 
+> **Paleta oficial única (`web/styles/tokens.css`):** a paleta escura `#060b16`/`#00d4ff` de rascunhos anteriores está **descontinuada**. Todo novo componente ou tela deve usar exclusivamente os tokens abaixo.
+
 - **Light**: canvas `#F0F0F5`, glass `rgba(255,255,255,0.84)`, sólido `#FFFFFF`, texto `#001D39` /
   `#4A607A`, CTA `#0A4174` (hover `#062F56`), borda `1px rgba(0,29,57,0.09)`.
 - **Dark** (`[data-theme="dark"]`): canvas `#12151C`, glass `rgba(28,33,44,0.78)`, sólido `#1B202C`,

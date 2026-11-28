@@ -75,6 +75,8 @@ PERMISSAO_MAP: dict[str, str] = {
     "LEITOR RÁPIDO": "vender",
 }
 
+CHAVES_PERMISSAO_VALIDAS: frozenset[str] = frozenset(PERMISSAO_MAP.values()) | frozenset({"remover"})
+
 
 class AuthService:
     """Centraliza autenticação, controle de acesso RBAC e autorização de supervisor."""
@@ -108,6 +110,8 @@ class AuthService:
         if not perfil:
             return False
         chave = self.PERMISSAO_MAP.get(botao, "")
+        if not chave and botao in CHAVES_PERMISSAO_VALIDAS:
+            chave = botao
         if not chave:
             return perfil == "admin"
         return bool(self.db.usuario_tem_permissao(perfil, chave))

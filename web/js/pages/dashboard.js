@@ -81,13 +81,23 @@ export async function refreshDashboard({ skeleton = false, silencioso = false } 
   if (estado !== atual || gen !== estado.gen || !estado.root.isConnected) return false;
   estado.root.removeAttribute("aria-busy");
 
-  const falha = [resumo, graficos, alertas, metas].find((r) => !r.ok);
+  const falha = [resumo, graficos, alertas].find((r) => !r.ok);
   if (falha) {
     if (falha.error?.code === "NOT_AUTHENTICATED") return false;
     desenharErro(estado, falha.error?.message || "Não foi possível carregar o painel.");
     return false;
   }
-  desenharPainel(estado, resumo.data, graficos.data, alertas.data, metas.data);
+  let metasData = metas.ok ? metas.data : [];
+  if (!metas.ok) {
+    if (metas.error?.code === "NOT_AUTHENTICATED") return false;
+    if (metas.error?.code === "PERMISSION_DENIED") {
+      metasData = { restrito: true, mensagem: metas.error?.message || "Acesso restrito a gerentes e administradores." };
+    } else {
+      desenharErro(estado, metas.error?.message || "Não foi possível carregar o painel.");
+      return false;
+    }
+  }
+  desenharPainel(estado, resumo.data, graficos.data, alertas.data, metasData);
   return true;
 }
 
@@ -401,6 +411,14 @@ function cardAlertas(a) {
 // Metas
 // ---------------------------------------------------------------------------
 function cardMetas(metas) {
+  if (metas && !Array.isArray(metas) && metas.restrito) {
+    return h(
+      "article",
+      { class: "card glass span-7", id: "card-metas" },
+      h("div", { class: "card-title" }, "Metas"),
+      vazio("Acesso restrito", metas.mensagem || "Disponível para gerentes e administradores.")
+    );
+  }
   const lista = h("ul", { class: "metas-list" });
   const titulo = h("input", { class: "input", type: "text", maxlength: "120", placeholder: "Nova meta (ex.: vender 50 kits)", "aria-label": "Título da meta" });
   const prazo = h("input", { class: "input input-prazo", type: "date", "aria-label": "Prazo da meta" });
