@@ -19,7 +19,9 @@ import decimal
 import functools
 import logging
 import math
+import secrets
 import threading
+import time
 from typing import Any, Callable, Optional
 
 logger = logging.getLogger("EstokeAoCubo.bridge")
@@ -37,7 +39,9 @@ __all__ = [
 ]
 
 PERFIS_MULTI_LOJA = frozenset({"admin", "gerente"})
+GRANT_TTL_SEGUNDOS = 60.0
 _CAMPOS_SESSAO_PROIBIDOS = frozenset({"usuario_id", "loja_id", "operador", "operador_id", "user_id"})
+_CHAVES_TETO_GRANT = frozenset({"valor", "desconto", "desconto_pct", "limite", "total"})
 
 
 class BridgeError(Exception):
@@ -217,24 +221,142 @@ def safe_call(func: Callable[..., Any]) -> Callable[..., dict]:
 # Estado de sessão (thread-safe: o pywebview chama a js_api em threads)
 # ---------------------------------------------------------------------------
 
-class BridgeSession:
-    """Usuário autenticado e loja ativa da janela web."""
+def _normalizar_contexto_grant(contexto: Any) -> dict[str, Any]:
+    """Valida e normaliza o contexto de um grant de supervisor em ``Decimal`` quando numérico."""
+    if contexto is None:
+        return {}
+    if not isinstance(contexto, dict):
+        raise ValueError("Contexto do grant deve ser um objeto (dict).")
+    norm: dict[str, Any] = {}
+    for k, v in contexto.items():
+        chave = str(k).strip()
+        if not chave or chave in {"motivo", "exigir_motivo"}:
+            continue
+        if chave in _CHAVES_TETO_GRANT:
+            try:
+                dec = decimal.Decimal(str(v))
+            except (decimal.InvalidOperation, ValueError, TypeError) as exc:
+                raise ValueError(f"Valor inválido em contexto['{chave}'].") from exc
+            if not dec.is_finite() or dec < decimal.Decimal("0"):
+                raise ValueError(f"Valor negativo ou não finito em contexto['{chave}'].")
+            norm[chave] = dec
+        else:
+            norm[chave] = v
+    return norm
 
-    def __init__(self) -> None:
+
+class BridgeSession:
+    """Usuário autenticado, loja ativa e grants temporários de supervisor da janela web."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._lock = threading.RLock()
         self._user: Optional[dict] = None
         self._loja_ativa_id: Optional[int] = None
         self._fullscreen = False
+        self._clock = clock
+        self._grants: dict[str, dict[str, Any]] = {}
 
     def start(self, user: dict) -> None:
         with self._lock:
             self._user = dict(user)
             self._loja_ativa_id = int(user.get("loja_id") or 1)
+            self._grants.clear()
 
     def clear(self) -> None:
         with self._lock:
             self._user = None
             self._loja_ativa_id = None
+            self._grants.clear()
+
+    def criar_grant(
+        self,
+        acao: str,
+        autorizado_por: dict[str, Any],
+        contexto: Any = None,
+        ttl_s: Optional[float] = None,
+    ) -> str:
+        """Registra um grant efêmero e de uso único na sessão, retornando apenas ``grant_id``."""
+        acao_limpa = str(acao or "").strip()
+        if not acao_limpa:
+            raise ValueError("Ação do grant não informada.")
+        ctx_norm = _normalizar_contexto_grant(contexto)
+        ttl = GRANT_TTL_SEGUNDOS if ttl_s is None else float(ttl_s)
+        grant_id = secrets.token_urlsafe(16)
+        with self._lock:
+            self._grants[grant_id] = {
+                "id": grant_id,
+                "acao": acao_limpa,
+                "contexto": ctx_norm,
+                "autorizado_por": {
+                    "approved": True,
+                    "supervisor_id": autorizado_por.get("supervisor_id"),
+                    "supervisor_nome": autorizado_por.get("supervisor_nome"),
+                    "supervisor_perfil": autorizado_por.get("supervisor_perfil"),
+                    "motivo": autorizado_por.get("motivo") or "",
+                },
+                "expira_em": float(self._clock()) + ttl,
+                "usado": False,
+            }
+        return grant_id
+
+    def consumir_grant(
+        self,
+        acao: str,
+        grant_id: Any = None,
+        contexto: Any = None,
+    ) -> dict[str, Any]:
+        """
+        Valida e consome atomicamente um grant de supervisor.
+
+        Gerente/admin autenticados na sessão têm isenção decidida no servidor.
+        """
+        user = self.require_user()
+        perfil = str(user.get("perfil") or "")
+        if perfil in PERFIS_MULTI_LOJA:
+            return {
+                "approved": True,
+                "isento": True,
+                "supervisor_id": user.get("id"),
+                "supervisor_nome": user.get("nome") or "Supervisor",
+                "supervisor_perfil": perfil,
+                "motivo": "Operador gerente/admin isento.",
+            }
+
+        acao_limpa = str(acao or "").strip()
+        gid = str(grant_id or "").strip()
+        if not gid:
+            raise PermissionError("Autorização de supervisor obrigatória para esta operação.")
+        ctx_req = _normalizar_contexto_grant(contexto)
+
+        with self._lock:
+            grant = self._grants.get(gid)
+            if grant is None:
+                raise PermissionError("Autorização de supervisor inválida ou inexistente.")
+            if grant["usado"]:
+                raise PermissionError("Autorização de supervisor já utilizada.")
+            if float(self._clock()) > grant["expira_em"]:
+                raise PermissionError("Autorização de supervisor expirada.")
+            if grant["acao"] != acao_limpa:
+                raise PermissionError("Autorização emitida para outra operação.")
+
+            ctx_grant = grant["contexto"]
+            for chave, val_req in ctx_req.items():
+                if chave in _CHAVES_TETO_GRANT:
+                    if chave not in ctx_grant:
+                        raise PermissionError(f"Autorização não cobre limite de '{chave}'.")
+                    if val_req > ctx_grant[chave]:
+                        raise PermissionError(f"Valor de '{chave}' excede o autorizado pelo supervisor.")
+                elif chave in ctx_grant and str(ctx_grant[chave]) != str(val_req):
+                    raise PermissionError(f"Contexto divergente para '{chave}'.")
+            for chave, val_grant in ctx_grant.items():
+                if chave not in _CHAVES_TETO_GRANT and chave not in ctx_req:
+                    raise PermissionError(f"Contexto obrigatório ausente para '{chave}'.")
+
+            grant["usado"] = True
+            auth_info = dict(grant["autorizado_por"])
+            auth_info["isento"] = False
+            auth_info["grant_id"] = gid
+            return auth_info
 
     @property
     def user(self) -> Optional[dict]:
@@ -434,6 +556,12 @@ class EstokeBridge:
     @safe_call
     @requer_permissao("vender")
     def autorizar_supervisor(
-        self, login: str, senha: str, acao: str, motivo: str = "", exigir_motivo: Any = False
+        self,
+        login: str,
+        senha: str,
+        acao: str,
+        contexto: Any = None,
+        motivo: str = "",
+        exigir_motivo: Any = False,
     ) -> dict:
-        return self._auth.autorizar_supervisor(login, senha, acao, motivo, exigir_motivo)
+        return self._auth.autorizar_supervisor(login, senha, acao, contexto, motivo, exigir_motivo)

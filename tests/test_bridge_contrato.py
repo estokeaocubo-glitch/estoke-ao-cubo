@@ -203,3 +203,53 @@ class TestEnvelopeSeguro:
         assert "banco_privado" not in err["message"]
         assert "Traceback" not in str(res)
         assert any(r.exc_info is not None for r in caplog.records)
+
+
+class TestGrantsSupervisor:
+    def test_grant_valido_uso_unico_expirado_acao_valor_sem_grant_e_gerente_isento(self, bridge, isolated_db):
+        assert isolated_db.adicionar_usuario("Caixa Grant", "caixa_g", SENHA_FORTE, perfil="caixa", loja_id=1)[0]
+        assert isolated_db.adicionar_usuario("Gerente Grant", "gerente_g", SENHA_FORTE, perfil="gerente", loja_id=1)[0]
+
+        relogio = [1000.0]
+        bridge._session._clock = lambda: relogio[0]
+
+        _ok(bridge.login("caixa_g", SENHA_FORTE))
+
+        # 1) Sem grant (caixa/vendedor) -> falha
+        with pytest.raises(PermissionError):
+            bridge._session.consumir_grant("sangria", grant_id=None, contexto={"valor": "50.00"})
+
+        # 2) Grant válido -> retorna apenas grant_id ao JS e consome no servidor
+        res_g1 = _ok(bridge.autorizar_supervisor("gerente_g", SENHA_FORTE, "sangria", {"valor": "100.00"}))
+        assert set(res_g1) == {"grant_id"}
+        auth1 = bridge._session.consumir_grant("sangria", grant_id=res_g1["grant_id"], contexto={"valor": "80.00"})
+        assert auth1["approved"] is True
+        assert auth1["isento"] is False
+        assert auth1["supervisor_perfil"] == "gerente"
+
+        # 3) Reutilizado -> falha
+        with pytest.raises(PermissionError, match="utilizada"):
+            bridge._session.consumir_grant("sangria", grant_id=res_g1["grant_id"], contexto={"valor": "80.00"})
+
+        # 4) Expirado (> 60s) -> falha
+        res_g2 = _ok(bridge.autorizar_supervisor("gerente_g", SENHA_FORTE, "sangria", {"valor": "100.00"}))
+        relogio[0] += 61.0
+        with pytest.raises(PermissionError, match="expirada"):
+            bridge._session.consumir_grant("sangria", grant_id=res_g2["grant_id"], contexto={"valor": "50.00"})
+
+        # 5) Outra ação -> falha
+        res_g3 = _ok(bridge.autorizar_supervisor("gerente_g", SENHA_FORTE, "gaveta", {"valor": "0"}))
+        with pytest.raises(PermissionError, match="outra operação"):
+            bridge._session.consumir_grant("cancelar_venda", grant_id=res_g3["grant_id"])
+
+        # 6) Valor acima do autorizado -> falha
+        res_g4 = _ok(bridge.autorizar_supervisor("gerente_g", SENHA_FORTE, "desconto_excedido", {"desconto_pct": "15.0"}))
+        with pytest.raises(PermissionError, match="excede"):
+            bridge._session.consumir_grant("desconto_excedido", grant_id=res_g4["grant_id"], contexto={"desconto_pct": "20.0"})
+
+        # 7) Gerente logado -> isento sem precisar de grant_id
+        _ok(bridge.login("gerente_g", SENHA_FORTE))
+        auth_ger = bridge._session.consumir_grant("sangria", grant_id=None, contexto={"valor": "500.00"})
+        assert auth_ger["approved"] is True
+        assert auth_ger["isento"] is True
+        assert auth_ger["supervisor_perfil"] == "gerente"

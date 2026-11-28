@@ -122,18 +122,36 @@ class AuthBridge:
 
     # ------------------------------------------------------------------
     def autorizar_supervisor(
-        self, login: str, senha: str, acao: str, motivo: str = "", exigir_motivo: Any = False
+        self,
+        login: str,
+        senha: str,
+        acao: str,
+        contexto: Any = None,
+        motivo: str = "",
+        exigir_motivo: Any = False,
     ) -> dict:
         self._root._session.require_user()
         acao_limpa = str(acao or "").strip()
         if not acao_limpa:
             raise ValueError("Ação não informada.")
+
+        # Compatibilidade com chamada posicional legada (acao, motivo, exigir_motivo)
+        ctx_dict = None
+        motivo_eff = motivo or ""
+        exigir_eff = bool(exigir_motivo)
+        if isinstance(contexto, str) and not motivo_eff:
+            motivo_eff = contexto
+        elif isinstance(contexto, dict):
+            ctx_dict = contexto
+            if not motivo_eff and "motivo" in contexto:
+                motivo_eff = str(contexto.get("motivo") or "")
+            if not exigir_eff and "exigir_motivo" in contexto:
+                exigir_eff = bool(contexto.get("exigir_motivo"))
+        elif contexto is not None:
+            raise ValueError("Contexto da autorização deve ser um objeto JSON.")
+
         resultado = self._auth_service().autorizar_supervisor(
-            login, senha, acao_limpa, motivo=motivo or "", exigir_motivo=bool(exigir_motivo)
+            login, senha, acao_limpa, motivo=motivo_eff, exigir_motivo=exigir_eff
         )
-        return {
-            "approved": bool(resultado.get("approved")),
-            "supervisor_nome": resultado.get("supervisor_nome"),
-            "supervisor_perfil": resultado.get("supervisor_perfil"),
-            "motivo": resultado.get("motivo") or "",
-        }
+        grant_id = self._root._session.criar_grant(acao_limpa, resultado, contexto=ctx_dict)
+        return {"grant_id": grant_id}

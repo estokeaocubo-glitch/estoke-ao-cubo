@@ -266,13 +266,12 @@ class TestAuth:
         _fail(bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, "cancelar_venda"), "NOT_AUTHENTICATED")
         _logar_admin(bridge)
 
-        aprovado = _ok(bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, "cancelar_venda", "teste", True))
-        assert aprovado["approved"] is True
-        assert aprovado["supervisor_perfil"] in ("admin", "gerente")
-        assert aprovado["motivo"] == "teste"
+        aprovado = _ok(bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, "cancelar_venda", {"venda_id": 1}, "teste", True))
+        assert isinstance(aprovado["grant_id"], str) and len(aprovado["grant_id"]) >= 16
+        assert set(aprovado) == {"grant_id"}
 
         _fail(bridge.autorizar_supervisor("vend1", SENHA_FORTE, "cancelar_venda"), "PERMISSION_DENIED")
-        _fail(bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, "cancelar_venda", "", True), "INVALID_INPUT")
+        _fail(bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, "cancelar_venda", None, "", True), "INVALID_INPUT")
         _fail(bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, ""), "INVALID_INPUT")
 
 
