@@ -47,6 +47,13 @@ METODOS_PUBLICOS = {
     "caixa_registrar_sangria", "caixa_abrir_gaveta",
     "servico_carregar_config_e_auxiliares", "servico_listar", "servico_registrar",
     "servico_avancar_status", "servico_gerar_nota",
+    # Marco 3 Parte 2 (PDV)
+    "pdv_carregar_auxiliares", "pdv_buscar_produtos", "pdv_calcular_totais",
+    "pdv_iniciar_checkout", "pdv_iniciar_tef_point", "pdv_cancelar_tef_point",
+    "pdv_gerar_pix_pdv", "pdv_finalizar_venda", "pdv_salvar_rascunho",
+    "pdv_limpar_rascunho", "pdv_suspender_venda", "pdv_listar_suspensas",
+    "pdv_retomar_suspensa", "pdv_excluir_suspensa", "pdv_ler_peso_balanca",
+    "pdv_decodificar_barcode_imagem", "pdv_reimprimir_ultimo_cupom", "pdv_cancelar_venda",
 }
 
 

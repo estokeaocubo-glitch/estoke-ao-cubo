@@ -106,6 +106,8 @@ class AuthBridge:
         return sessao
 
     def logout(self) -> dict:
+        if self._root._pdv.tem_tef_ativo():
+            raise BridgeError("TEF_ACTIVE", "Há um pagamento em andamento na maquininha. Cancele ou aguarde.")
         self._root._jobs.parar(timeout=5.0, reiniciar=True)
         self._root._db.set_current_user(None)
         self._root._session.clear()

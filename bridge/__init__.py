@@ -483,6 +483,11 @@ class EstokeBridge:
         config_module: Any = None,
         update_fetcher: Optional[Callable[..., Any]] = None,
         on_session_started: Optional[Callable[[dict], None]] = None,
+        mp_service: Any = None,
+        fiscal_service: Any = None,
+        outbox_service: Any = None,
+        hardware_service: Any = None,
+        printer_factory: Optional[Callable[[], Any]] = None,
     ) -> None:
         from bridge.events import EventDispatcher
         from bridge.app_bridge import AppBridge
@@ -490,6 +495,7 @@ class EstokeBridge:
         from bridge.caixa_bridge import CaixaBridge
         from bridge.dashboard_bridge import DashboardBridge
         from bridge.jobs import JobRunner
+        from bridge.pdv_bridge import PdvBridge
         from bridge.servico_bridge import ServicoBridge
 
         if db is None:
@@ -506,6 +512,11 @@ class EstokeBridge:
         self._jobs = JobRunner(self._events, self._session, max_workers=4)
         self._window = None
         self._update_fetcher = update_fetcher
+        self._mp_service_custom = mp_service
+        self._fiscal_service_custom = fiscal_service
+        self._outbox_service_custom = outbox_service
+        self._hardware_service_custom = hardware_service
+        self._printer_factory_custom = printer_factory
         self._on_session_started_externo = on_session_started
         self._on_session_started = self._sessao_iniciada
         self._app = AppBridge(self)
@@ -513,6 +524,15 @@ class EstokeBridge:
         self._dash = DashboardBridge(self)
         self._caixa = CaixaBridge(self)
         self._servico = ServicoBridge(self)
+        self._pdv = PdvBridge(self)
+
+    def _on_window_closing(self) -> bool:
+        """Impede fechar a janela web enquanto houver cobrança ativa na maquininha Point."""
+        if self._pdv.tem_tef_ativo():
+            msg = "Há um pagamento em andamento na maquininha. Cancele ou aguarde."
+            self._events.emit("tef_close_blocked", {"message": msg})
+            return False
+        return True
 
     def _sessao_iniciada(self, user: dict) -> None:
         """Pós-login: monitor do dashboard (alertas, tick, update) e rotinas do app (workers)."""
@@ -721,3 +741,108 @@ class EstokeBridge:
     @requer_permissao("vender")
     def servico_gerar_nota(self, servico_id: Any) -> dict:
         return self._servico.servico_gerar_nota(servico_id)
+
+    # -- pdv_bridge (Marco 3 Parte 2) --
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_carregar_auxiliares(self) -> dict:
+        return self._pdv.pdv_carregar_auxiliares()
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_buscar_produtos(self, termo: str = "", limite: Any = 50) -> dict:
+        return self._pdv.pdv_buscar_produtos(termo, limite)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_calcular_totais(
+        self, itens: Any, desconto: Any = "0.00", tipo_desconto: str = "R$"
+    ) -> dict:
+        return self._pdv.pdv_calcular_totais(itens, desconto, tipo_desconto)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_iniciar_checkout(self) -> dict:
+        return self._pdv.pdv_iniciar_checkout()
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_iniciar_tef_point(
+        self,
+        checkout_id: Any,
+        valor: Any,
+        tipo_cartao: str = "credit_card",
+        parcelas: Any = 1,
+        poll_interval: Any = 1.0,
+        timeout_seconds: Any = 120.0,
+    ) -> dict:
+        return self._pdv.pdv_iniciar_tef_point(
+            checkout_id, valor, tipo_cartao, parcelas, poll_interval, timeout_seconds
+        )
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_cancelar_tef_point(self, job_id: Any) -> dict:
+        return self._pdv.pdv_cancelar_tef_point(job_id)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_gerar_pix_pdv(
+        self, checkout_id: Any, valor: Any, cliente_nome: str = "Consumidor Final"
+    ) -> dict:
+        return self._pdv.pdv_gerar_pix_pdv(checkout_id, valor, cliente_nome)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_finalizar_venda(self, payload: Any) -> dict:
+        return self._pdv.pdv_finalizar_venda(payload)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_salvar_rascunho(self, payload: Any) -> dict:
+        return self._pdv.pdv_salvar_rascunho(payload)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_limpar_rascunho(self) -> dict:
+        return self._pdv.pdv_limpar_rascunho()
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_suspender_venda(self, payload: Any) -> dict:
+        return self._pdv.pdv_suspender_venda(payload)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_listar_suspensas(self) -> dict:
+        return self._pdv.pdv_listar_suspensas()
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_retomar_suspensa(self, suspensa_id: Any) -> dict:
+        return self._pdv.pdv_retomar_suspensa(suspensa_id)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_excluir_suspensa(self, suspensa_id: Any, motivo: str = "") -> dict:
+        return self._pdv.pdv_excluir_suspensa(suspensa_id, motivo)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_ler_peso_balanca(self, porta: Optional[str] = None, timeout: Any = 0.6) -> dict:
+        return self._pdv.pdv_ler_peso_balanca(porta, timeout)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_decodificar_barcode_imagem(self, frame_b64: Any) -> dict:
+        return self._pdv.pdv_decodificar_barcode_imagem(frame_b64)
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_reimprimir_ultimo_cupom(self) -> dict:
+        return self._pdv.pdv_reimprimir_ultimo_cupom()
+
+    @safe_call
+    @requer_permissao("vender")
+    def pdv_cancelar_venda(self, transacao_id: Any, motivo: str, grant_id: Any = None) -> dict:
+        return self._pdv.pdv_cancelar_venda(transacao_id, motivo, grant_id)

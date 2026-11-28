@@ -180,6 +180,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         text_select=True,
     )
     bridge._bind_window(window)
+    if hasattr(window, "events") and hasattr(window.events, "closing"):
+        window.events.closing += bridge._on_window_closing
 
     debug = os.environ.get("ESTOKE_WEB_DEBUG") == "1"
     try:
