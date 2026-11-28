@@ -557,6 +557,26 @@ window.pywebview = {
       const m = bruto.match(/^([0-9]+(?:[.,][0-9]+)?)\*(.+)$/);
       if (m) { qtdDet = m[1].replace(",", "."); bruto = m[2].trim(); mult = true; }
       const q = bruto.toLowerCase();
+      if (q === "__xss__") {
+        return ok({
+          itens: [{
+            id: 99,
+            type: "produto",
+            nome: '<img src=x onerror="window.__xss=1"> Cabo Blindado',
+            codigo_barras: "7890000000999",
+            categoria: "Geral",
+            unidade_medida: "un",
+            preco: "15.00",
+            preco_compra: "7.00",
+            estoque: "10",
+            preco_por_peso: false,
+          }],
+          quantidade_detectada: qtdDet,
+          multiplicador_explicito: mult,
+          termo_busca: bruto,
+          loja_id: lojaAtiva,
+        });
+      }
       const lim = Math.max(1, Math.min(50, Number(limite || 50)));
       const lista = q ? CATALOGO_PDV.filter((p) => `${p.nome} ${p.codigo_barras} ${p.categoria}`.toLowerCase().includes(q)) : CATALOGO_PDV;
       return ok({ itens: lista.slice(0, lim), quantidade_detectada: qtdDet, multiplicador_explicito: mult, termo_busca: bruto, loja_id: lojaAtiva });
@@ -784,6 +804,37 @@ window.pywebview = {
     },
   },
 };
+
+window.__chamadas = [];
+window.__cenarioAtual = "default";
+{
+  const apiBruta = window.pywebview.api;
+  const apiGravada = {};
+  for (const [metodo, fn] of Object.entries(apiBruta)) {
+    apiGravada[metodo] = async function (...args) {
+      const argsCopia = JSON.parse(JSON.stringify(args, (_k, v) => (v === undefined ? null : v)));
+      const res = await fn.apply(apiBruta, args);
+      window.__chamadas.push({
+        cenario: window.__cenarioAtual || "default",
+        perfil: previewCfg.perfil,
+        metodo,
+        args: argsCopia,
+        ok: Boolean(res?.ok),
+        error_code: res?.error?.code || null,
+        retorno: res?.ok && res?.data && typeof res.data === "object"
+          ? {
+              checkout_id: res.data.checkout_id || null,
+              grant_id: res.data.grant_id || null,
+              hash_carrinho: res.data.hash_carrinho || null,
+              id: res.data.id || null,
+            }
+          : null,
+      });
+      return res;
+    };
+  }
+  window.pywebview.api = apiGravada;
+}
 
 if (previewCfg.rotaInicial) {
   location.hash = previewCfg.rotaInicial.startsWith("#") ? previewCfg.rotaInicial : `#${previewCfg.rotaInicial}`;

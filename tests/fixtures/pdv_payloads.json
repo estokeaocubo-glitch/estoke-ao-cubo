@@ -1,0 +1,1394 @@
+{
+  "cenarios": {
+    "dinheiro_exato_vazio": [
+      {
+        "cenario": "dinheiro_exato_vazio",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "38543505bc54eb9af236766d004f4870d335c96f7ef3b3d6a020947cf42cf324",
+          "id": null
+        }
+      },
+      {
+        "cenario": "dinheiro_exato_vazio",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "38543505bc54eb9af236766d004f4870d335c96f7ef3b3d6a020947cf42cf324",
+          "id": null
+        }
+      },
+      {
+        "cenario": "dinheiro_exato_vazio",
+        "perfil": "admin",
+        "metodo": "pdv_iniciar_checkout",
+        "args": [],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900609699-qb5o",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "dinheiro_exato_vazio",
+        "perfil": "admin",
+        "metodo": "pdv_finalizar_venda",
+        "args": [
+          {
+            "checkout_id": "chk-dev-1795900609699-qb5o",
+            "itens": [
+              {
+                "id": 1,
+                "type": "produto",
+                "nome": "Café Especial 500g",
+                "qtd": "1",
+                "preco": "25.00",
+                "preco_original": "25.00",
+                "preco_compra": "12.00"
+              }
+            ],
+            "desconto": "0.00",
+            "tipo_desconto": "R$",
+            "grant_desconto_id": null,
+            "cliente": "Consumidor Final",
+            "vendedor": "Ana Souza",
+            "pagamentos": [
+              {
+                "forma": "Dinheiro",
+                "valor": "25.00"
+              }
+            ],
+            "valor_recebido_dinheiro": null,
+            "emitir_nfce": false,
+            "cpf_cnpj_nota": "",
+            "imprimir": false
+          }
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900609699-qb5o",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      }
+    ],
+    "dinheiro_com_troco": [
+      {
+        "cenario": "dinheiro_com_troco",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "2",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "420b51386614951173f0521084d5d7379003e49abb7f0b6d5b6ea419a3a174bb",
+          "id": null
+        }
+      },
+      {
+        "cenario": "dinheiro_com_troco",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "2",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "420b51386614951173f0521084d5d7379003e49abb7f0b6d5b6ea419a3a174bb",
+          "id": null
+        }
+      },
+      {
+        "cenario": "dinheiro_com_troco",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "2",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "420b51386614951173f0521084d5d7379003e49abb7f0b6d5b6ea419a3a174bb",
+          "id": null
+        }
+      },
+      {
+        "cenario": "dinheiro_com_troco",
+        "perfil": "admin",
+        "metodo": "pdv_iniciar_checkout",
+        "args": [],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900609823-st5y",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "dinheiro_com_troco",
+        "perfil": "admin",
+        "metodo": "pdv_finalizar_venda",
+        "args": [
+          {
+            "checkout_id": "chk-dev-1795900609823-st5y",
+            "itens": [
+              {
+                "id": 1,
+                "type": "produto",
+                "nome": "Café Especial 500g",
+                "qtd": "2",
+                "preco": "25.00",
+                "preco_original": "25.00",
+                "preco_compra": "12.00"
+              }
+            ],
+            "desconto": "0.00",
+            "tipo_desconto": "R$",
+            "grant_desconto_id": null,
+            "cliente": "Consumidor Final",
+            "vendedor": "Ana Souza",
+            "pagamentos": [
+              {
+                "forma": "Dinheiro",
+                "valor": "50.00"
+              }
+            ],
+            "valor_recebido_dinheiro": "100.00",
+            "emitir_nfce": false,
+            "cpf_cnpj_nota": "",
+            "imprimir": false
+          }
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900609823-st5y",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      }
+    ],
+    "pagamento_misto": [
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            },
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "33f120d0ec99ac2b97692120f8d6f9c5260c265e27c102cf965a03650b99acb1",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            },
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "33f120d0ec99ac2b97692120f8d6f9c5260c265e27c102cf965a03650b99acb1",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            },
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "33f120d0ec99ac2b97692120f8d6f9c5260c265e27c102cf965a03650b99acb1",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_iniciar_checkout",
+        "args": [],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900609948-zyp5",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            },
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$",
+          [
+            {
+              "forma": "Dinheiro",
+              "valor": ""
+            },
+            {
+              "forma": "PIX",
+              "valor": ""
+            }
+          ]
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "33f120d0ec99ac2b97692120f8d6f9c5260c265e27c102cf965a03650b99acb1",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            },
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$",
+          [
+            {
+              "forma": "Dinheiro",
+              "valor": "15.00"
+            },
+            {
+              "forma": "PIX",
+              "valor": "20.00"
+            }
+          ]
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "33f120d0ec99ac2b97692120f8d6f9c5260c265e27c102cf965a03650b99acb1",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            },
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$",
+          [
+            {
+              "forma": "Dinheiro",
+              "valor": "15.00"
+            },
+            {
+              "forma": "PIX",
+              "valor": "20.00"
+            }
+          ]
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "33f120d0ec99ac2b97692120f8d6f9c5260c265e27c102cf965a03650b99acb1",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            },
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$",
+          [
+            {
+              "forma": "Dinheiro",
+              "valor": "15.00"
+            },
+            {
+              "forma": "PIX",
+              "valor": "20.00"
+            }
+          ]
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "33f120d0ec99ac2b97692120f8d6f9c5260c265e27c102cf965a03650b99acb1",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            },
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$",
+          [
+            {
+              "forma": "Dinheiro",
+              "valor": "15.00"
+            },
+            {
+              "forma": "PIX",
+              "valor": "20.00"
+            }
+          ]
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "33f120d0ec99ac2b97692120f8d6f9c5260c265e27c102cf965a03650b99acb1",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            },
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$",
+          [
+            {
+              "forma": "Dinheiro",
+              "valor": "15.00"
+            },
+            {
+              "forma": "PIX",
+              "valor": "20.00"
+            }
+          ]
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "33f120d0ec99ac2b97692120f8d6f9c5260c265e27c102cf965a03650b99acb1",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pagamento_misto",
+        "perfil": "admin",
+        "metodo": "pdv_finalizar_venda",
+        "args": [
+          {
+            "checkout_id": "chk-dev-1795900609948-zyp5",
+            "itens": [
+              {
+                "id": 1,
+                "type": "produto",
+                "nome": "Café Especial 500g",
+                "qtd": "1",
+                "preco": "25.00",
+                "preco_original": "25.00",
+                "preco_compra": "12.00"
+              },
+              {
+                "id": 2,
+                "type": "produto",
+                "nome": "Biscoito Integral",
+                "qtd": "1",
+                "preco": "10.00",
+                "preco_original": "10.00",
+                "preco_compra": "4.00"
+              }
+            ],
+            "desconto": "0.00",
+            "tipo_desconto": "R$",
+            "grant_desconto_id": null,
+            "cliente": "Consumidor Final",
+            "vendedor": "Ana Souza",
+            "pagamentos": [
+              {
+                "forma": "Dinheiro",
+                "valor": "15.00"
+              },
+              {
+                "forma": "PIX",
+                "valor": "20.00"
+              }
+            ],
+            "valor_recebido_dinheiro": null,
+            "emitir_nfce": false,
+            "cpf_cnpj_nota": "",
+            "imprimir": false
+          }
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900609948-zyp5",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      }
+    ],
+    "pix_qr_svg": [
+      {
+        "cenario": "pix_qr_svg",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "4614b6adcb0d4509f2f95c87ff23ce1debf94f3b78a7314915d4e668acfc7acd",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pix_qr_svg",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 2,
+              "type": "produto",
+              "nome": "Biscoito Integral",
+              "qtd": "1",
+              "preco": "10.00",
+              "preco_original": "10.00",
+              "preco_compra": "4.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "4614b6adcb0d4509f2f95c87ff23ce1debf94f3b78a7314915d4e668acfc7acd",
+          "id": null
+        }
+      },
+      {
+        "cenario": "pix_qr_svg",
+        "perfil": "admin",
+        "metodo": "pdv_iniciar_checkout",
+        "args": [],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900610049-7qve",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "pix_qr_svg",
+        "perfil": "admin",
+        "metodo": "pdv_gerar_pix_pdv",
+        "args": [
+          "chk-dev-1795900610049-7qve",
+          "10.00",
+          "Consumidor Final"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900610049-7qve",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "pix_qr_svg",
+        "perfil": "admin",
+        "metodo": "pdv_finalizar_venda",
+        "args": [
+          {
+            "checkout_id": "chk-dev-1795900610049-7qve",
+            "itens": [
+              {
+                "id": 2,
+                "type": "produto",
+                "nome": "Biscoito Integral",
+                "qtd": "1",
+                "preco": "10.00",
+                "preco_original": "10.00",
+                "preco_compra": "4.00"
+              }
+            ],
+            "desconto": "0.00",
+            "tipo_desconto": "R$",
+            "grant_desconto_id": null,
+            "cliente": "Consumidor Final",
+            "vendedor": "Ana Souza",
+            "pagamentos": [
+              {
+                "forma": "PIX",
+                "valor": "10.00"
+              }
+            ],
+            "valor_recebido_dinheiro": null,
+            "emitir_nfce": false,
+            "cpf_cnpj_nota": "",
+            "imprimir": false
+          }
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900610049-7qve",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      }
+    ],
+    "suspensa_e_retomada": [
+      {
+        "cenario": "suspensa_e_retomada",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "38543505bc54eb9af236766d004f4870d335c96f7ef3b3d6a020947cf42cf324",
+          "id": null
+        }
+      },
+      {
+        "cenario": "suspensa_e_retomada",
+        "perfil": "admin",
+        "metodo": "pdv_suspender_venda",
+        "args": [
+          {
+            "itens": [
+              {
+                "id": 1,
+                "type": "produto",
+                "nome": "Café Especial 500g",
+                "qtd": "1",
+                "preco": "25.00",
+                "preco_original": "25.00",
+                "preco_compra": "12.00"
+              }
+            ],
+            "desconto": "0.00",
+            "tipo_desconto": "R$",
+            "cliente": "Consumidor Final",
+            "vendedor": "Ana Souza"
+          }
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": 1
+        }
+      },
+      {
+        "cenario": "suspensa_e_retomada",
+        "perfil": "admin",
+        "metodo": "pdv_limpar_rascunho",
+        "args": [],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "suspensa_e_retomada",
+        "perfil": "admin",
+        "metodo": "pdv_carregar_auxiliares",
+        "args": [],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "suspensa_e_retomada",
+        "perfil": "admin",
+        "metodo": "pdv_listar_suspensas",
+        "args": [],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "suspensa_e_retomada",
+        "perfil": "admin",
+        "metodo": "pdv_retomar_suspensa",
+        "args": [
+          1
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": 1
+        }
+      },
+      {
+        "cenario": "suspensa_e_retomada",
+        "perfil": "admin",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "0.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "38543505bc54eb9af236766d004f4870d335c96f7ef3b3d6a020947cf42cf324",
+          "id": null
+        }
+      },
+      {
+        "cenario": "suspensa_e_retomada",
+        "perfil": "admin",
+        "metodo": "pdv_carregar_auxiliares",
+        "args": [],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      }
+    ],
+    "desconto_supervisor": [
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "4",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "f9ac5d4a023e3ecff8cc6b8eb5847c2dbfe267487e3668034452bb378cff8bd9",
+          "id": null
+        }
+      },
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "4",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "f9ac5d4a023e3ecff8cc6b8eb5847c2dbfe267487e3668034452bb378cff8bd9",
+          "id": null
+        }
+      },
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "4",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "f9ac5d4a023e3ecff8cc6b8eb5847c2dbfe267487e3668034452bb378cff8bd9",
+          "id": null
+        }
+      },
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "4",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "f9ac5d4a023e3ecff8cc6b8eb5847c2dbfe267487e3668034452bb378cff8bd9",
+          "id": null
+        }
+      },
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "4",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "20.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "9a238b77f8132db5c032aba1047fae95004bba354b8e418516fd36960cb7f7bd",
+          "id": null
+        }
+      },
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "4",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "20.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "9a238b77f8132db5c032aba1047fae95004bba354b8e418516fd36960cb7f7bd",
+          "id": null
+        }
+      },
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_iniciar_checkout",
+        "args": [],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900621700-e1g2",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_salvar_rascunho",
+        "args": [
+          {
+            "itens": [
+              {
+                "id": 1,
+                "type": "produto",
+                "nome": "Café Especial 500g",
+                "qtd": "4",
+                "preco": "25.00",
+                "preco_original": "25.00",
+                "preco_compra": "12.00"
+              }
+            ],
+            "cliente": "Consumidor Final",
+            "desconto": "20.00",
+            "tipo_desconto": "R$"
+          }
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "autorizar_supervisor",
+        "args": [
+          "gerente",
+          "123456",
+          "desconto",
+          {
+            "hash_carrinho": "9a238b77f8132db5c032aba1047fae95004bba354b8e418516fd36960cb7f7bd",
+            "subtotal": "100.00",
+            "desconto": "20.00"
+          },
+          "",
+          false
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": "mock-grant-desconto-1795900623397",
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "desconto_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_finalizar_venda",
+        "args": [
+          {
+            "checkout_id": "chk-dev-1795900621700-e1g2",
+            "itens": [
+              {
+                "id": 1,
+                "type": "produto",
+                "nome": "Café Especial 500g",
+                "qtd": "4",
+                "preco": "25.00",
+                "preco_original": "25.00",
+                "preco_compra": "12.00"
+              }
+            ],
+            "desconto": "20.00",
+            "tipo_desconto": "R$",
+            "grant_desconto_id": "mock-grant-desconto-1795900623397",
+            "cliente": "Consumidor Final",
+            "vendedor": "Ana Souza",
+            "pagamentos": [
+              {
+                "forma": "Dinheiro",
+                "valor": "80.00"
+              }
+            ],
+            "valor_recebido_dinheiro": null,
+            "emitir_nfce": false,
+            "cpf_cnpj_nota": "",
+            "imprimir": false
+          }
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": "chk-dev-1795900621700-e1g2",
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      }
+    ],
+    "remover_item_supervisor": [
+      {
+        "cenario": "remover_item_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_calcular_totais",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          "0.00",
+          "R$"
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": "38543505bc54eb9af236766d004f4870d335c96f7ef3b3d6a020947cf42cf324",
+          "id": null
+        }
+      },
+      {
+        "cenario": "remover_item_supervisor",
+        "perfil": "vendedor",
+        "metodo": "autorizar_supervisor",
+        "args": [
+          "gerente",
+          "123456",
+          "remover_item",
+          {
+            "checkout_ou_hash": "38543505bc54eb9af236766d004f4870d335c96f7ef3b3d6a020947cf42cf324",
+            "item_id": 1,
+            "qtd": "1.000"
+          },
+          "",
+          false
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": "mock-grant-remover_item-1795900625142",
+          "hash_carrinho": null,
+          "id": null
+        }
+      },
+      {
+        "cenario": "remover_item_supervisor",
+        "perfil": "vendedor",
+        "metodo": "pdv_remover_item",
+        "args": [
+          [
+            {
+              "id": 1,
+              "type": "produto",
+              "nome": "Café Especial 500g",
+              "qtd": "1",
+              "preco": "25.00",
+              "preco_original": "25.00",
+              "preco_compra": "12.00"
+            }
+          ],
+          0,
+          "mock-grant-remover_item-1795900625142",
+          null
+        ],
+        "ok": true,
+        "error_code": null,
+        "retorno": {
+          "checkout_id": null,
+          "grant_id": null,
+          "hash_carrinho": null,
+          "id": null
+        }
+      }
+    ]
+  }
+}
