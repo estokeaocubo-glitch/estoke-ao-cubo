@@ -77,8 +77,8 @@ def _user_version(conn):
 # ---------------------------------------------------------------------------
 
 def test_schema_novo_ja_nasce_v10(db):
-    assert migrations.LATEST_SCHEMA_VERSION == 10
-    assert _user_version(db.conn) == 10
+    assert migrations.LATEST_SCHEMA_VERSION >= 10
+    assert _user_version(db.conn) == migrations.LATEST_SCHEMA_VERSION
     assert "loja_id" in _colunas(db.conn, "contas_pagar")
     assert "data_conclusao" in _colunas(db.conn, "servicos")
     idx = {r[1] for r in db.conn.execute("PRAGMA index_list(servicos)").fetchall()}
@@ -130,7 +130,7 @@ def test_migracao_v9_para_v10_backfill_e_idempotencia(db):
     )
     conn.commit()
 
-    assert migrations.run_migrations(conn) == 10
+    assert migrations.run_migrations(conn, migrations=migrations.MIGRATIONS[:10]) == 10
     assert _user_version(conn) == 10
 
     # H2: legado vai para a loja padrão (Loja Principal = menor id ativo)
@@ -148,7 +148,7 @@ def test_migracao_v9_para_v10_backfill_e_idempotencia(db):
     # Idempotência: rodar de novo (inclusive forçando a função da v10) não muda nada
     antes = conn.execute("SELECT id, loja_id FROM contas_pagar ORDER BY id").fetchall(), \
         conn.execute("SELECT id, data_conclusao FROM servicos ORDER BY id").fetchall()
-    assert migrations.run_migrations(conn) == 10
+    assert migrations.run_migrations(conn, migrations=migrations.MIGRATIONS[:10]) == 10
     migrations.migration_010_loja_contas_pagar_e_conclusao_servicos(conn.cursor())
     conn.commit()
     depois = conn.execute("SELECT id, loja_id FROM contas_pagar ORDER BY id").fetchall(), \

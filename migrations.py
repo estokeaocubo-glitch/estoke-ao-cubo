@@ -3,11 +3,12 @@ Módulo de migrações versionadas do banco SQLite (via PRAGMA user_version).
 Consolida alterações de schema de forma idempotente e transacional.
 """
 import logging
+import secrets
 import sqlite3
 
 logger = logging.getLogger("EstokeAoCubo.migrations")
 
-LATEST_SCHEMA_VERSION = 10
+LATEST_SCHEMA_VERSION = 11
 
 
 def get_user_version(conn) -> int:
@@ -593,6 +594,79 @@ def migration_010_loja_contas_pagar_e_conclusao_servicos(cursor) -> None:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_servicos_data_conclusao ON servicos(data_conclusao)")
 
 
+def migration_011_token_recibo_e_lojas(cursor) -> None:
+    """
+    Migração 11 (F1b Lote 8B):
+    - vendas.token_recibo: token aleatório (128 bits, secrets.token_urlsafe(16)) por transação
+      com índice não único idx_vendas_token_recibo; backfill agrupa itens pelo mesmo transacao_id.
+    - loja_id nas 9 tabelas da L6:
+      * Operacionais (6): mesas, comandas, producao_diaria, baixa_insumos, trocas_devolucoes,
+        estabelecimento -> backfill com loja padrão (menor id ativo, senão menor id, senão 1).
+      * Compartilhadas (3): kits, fichas_tecnicas, vendedores -> sem backfill (NULL = todas as lojas).
+    Idempotente: colunas via PRAGMA, índices IF NOT EXISTS e updates apenas onde NULL/vazio.
+    """
+    if _table_exists(cursor, "vendas"):
+        _add_column_if_missing(cursor, "vendas", "token_recibo", "TEXT DEFAULT NULL")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_vendas_token_recibo ON vendas(token_recibo)")
+
+        tx_rows = cursor.execute(
+            "SELECT DISTINCT transacao_id FROM vendas "
+            "WHERE transacao_id IS NOT NULL AND TRIM(transacao_id) != '' "
+            "AND (token_recibo IS NULL OR token_recibo = '')"
+        ).fetchall()
+        for (tx_id,) in tx_rows:
+            existente = cursor.execute(
+                "SELECT token_recibo FROM vendas "
+                "WHERE transacao_id = ? AND token_recibo IS NOT NULL AND token_recibo != '' LIMIT 1",
+                (tx_id,),
+            ).fetchone()
+            token = existente[0] if existente else secrets.token_urlsafe(16)
+            cursor.execute(
+                "UPDATE vendas SET token_recibo = ? "
+                "WHERE transacao_id = ? AND (token_recibo IS NULL OR token_recibo = '')",
+                (token, tx_id),
+            )
+
+        sem_tx = cursor.execute(
+            "SELECT id FROM vendas "
+            "WHERE (transacao_id IS NULL OR TRIM(transacao_id) = '') "
+            "AND (token_recibo IS NULL OR token_recibo = '')"
+        ).fetchall()
+        for (vid,) in sem_tx:
+            cursor.execute(
+                "UPDATE vendas SET token_recibo = ? WHERE id = ?",
+                (secrets.token_urlsafe(16), vid),
+            )
+
+    if _table_exists(cursor, "lojas"):
+        loja_padrao_sql = (
+            "COALESCE((SELECT MIN(id) FROM lojas WHERE COALESCE(ativa, 1) = 1), "
+            "(SELECT MIN(id) FROM lojas), 1)"
+        )
+    else:
+        loja_padrao_sql = "1"
+
+    tabelas_operacionais = (
+        "mesas",
+        "comandas",
+        "producao_diaria",
+        "baixa_insumos",
+        "trocas_devolucoes",
+        "estabelecimento",
+    )
+    for tbl in tabelas_operacionais:
+        if _table_exists(cursor, tbl):
+            _add_column_if_missing(cursor, tbl, "loja_id", "INTEGER DEFAULT NULL")
+            cursor.execute(f"UPDATE {tbl} SET loja_id = {loja_padrao_sql} WHERE loja_id IS NULL")
+            cursor.execute(f"CREATE INDEX IF NOT EXISTS idx_{tbl}_loja ON {tbl}(loja_id)")
+
+    tabelas_compartilhadas = ("kits", "fichas_tecnicas", "vendedores")
+    for tbl in tabelas_compartilhadas:
+        if _table_exists(cursor, tbl):
+            _add_column_if_missing(cursor, tbl, "loja_id", "INTEGER DEFAULT NULL")
+            cursor.execute(f"CREATE INDEX IF NOT EXISTS idx_{tbl}_loja ON {tbl}(loja_id)")
+
+
 MIGRATIONS = [
     (1, "4.3-baseline: Consolidação idempotente de schema e índices", migration_001_baseline_v43),
     (2, "4.4-auditoria: Colunas estruturadas e hash encadeado em historico", migration_002_auditoria_historico),
@@ -604,6 +678,7 @@ MIGRATIONS = [
     (8, "4.6-pagamentos: Persistência de webhooks/Point Mercado Pago e conciliação PIX", migration_008_conciliacao_pix_e_point),
     (9, "4.6-fiscal: Campos fiscais NFC-e Mod. 65 em produtos/config_nota e nfce_documentos", migration_009_fiscal_nfce),
     (10, "4.7-higiene: loja_id em contas_pagar e data_conclusao em servicos (H2+H3)", migration_010_loja_contas_pagar_e_conclusao_servicos),
+    (11, "4.7-lote8b: token_recibo em vendas e loja_id nas tabelas operacionais/compartilhadas", migration_011_token_recibo_e_lojas),
 ]
 
 

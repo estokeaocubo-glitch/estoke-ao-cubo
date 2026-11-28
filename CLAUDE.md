@@ -112,7 +112,7 @@ lotes H1 e H2+H3 = migração v10) → F1b Lote 7 (estoque/kits/produção/troca
 ## Armadilhas conhecidas e decisões registradas
 - Versão: a fonte única é `services/updater.py` (`APP_VERSION`); `database.__version__` importa de lá.
   Ao subir versão, ainda sincronizar `build_local.py`, `crash_handler.py`, `version_info.txt` e `EstokeSetup.iss`.
-- Schema atual: `LATEST_SCHEMA_VERSION = 10`. Teste novo não fixa número de versão; use a constante.
+- Schema atual: `LATEST_SCHEMA_VERSION = 11`. Teste novo não fixa número de versão; use a constante.
 - `servicos.data_conclusao` é gravada na 1ª entrada em status terminal e nunca é limpa (não há reabertura).
   DRE e comissões só contam OS terminal, pela data de conclusão.
 - A UI (`views/`) ainda não passa `loja_id` para contas a pagar: conta nova vai para a loja padrão
@@ -124,8 +124,12 @@ lotes H1 e H2+H3 = migração v10) → F1b Lote 7 (estoque/kits/produção/troca
   roda com `rollback` em erro, calcula taxa 10%/totais em `Decimal` (`ROUND_HALF_UP`) e grava `loja_id`
   em `vendas` e `entradas` (explícito → caixa aberto → `_loja_padrao_id()`). `db.vender_kit` e `resumo_caixa`
   morto (`main.py`) removidos. `EstokeAoCubo.spec` usa `collect_submodules("services")`.
-- **Lacuna fiscal pendente (Lote 8A):** `fechar_comanda` grava linha em `vendas`, mas **não** emite NFC-e nem
-  enfileira na Outbox fiscal (tratar em lote fiscal futuro).
+- **Lacuna fiscal pendente (Lote 8A / Lote 8C):** `fechar_comanda` grava linha em `vendas`, mas **não** emite NFC-e nem
+  enfileira na Outbox fiscal — implementar no **Lote 8C** via outbox (sem HTTP sob lock).
+- **Regra de estoque pendente (`fechar_comanda`):** `MAX(0, quantidade - ?)` zera em silêncio venda acima do estoque;
+  avaliar alerta ou bloqueio em lote futuro.
+- **Flake de teste pendente:** `TclError .../msgs/pt.msg` em `tests/test_pdv_finalizar_venda.py` — investigar o isolamento
+  do Tk nos testes (não marcar como skip).
 - **Decisões do Brian para próximos passos:**
   - **L9 (Lote 8B):** `transacao_id` tem apenas 48 bits; migração v11 adiciona `vendas.token_recibo`
     (`secrets.token_urlsafe(16)`), `/recibo/<token_recibo>` responde só por esse token (id numérico → 404),
