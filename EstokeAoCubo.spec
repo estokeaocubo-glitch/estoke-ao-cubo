@@ -27,8 +27,17 @@ except Exception:
 
 datas = [
     ("icon", "icon"),
+    ("web/assets/noise.png", "web/assets"),
 ]
-# Harness de desenvolvimento (web/dev) nunca deve ser incluído nos builds de produção (datas).
+# Assets de produção da SPA (exclui harness web/dev do pacote final).
+if os.path.isdir("web"):
+    for _root, _dirs, _files in os.walk("web"):
+        _dirs[:] = [d for d in _dirs if d != "dev"]
+        _norm_root = _root.replace("\\", "/")
+        for _fn in _files:
+            if _fn == "noise.png" and _norm_root == "web/assets":
+                continue
+            datas.append((os.path.join(_root, _fn), _norm_root))
 for _doc_file in ("GUIA_DO_USUARIO.txt", "PLANILHA_PADRAO_ITENS.csv", "TERMOS_DE_USO.txt", ".env.exemplo", "README.md"):
     _doc_path = os.path.join("dist_package", _doc_file)
     if os.path.exists(_doc_path):

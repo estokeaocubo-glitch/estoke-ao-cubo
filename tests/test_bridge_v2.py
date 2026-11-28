@@ -424,13 +424,17 @@ class TestContratos:
 
     def test_assets_obrigatorios_existem(self):
         obrigatorios = [
-            "index.html", "vendor/README.md", "assets/icon-cubo.png",
-            "styles/tokens.css", "styles/base.css", "styles/components.css",
+            "index.html", "vendor/README.md", "assets/icon-cubo.png", "assets/noise.png",
+            "styles/tokens.css", "styles/base.css", "styles/background.css", "styles/components.css",
             "js/bridge-client.js", "js/state.js", "js/router.js", "js/hotkeys.js",
             "js/pages/login.js", "js/pages/first-access.js", "js/pages/shell.js",
         ]
         faltando = [p for p in obrigatorios if not (WEB / p).is_file()]
         assert faltando == []
+
+    def test_spec_inclui_noise_png(self):
+        spec = (RAIZ / "EstokeAoCubo.spec").read_text(encoding="utf-8")
+        assert "web/assets/noise.png" in spec
 
     def test_scripts_do_index_existem(self):
         html = (WEB / "index.html").read_text(encoding="utf-8")

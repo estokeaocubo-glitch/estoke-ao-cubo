@@ -162,6 +162,26 @@ document.addEventListener("contextmenu", (ev) => {
   if (!isEditable(ev.target)) ev.preventDefault();
 });
 
+function syncVisibilidadeAnimacoes() {
+  const oculta = document.hidden || document.visibilityState === "hidden";
+  document.documentElement.dataset.bgPaused = oculta ? "true" : "false";
+  if (typeof document.getAnimations !== "function") return;
+  for (const anim of document.getAnimations()) {
+    try {
+      if (oculta) {
+        if (anim.playState === "running") anim.pause();
+      } else if (anim.playState === "paused" && document.documentElement.dataset.pdvBusy !== "true") {
+        anim.play();
+      }
+    } catch {
+      /* ignora animações já finalizadas */
+    }
+  }
+}
+
+document.addEventListener("visibilitychange", syncVisibilidadeAnimacoes);
+syncVisibilidadeAnimacoes();
+
 (async function boot() {
   if (await carregarBootstrap()) start();
 })();

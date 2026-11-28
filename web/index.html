@@ -8,19 +8,19 @@
   <link rel="icon" href="assets/icon-cubo.png">
   <link rel="stylesheet" href="styles/tokens.css">
   <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/background.css">
   <link rel="stylesheet" href="styles/components.css">
   <link rel="stylesheet" href="styles/dashboard.css">
   <link rel="stylesheet" href="styles/pages.css">
 </head>
 <body>
-  <!-- Grain do canvas: SVG inline (sem recurso remoto), só decorativo, nunca recebe clique. -->
-  <svg class="grain" aria-hidden="true" focusable="false" preserveAspectRatio="none">
-    <filter id="grain-noise">
-      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/>
-      <feColorMatrix type="saturate" values="0"/>
-    </filter>
-    <rect width="100%" height="100%" filter="url(#grain-noise)"/>
-  </svg>
+  <!-- Fundo animado em camada fixa única (CSS + noise.png local, sem captura de clique). -->
+  <div class="bg-scene" id="bg-scene" aria-hidden="true">
+    <span class="bg-orb bg-orb-1"></span>
+    <span class="bg-orb bg-orb-2"></span>
+    <span class="bg-orb bg-orb-3"></span>
+    <span class="bg-noise"></span>
+  </div>
 
   <div id="app" aria-live="polite">
     <div class="boot">Carregando Estoke ao Cubo…</div>

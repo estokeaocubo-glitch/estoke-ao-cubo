@@ -22,8 +22,14 @@ export function unmountPdv() {
   pararCamera();
   if (estadoPdv?.buscaTimer) clearTimeout(estadoPdv.buscaTimer);
   if (estadoPdv?.rascunhoTimer) clearTimeout(estadoPdv.rascunhoTimer);
+  setPdvBusy(false);
   setScope(null);
   estadoPdv = null;
+}
+
+function setPdvBusy(busy) {
+  if (busy) document.documentElement.dataset.pdvBusy = "true";
+  else delete document.documentElement.dataset.pdvBusy;
 }
 
 function focarBusca() {
@@ -647,6 +653,7 @@ function abrirModalEstornoPendente(ev) {
   if (!host || !estadoPdv) return;
   const pendencias = Array.isArray(ev?.pendencias) ? ev.pendencias : [];
   estadoPdv.modalBloqueante = true;
+  setPdvBusy(true);
   _fecharModalFn = null;
 
   const itensEl = pendencias.length
@@ -681,6 +688,7 @@ function abrirModalEstornoPendente(ev) {
           id: "pdv-btn-ack-estorno-pendente",
           onClick: () => {
             if (estadoPdv) estadoPdv.modalBloqueante = false;
+            setPdvBusy(false);
             clear(host);
             focarBusca();
           },
@@ -751,10 +759,12 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       toast("Há um pagamento em andamento na maquininha. Cancele ou aguarde.", "warning");
       return;
     }
+    setPdvBusy(false);
     _fecharModalFn = null;
     clear(host);
     focarBusca();
   };
+  setPdvBusy(true);
   _fecharModalFn = fechar;
 
   const box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "pdv-pgto-titulo", style: { width: "min(640px, 100%)" } });
