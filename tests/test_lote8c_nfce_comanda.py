@@ -491,3 +491,61 @@ def test_comanda_nfce_nao_segura_lock_durante_http(db):
     assert len(tempo_leitura) == 1
     assert tempo_leitura[0][0] < 0.5, f"Leitura concorrente bloqueou por {tempo_leitura[0][0]:.2f}s!"
 
+
+# ---------------------------------------------------------------------------
+# Commit 3: Estoque divergente no fechar_comanda (não bloqueia, auditoria + tarefa única)
+# ---------------------------------------------------------------------------
+
+
+def test_fechar_comanda_estoque_divergente_auditoria_e_tarefa_sem_duplicar(db):
+    loja2 = db.adicionar_loja("Filial Divergencia")
+    db.abrir_caixa(50.0, "Cx Div", usuario_id=1, loja_id=loja2)
+    pid = _produto(db, "Cerveja Artesanal", qtd=2, preco=20.00, preco_compra=8.00)
+
+    svc = RestauranteService(db)
+    cid1 = svc.abrir_comanda(cliente="Mesa Div 1", loja_id=loja2)
+    svc.adicionar_item_comanda(cid1, pid, "Cerveja Artesanal", 5, 20.00)
+
+    # Não bloqueia fechamento; estoque zera; auditoria + 1 tarefa na loja da comanda
+    res1 = svc.fechar_comanda(cid1, forma_pagamento="Dinheiro", loja_id=loja2, emitir_nfce=False)
+    assert res1["total_final"] == pytest.approx(100.00)
+
+    qtd_pos = db.conn.execute("SELECT quantidade FROM produtos WHERE id = ?", (pid,)).fetchone()[0]
+    assert qtd_pos == 0
+
+    hist_rows = db.conn.execute(
+        "SELECT detalhe, antes_json, depois_json FROM historico "
+        "WHERE acao = 'Divergência Estoque Comanda' ORDER BY id ASC"
+    ).fetchall()
+    assert len(hist_rows) == 1
+    assert "Cerveja Artesanal" in hist_rows[0][0]
+    assert "antes=2" in hist_rows[0][0]
+    assert "vendida=5" in hist_rows[0][0]
+    assert "faltante=3" in hist_rows[0][0]
+    assert '"quantidade": 2' in hist_rows[0][1]
+    assert '"quantidade": 0' in hist_rows[0][2]
+    assert '"faltante": 3' in hist_rows[0][2]
+
+    tarefas = db.conn.execute(
+        "SELECT area_local, tarefa, status, loja_id FROM estabelecimento "
+        "WHERE tarefa LIKE 'Conferir estoque: Cerveja Artesanal%' ORDER BY id ASC"
+    ).fetchall()
+    assert len(tarefas) == 1
+    assert tarefas[0] == ("Estoque", "Conferir estoque: Cerveja Artesanal — faltaram 3 un.", "Pendente", loja2)
+
+    # Repetir venda acima do estoque do mesmo produto na mesma loja -> não duplica tarefa aberta
+    cid2 = svc.abrir_comanda(cliente="Mesa Div 2", loja_id=loja2)
+    svc.adicionar_item_comanda(cid2, pid, "Cerveja Artesanal", 2, 20.00)
+    svc.fechar_comanda(cid2, forma_pagamento="PIX", loja_id=loja2, emitir_nfce=False)
+
+    tarefas_pos = db.conn.execute(
+        "SELECT id FROM estabelecimento WHERE tarefa LIKE 'Conferir estoque: Cerveja Artesanal%' AND status != 'Concluído'"
+    ).fetchall()
+    assert len(tarefas_pos) == 1
+
+    hist_pos = db.conn.execute(
+        "SELECT COUNT(*) FROM historico WHERE acao = 'Divergência Estoque Comanda'"
+    ).fetchone()[0]
+    assert hist_pos == 2
+
+

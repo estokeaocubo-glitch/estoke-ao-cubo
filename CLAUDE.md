@@ -126,8 +126,9 @@ lotes H1 e H2+H3 = migração v10) → F1b Lote 7 (estoque/kits/produção/troca
   morto (`main.py`) removidos. `EstokeAoCubo.spec` usa `collect_submodules("services")`.
 - **Lacuna fiscal pendente (Lote 8A / Lote 8C):** `fechar_comanda` grava linha em `vendas`, mas **não** emite NFC-e nem
   enfileira na Outbox fiscal — implementar no **Lote 8C** via outbox (sem HTTP sob lock).
-- **Regra de estoque pendente (`fechar_comanda`):** `MAX(0, quantidade - ?)` zera em silêncio venda acima do estoque;
-  avaliar alerta ou bloqueio em lote futuro.
+- **Regra de estoque (`fechar_comanda` — Lote 8C):** não bloqueia fechamento; mantém `MAX(0, quantidade - ?)`,
+  registra divergência em `historico` (`produto`, `estoque antes`, `vendida`, `faltante`) e cria tarefa única
+  em `estabelecimento` (`Conferir estoque: <produto> — faltaram N un.`) na loja da comanda sem duplicar.
 - **Flake de teste pendente:** `TclError .../msgs/pt.msg` em `tests/test_pdv_finalizar_venda.py` — investigar o isolamento
   do Tk nos testes (não marcar como skip).
 - **Multi-loja pendente (`mesas.numero`):** `mesas.numero` com `UNIQUE` global conflita com multi-loja;

@@ -2954,6 +2954,8 @@ class Database:
 
         subtotal_dec = Decimal("0.00")
         itens_prep = []
+        demanda_por_prod = {}
+        info_prod_cache = {}
         for prod_id, prod_nome, qtd_item, preco_unit in itens_lidos:
             qtd_d = Decimal(str(qtd_item or 0))
             preco_u_d = Decimal(str(preco_unit or 0))
@@ -2961,10 +2963,16 @@ class Database:
             subtotal_dec = _r2(subtotal_dec + valor_item_d)
             custo_unit = Decimal("0.00")
             if prod_id is not None:
-                cursor.execute("SELECT preco_compra FROM produtos WHERE id = ?", (prod_id,))
-                p_row = cursor.fetchone()
-                if p_row and p_row[0] is not None:
-                    custo_unit = Decimal(str(p_row[0]))
+                if prod_id not in info_prod_cache:
+                    cursor.execute("SELECT nome, quantidade, preco_compra FROM produtos WHERE id = ?", (prod_id,))
+                    p_row = cursor.fetchone()
+                    info_prod_cache[prod_id] = p_row
+                else:
+                    p_row = info_prod_cache[prod_id]
+                if p_row:
+                    if p_row[2] is not None:
+                        custo_unit = Decimal(str(p_row[2]))
+                    demanda_por_prod[prod_id] = demanda_por_prod.get(prod_id, 0.0) + float(qtd_item or 0)
             itens_prep.append({
                 "produto_id": prod_id,
                 "produto_nome": prod_nome or "",
@@ -2973,6 +2981,21 @@ class Database:
                 "valor_item_d": valor_item_d,
                 "custo_unit_d": custo_unit,
             })
+
+        divergencias_estoque = []
+        for pid_chk, qtd_vendida in demanda_por_prod.items():
+            p_info = info_prod_cache.get(pid_chk)
+            if p_info:
+                nome_chk = str(p_info[0] or f"Produto #{pid_chk}")
+                qtd_antes = float(p_info[1] or 0.0)
+                if qtd_vendida > qtd_antes:
+                    divergencias_estoque.append({
+                        "produto_id": int(pid_chk),
+                        "nome": nome_chk,
+                        "antes": qtd_antes,
+                        "vendida": qtd_vendida,
+                        "faltante": round(qtd_vendida - qtd_antes, 4),
+                    })
 
         valor_fiscal_dec = _r2(subtotal_dec - desconto_dec)
         if valor_fiscal_dec <= Decimal("0.00"):
@@ -3084,6 +3107,23 @@ class Database:
                         (it["quantidade"], it["produto_id"]),
                     )
 
+            def _fmt_qtd(val_f: float) -> str:
+                return str(int(val_f)) if float(val_f).is_integer() else f"{float(val_f):.2f}"
+
+            for div in divergencias_estoque:
+                falt_fmt = _fmt_qtd(div["faltante"])
+                cursor.execute(
+                    "SELECT id FROM estabelecimento "
+                    "WHERE area_local = 'Estoque' AND loja_id = ? AND status != 'Concluído' AND tarefa LIKE ?",
+                    (loja_efetiva, f"Conferir estoque: {div['nome']} —%"),
+                )
+                if not cursor.fetchone():
+                    cursor.execute(
+                        "INSERT INTO estabelecimento (area_local, tarefa, status, prioridade, loja_id) "
+                        "VALUES ('Estoque', ?, 'Pendente', 'Alta', ?)",
+                        (f"Conferir estoque: {div['nome']} — faltaram {falt_fmt} un.", loja_efetiva),
+                    )
+
             transacao_id = uuid.uuid4().hex[:12]
             token_recibo = secrets.token_urlsafe(16)
             venda_ids = []
@@ -3163,6 +3203,18 @@ class Database:
             "Fechar Comanda",
             f"Comanda #{comanda_id} | Total: R$ {total_final_f:.2f} | Pgto: {formas_txt}",
         )
+        for div in divergencias_estoque:
+            antes_fmt = _fmt_qtd(div["antes"])
+            vend_fmt = _fmt_qtd(div["vendida"])
+            falt_fmt = _fmt_qtd(div["faltante"])
+            self.registrar_alteracao(
+                "Divergência Estoque Comanda",
+                f"Comanda #{comanda_id} | Produto '{div['nome']}': estoque antes={antes_fmt}, vendida={vend_fmt}, faltante={falt_fmt}",
+                entidade="produtos",
+                entidade_id=str(div["produto_id"]),
+                antes={"quantidade": div["antes"]},
+                depois={"quantidade": 0, "vendida": div["vendida"], "faltante": div["faltante"]},
+            )
         return ResultadoVenda(
             True,
             f"Comanda #{comanda_id} fechada. Total: R$ {total_final_f:.2f}",
