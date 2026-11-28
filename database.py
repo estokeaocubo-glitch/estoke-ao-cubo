@@ -2194,27 +2194,27 @@ class Database:
             )
             total_fiado = round(float(cursor.fetchone()[0] or 0.0), 2)
 
-            # Contar itens por forma de pagamento
+            # Contar vendas únicas (por transacao_id) em cada forma de pagamento
             cursor.execute(
-                "SELECT COUNT(*) FROM vendas WHERE caixa_id = ? AND status = 'Concluída' AND (forma_pagamento LIKE '%Dinheiro%' OR valor_dinheiro > 0)",
+                "SELECT COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) FROM vendas WHERE caixa_id = ? AND status = 'Concluída' AND (forma_pagamento LIKE '%Dinheiro%' OR valor_dinheiro > 0)",
                 (caixa_id,)
             )
             qtd_vendas_dinheiro = cursor.fetchone()[0]
 
             cursor.execute(
-                "SELECT COUNT(*) FROM vendas WHERE caixa_id = ? AND status = 'Concluída' AND (forma_pagamento LIKE '%PIX%' OR valor_pix > 0)",
+                "SELECT COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) FROM vendas WHERE caixa_id = ? AND status = 'Concluída' AND (forma_pagamento LIKE '%PIX%' OR valor_pix > 0)",
                 (caixa_id,)
             )
             qtd_vendas_pix = cursor.fetchone()[0]
 
             cursor.execute(
-                "SELECT COUNT(*) FROM vendas WHERE caixa_id = ? AND status = 'Concluída' AND (forma_pagamento LIKE '%Cartão%' OR valor_cartao_debito > 0 OR valor_cartao_credito > 0)",
+                "SELECT COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) FROM vendas WHERE caixa_id = ? AND status = 'Concluída' AND (forma_pagamento LIKE '%Cartão%' OR valor_cartao_debito > 0 OR valor_cartao_credito > 0)",
                 (caixa_id,)
             )
             qtd_vendas_cartao = cursor.fetchone()[0]
 
             cursor.execute(
-                "SELECT COUNT(*) FROM vendas WHERE caixa_id = ? AND status = 'Concluída' AND (forma_pagamento LIKE '%Fiado%' OR valor_fiado > 0)",
+                "SELECT COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) FROM vendas WHERE caixa_id = ? AND status = 'Concluída' AND (forma_pagamento LIKE '%Fiado%' OR valor_fiado > 0)",
                 (caixa_id,)
             )
             qtd_vendas_fiado = cursor.fetchone()[0]
@@ -2639,9 +2639,9 @@ class Database:
                 "auditoria_eventos": []
             }
             
-            # Contar vendas por forma de pagamento
+            # Contar vendas únicas (por transacao_id) por forma de pagamento
             cursor.execute("""
-                SELECT forma_pagamento, COUNT(*) as qtd, SUM(valor_total - desconto) as total
+                SELECT forma_pagamento, COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) as qtd, SUM(valor_total - desconto) as total
                 FROM vendas
                 WHERE caixa_id = ? AND status = 'Concluída'
                 GROUP BY forma_pagamento
@@ -2782,7 +2782,7 @@ class Database:
         """Retorna resumo de vendas agrupado por vendedor."""
         data_limite = (datetime.datetime.now() - datetime.timedelta(days=dias)).isoformat()
         return pd.read_sql_query(
-            """SELECT vendedor, COUNT(*) as num_vendas, SUM(valor_total - desconto) as total_vendido,
+            """SELECT vendedor, COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) as num_vendas, SUM(valor_total - desconto) as total_vendido,
                SUM(lucro) as total_lucro
                FROM vendas WHERE vendedor != '' AND vendedor IS NOT NULL
                AND data_venda >= ? AND status = 'Concluída'
@@ -5317,7 +5317,8 @@ class Database:
     def vendas_por_dia(self, dias=30):
         """Retorna vendas agrupadas por dia para gráfico temporal."""
         inicio = (datetime.date.today() - datetime.timedelta(days=dias)).isoformat()
-        query = """SELECT DATE(data_venda) as dia, SUM(valor_total) as faturamento, SUM(lucro) as lucro, COUNT(*) as qtd_vendas
+        query = """SELECT DATE(data_venda) as dia, SUM(valor_total) as faturamento, SUM(lucro) as lucro,
+                   COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) as qtd_vendas
                    FROM vendas WHERE status != 'Cancelada' AND data_venda >= ?
                    GROUP BY DATE(data_venda) ORDER BY dia"""
         return pd.read_sql_query(query, self.conn, params=[inicio])
@@ -5333,11 +5334,11 @@ class Database:
         
         cursor = self.conn.cursor()
         # Mês atual
-        cursor.execute("SELECT SUM(valor_total), SUM(lucro), COUNT(*) FROM vendas WHERE status != 'Cancelada' AND data_venda >= ?",
+        cursor.execute("SELECT SUM(valor_total), SUM(lucro), COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) FROM vendas WHERE status != 'Cancelada' AND data_venda >= ?",
                        (inicio_mes.isoformat(),))
         atual = cursor.fetchone()
         # Mês anterior
-        cursor.execute("SELECT SUM(valor_total), SUM(lucro), COUNT(*) FROM vendas WHERE status != 'Cancelada' AND data_venda >= ? AND data_venda < ?",
+        cursor.execute("SELECT SUM(valor_total), SUM(lucro), COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) FROM vendas WHERE status != 'Cancelada' AND data_venda >= ? AND data_venda < ?",
                        (inicio_anterior.isoformat(), inicio_mes.isoformat()))
         anterior = cursor.fetchone()
         return {
@@ -5684,7 +5685,8 @@ class Database:
         elif periodo == "semana":
             where += " AND data_venda >= ?"
             params.append((hoje - datetime.timedelta(days=hoje.weekday())).isoformat())
-        query = f"""SELECT COALESCE(forma_pagamento, 'Dinheiro') as forma, SUM(valor_total) as total, COUNT(*) as qtd
+        query = f"""SELECT COALESCE(forma_pagamento, 'Dinheiro') as forma, SUM(valor_total) as total,
+                    COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) as qtd
                     FROM vendas {where} GROUP BY forma_pagamento ORDER BY total DESC"""
         return pd.read_sql_query(query, self.conn, params=params)
 
@@ -6210,7 +6212,7 @@ class Database:
             SELECT v.vendedor,
                    COALESCE(vd.comissao, 0.0) as taxa_comissao,
                    CASE WHEN vd.id IS NULL THEN 1 ELSE 0 END as sem_cadastro,
-                   COUNT(*) as num_vendas,
+                   COUNT(DISTINCT COALESCE(NULLIF(v.transacao_id, ''), 'id:' || v.id)) as num_vendas,
                    SUM(v.valor_total - COALESCE(v.desconto, 0)) as faturamento,
                    SUM(v.lucro) as lucro
             FROM vendas v

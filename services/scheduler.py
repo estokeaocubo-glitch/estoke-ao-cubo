@@ -165,7 +165,7 @@ class RoutineScheduler:
         with self.db._lock:
             row_v = self.db.conn.execute(
                 """
-                SELECT COUNT(*),
+                SELECT COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)),
                        COALESCE(SUM(valor_total - COALESCE(desconto, 0)), 0),
                        COALESCE(SUM(lucro), 0),
                        COALESCE(SUM(valor_dinheiro), 0),

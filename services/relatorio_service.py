@@ -110,7 +110,8 @@ class RelatorioService:
             with self.db._lock:
                 cursor = self.db.conn.cursor()
                 cursor.execute(
-                    f"""SELECT COALESCE(SUM(valor_total - COALESCE(desconto, 0)), 0), COUNT(*)
+                    f"""SELECT COALESCE(SUM(valor_total - COALESCE(desconto, 0)), 0),
+                               COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id))
                         FROM vendas
                         WHERE status != 'Cancelada' AND date(data_venda) = date(?){loja_clause}""",
                     params_hoje,
