@@ -139,6 +139,11 @@ class TestPermissoesPorMetodo:
             "caixa_registrar_suprimento": lambda: bridge.caixa_registrar_suprimento("20.00"),
             "caixa_registrar_sangria": lambda: bridge.caixa_registrar_sangria("10.00", "Retirada"),
             "caixa_abrir_gaveta": lambda: bridge.caixa_abrir_gaveta(),
+            "servico_carregar_config_e_auxiliares": lambda: bridge.servico_carregar_config_e_auxiliares(),
+            "servico_listar": lambda: bridge.servico_listar(),
+            "servico_registrar": lambda: bridge.servico_registrar({"descricao": "Teste OS", "valor": "100.00"}),
+            "servico_avancar_status": lambda: bridge.servico_avancar_status(1),
+            "servico_gerar_nota": lambda: bridge.servico_gerar_nota(1),
         }
         assert set(chamadas) == {n for n, _ in protegidos}
 

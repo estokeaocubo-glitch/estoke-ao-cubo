@@ -51,28 +51,44 @@ const PERMISSOES = {
 };
 
 const NICHOS_OS = {
-  oficina_mecanica: {
-    title: "🔧 OFICINA & MOTOS (OS)",
-    equip_label: "Veículo / Placa / Modelo:",
-    equip_placeholder: "Ex: Honda CG 160 / ABC-1D23",
-    statuses: ["Orçamento", "Aguardando Peça", "Em Execução", "Teste / Revisão", "Pronto", "Entregue", "Concluído"],
-    colors: { "Orçamento": "#2874A6", "Em Execução": "#8E44AD", "Pronto": "#17A589", "Concluído": "#146C43" },
-    icons: { "Orçamento": "📋", "Aguardando Peça": "⏳", "Em Execução": "🔧", "Teste / Revisão": "🏁", "Pronto": "✅", "Entregue": "🚗", "Concluído": "🏆" },
+  restaurante: {
+    title: "🍽️ PEDIDOS",
+    equip_label: "Prato / Pedido:",
+    equip_placeholder: "Ex: X-Burguer, Pizza Calabresa, Combo 1...",
+    statuses: ["Recebido", "Preparando", "Pronto", "Entregue", "Concluído"],
+    colors: { "Recebido": "#3498DB", "Preparando": "#F39C12", "Pronto": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
+    icons: { "Recebido": "📥", "Preparando": "🍳", "Pronto": "✅", "Entregue": "🍽️", "Concluído": "🏁" },
   },
-  pet_shop_agro: {
-    title: "🐾 BANHO, TOSA & VET (OS)",
-    equip_label: "Pet / Raça / Porte:",
-    equip_placeholder: "Ex: Thor (Golden Retriever - Grande)",
-    statuses: ["Agendado", "No Banho", "Na Tosa", "Secando", "Pronto p/ Retirada", "Entregue", "Concluído"],
-    colors: { "Agendado": "#2874A6", "No Banho": "#5DADE2", "Na Tosa": "#8E44AD", "Concluído": "#146C43" },
-    icons: { "Agendado": "📅", "No Banho": "🛁", "Na Tosa": "✂️", "Secando": "💨", "Pronto p/ Retirada": "🐕", "Entregue": "🏠", "Concluído": "🐾" },
+  padaria_acougue: {
+    title: "🥩 ENCOMENDAS",
+    equip_label: "Produto / Encomenda:",
+    equip_placeholder: "Ex: Bolo de Aniversário, 5kg Picanha, Pão Encomenda...",
+    statuses: ["Recebido", "Em Preparo", "Pronto p/ Retirada", "Entregue", "Concluído"],
+    colors: { "Recebido": "#3498DB", "Em Preparo": "#F39C12", "Pronto p/ Retirada": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
+    icons: { "Recebido": "📥", "Em Preparo": "🥩", "Pronto p/ Retirada": "✅", "Entregue": "📦", "Concluído": "🏁" },
+  },
+  loja_roupa: {
+    title: "✂️ AJUSTES / COSTURAS",
+    equip_label: "Peça / Item:",
+    equip_placeholder: "Ex: Vestido Longo, Calça Jeans (barra), Terno...",
+    statuses: ["Recebido", "Em Ajuste", "Pronto p/ Retirada", "Entregue", "Concluído"],
+    colors: { "Recebido": "#3498DB", "Em Ajuste": "#9B59B6", "Pronto p/ Retirada": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
+    icons: { "Recebido": "📥", "Em Ajuste": "✂️", "Pronto p/ Retirada": "✅", "Entregue": "👗", "Concluído": "🏁" },
+  },
+  artesanato: {
+    title: "🎨 ENCOMENDAS",
+    equip_label: "Peça / Encomenda:",
+    equip_placeholder: "Ex: Quadro Personalizado, Vaso Cerâmica, Kit Presente...",
+    statuses: ["Recebido", "Em Produção", "Acabamento", "Pronto", "Entregue", "Concluído"],
+    colors: { "Recebido": "#3498DB", "Em Produção": "#F39C12", "Acabamento": "#9B59B6", "Pronto": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
+    icons: { "Recebido": "📥", "Em Produção": "🎨", "Acabamento": "✨", "Pronto": "✅", "Entregue": "📦", "Concluído": "🏁" },
   },
   variados: {
     title: "🔧 SERVIÇOS (OS)",
     equip_label: "Equipamento / Item:",
     equip_placeholder: "Ex: iPhone 14, Notebook Dell, Motor X...",
     statuses: ["Recebido", "Em Análise", "Aguardando Peça", "Em Execução", "Pronto", "Entregue", "Concluído"],
-    colors: { "Recebido": "#2874A6", "Em Execução": "#8E44AD", "Pronto": "#17A589", "Concluído": "#146C43" },
+    colors: { "Recebido": "#3498DB", "Em Análise": "#F39C12", "Aguardando Peça": "#E67E22", "Em Execução": "#9B59B6", "Pronto": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
     icons: { "Recebido": "📥", "Em Análise": "🔍", "Aguardando Peça": "⏳", "Em Execução": "🔧", "Pronto": "✅", "Entregue": "📦", "Concluído": "🏁" },
   },
 };

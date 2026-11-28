@@ -460,6 +460,7 @@ class EstokeBridge:
         from bridge.caixa_bridge import CaixaBridge
         from bridge.dashboard_bridge import DashboardBridge
         from bridge.jobs import JobRunner
+        from bridge.servico_bridge import ServicoBridge
 
         if db is None:
             import database
@@ -480,6 +481,7 @@ class EstokeBridge:
         self._auth = AuthBridge(self)
         self._dash = DashboardBridge(self)
         self._caixa = CaixaBridge(self)
+        self._servico = ServicoBridge(self)
 
     def _sessao_iniciada(self, user: dict) -> None:
         """Pós-login: monitor do dashboard (alertas, tick, update) e rotinas do app (workers)."""
@@ -662,3 +664,29 @@ class EstokeBridge:
     @requer_permissao("caixa")
     def caixa_abrir_gaveta(self, grant_id: Any = None) -> dict:
         return self._caixa.caixa_abrir_gaveta(grant_id)
+
+    # -- servico_bridge (Marco 3) --
+    @safe_call
+    @requer_permissao("vender")
+    def servico_carregar_config_e_auxiliares(self) -> dict:
+        return self._servico.servico_carregar_config_e_auxiliares()
+
+    @safe_call
+    @requer_permissao("vender")
+    def servico_listar(self, dias: Any = 90, status: str = "", busca: str = "") -> dict:
+        return self._servico.servico_listar(dias, status, busca)
+
+    @safe_call
+    @requer_permissao("vender")
+    def servico_registrar(self, payload: Any) -> dict:
+        return self._servico.servico_registrar(payload)
+
+    @safe_call
+    @requer_permissao("vender")
+    def servico_avancar_status(self, servico_id: Any) -> dict:
+        return self._servico.servico_avancar_status(servico_id)
+
+    @safe_call
+    @requer_permissao("vender")
+    def servico_gerar_nota(self, servico_id: Any) -> dict:
+        return self._servico.servico_gerar_nota(servico_id)

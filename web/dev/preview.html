@@ -13,6 +13,9 @@
   <link rel="stylesheet" href="styles/dashboard.css">
   <link rel="stylesheet" href="styles/pages.css">
   <style>
+    .preview-bar[hidden] {
+      display: none;
+    }
     .preview-bar {
       position: fixed;
       left: 12px;
@@ -67,9 +70,11 @@
       <option value="dark">Escuro</option>
     </select>
     <select id="pv-nicho" aria-label="Nicho simulado">
-      <option value="variados">Comércio</option>
-      <option value="oficina_mecanica">Oficina</option>
-      <option value="pet_shop_agro">Pet Shop</option>
+      <option value="variados">Comércio / Assistência</option>
+      <option value="restaurante">Restaurante</option>
+      <option value="padaria_acougue">Padaria / Açougue</option>
+      <option value="loja_roupa">Loja de Roupas</option>
+      <option value="artesanato">Artesanato</option>
     </select>
     <select id="pv-erro" aria-label="Modo de resposta">
       <option value="normal">Normal</option>

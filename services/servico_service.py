@@ -46,6 +46,7 @@ class ServicoService:
         status_os: str = "Concluído",
         contato_cliente: str = "",
         equipamento: str = "",
+        loja_id: int | None = None,
     ) -> dict[str, Any]:
         """Valida e registra uma Ordem de Serviço no banco de dados."""
         desc_limpa = str(descricao or "").strip()
@@ -76,6 +77,7 @@ class ServicoService:
             status_os=status_os,
             contato_cliente=str(contato_cliente or "").strip(),
             equipamento=str(equipamento or "").strip(),
+            loja_id=loja_id,
         )
         if not ok:
             raise RuntimeError(f"Erro ao registrar: {result}")
