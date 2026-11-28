@@ -65,3 +65,7 @@ class TrocaService:
         if not ok:
             raise ValueError(msg)
         return msg
+
+    def listar_trocas(self, dias=90, loja_id=None):
+        """Lista trocas/devoluções dos últimos N dias, opcionalmente filtradas por loja."""
+        return self.db.listar_trocas(dias=int(dias), loja_id=loja_id)

@@ -194,8 +194,8 @@ class CadastroService:
     # Vendedores / Funcionários
     # ------------------------------------------------------------------
 
-    def listar_vendedores(self, apenas_ativos: bool = True) -> list[dict[str, Any]]:
-        return _df_to_records(self.db.listar_vendedores(apenas_ativos=apenas_ativos))
+    def listar_vendedores(self, apenas_ativos: bool = True, loja_id: int | None = None) -> list[dict[str, Any]]:
+        return _df_to_records(self.db.listar_vendedores(apenas_ativos=apenas_ativos, loja_id=loja_id))
 
     def adicionar_vendedor(
         self,
@@ -203,6 +203,7 @@ class CadastroService:
         horario_inicio: str = "08:00",
         horario_fim: str = "18:00",
         comissao: Any = 0.0,
+        loja_id: int | None = None,
     ) -> None:
         nome_limpo = str(nome or "").strip()
         if not nome_limpo:
@@ -215,6 +216,7 @@ class CadastroService:
             str(horario_inicio or "08:00").strip() or "08:00",
             str(horario_fim or "18:00").strip() or "18:00",
             float(com_dec),
+            loja_id=loja_id,
         )
 
     def atualizar_vendedor(
@@ -240,8 +242,8 @@ class CadastroService:
     def remover_vendedor(self, vendedor_id: int) -> None:
         self.db.remover_vendedor(int(vendedor_id))
 
-    def vendedor_no_turno(self) -> str:
-        return str(self.db.vendedor_no_turno() or "")
+    def vendedor_no_turno(self, loja_id: int | None = None) -> str:
+        return str(self.db.vendedor_no_turno(loja_id=loja_id) or "")
 
     def vendas_por_vendedor(self, dias: int = 30) -> list[dict[str, Any]]:
         return _df_to_records(self.db.vendas_por_vendedor(dias=int(dias)))
@@ -250,8 +252,8 @@ class CadastroService:
     # Estabelecimento (Tarefas Operacionais)
     # ------------------------------------------------------------------
 
-    def listar_tarefas_estabelecimento(self) -> list[dict[str, Any]]:
-        return _df_to_records(self.db.listar_tarefas_estabelecimento())
+    def listar_tarefas_estabelecimento(self, loja_id: int | None = None) -> list[dict[str, Any]]:
+        return _df_to_records(self.db.listar_tarefas_estabelecimento(loja_id=loja_id))
 
     def adicionar_tarefa_estabelecimento(
         self,
@@ -259,6 +261,7 @@ class CadastroService:
         tarefa: str,
         prioridade: str = "Média",
         status: str = "Pendente",
+        loja_id: int | None = None,
     ) -> None:
         area_limpa = str(area_local or "").strip()
         tarefa_limpa = str(tarefa or "").strip()
@@ -269,6 +272,7 @@ class CadastroService:
             tarefa_limpa,
             prioridade=str(prioridade or "Média").strip(),
             status=str(status or "Pendente").strip(),
+            loja_id=loja_id,
         )
 
     def atualizar_status_estabelecimento(self, tarefa_id: int, novo_status: str) -> None:
@@ -297,8 +301,8 @@ class CadastroService:
     def remover_tarefa_estabelecimento(self, tarefa_id: int) -> None:
         self.db.remover_tarefa_estabelecimento(int(tarefa_id))
 
-    def criar_tarefas_estoque_baixo(self) -> int:
-        return int(self.db.criar_tarefas_estoque_baixo() or 0)
+    def criar_tarefas_estoque_baixo(self, loja_id: int | None = None) -> int:
+        return int(self.db.criar_tarefas_estoque_baixo(loja_id=loja_id) or 0)
 
     # ------------------------------------------------------------------
     # Lojas / Filiais

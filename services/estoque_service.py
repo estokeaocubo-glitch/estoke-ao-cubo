@@ -84,7 +84,7 @@ class EstoqueService:
             raise ValueError("Quantidade inválida.")
         return qtd
 
-    def criar_kit(self, nome, preco, itens) -> int:
+    def criar_kit(self, nome, preco, itens, loja_id=None) -> int:
         """Valida e cria um kit virtual (estoque calculado pelos componentes).
 
         itens: lista de dicts {'nome': str, 'quantidade': int} (componentes ligados por nome).
@@ -100,7 +100,11 @@ class EstoqueService:
             {'nome': str(it['nome']), 'quantidade': self.parse_qtd_componente(it['quantidade'])}
             for it in itens
         ]
-        return self.db.adicionar_kit(nome_s, 0, float(preco_d), 0, itens_ok)
+        return self.db.adicionar_kit(nome_s, 0, float(preco_d), 0, itens_ok, loja_id=loja_id)
+
+    def listar_kits(self, loja_id=None):
+        """Lista kits disponíveis para a loja (ou compartilhados com loja_id NULL)."""
+        return self.db.listar_kits(loja_id=loja_id)
 
     # ==================== LISTA DE REPOSIÇÃO ====================
 

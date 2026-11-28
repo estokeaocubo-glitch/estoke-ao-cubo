@@ -389,7 +389,8 @@ class PDVDialog(ctk.CTkToplevel):
                 axis=1,
             )
 
-        df_kits = self.db.listar_kits()
+        loja_id = (getattr(self.app, "current_user", None) or {}).get("loja_id")
+        df_kits = self.db.listar_kits(loja_id=loja_id)
         if not df_kits.empty:
             df_kits["type"] = "kit"
             df_kits["display_name"] = df_kits.apply(
@@ -859,9 +860,10 @@ class PDVDialog(ctk.CTkToplevel):
         ctk.CTkLabel(left_frame, text="Vendedor:", anchor="w", text_color=("#001D39", "white")).pack(
             fill="x", padx=15, pady=(5, 0)
         )
-        df_vendedores = self.db.listar_vendedores()
+        loja_pdv = (getattr(self.app, "current_user", None) or {}).get("loja_id")
+        df_vendedores = self.db.listar_vendedores(loja_id=loja_pdv)
         self.vendedores_options = [""] + (df_vendedores["nome"].tolist() if not df_vendedores.empty else [])
-        vendedor_turno = self.db.vendedor_no_turno()
+        vendedor_turno = self.db.vendedor_no_turno(loja_id=loja_pdv)
         self.var_vendedor = ctk.StringVar(value=vendedor_turno)
         ctk.CTkComboBox(left_frame, values=self.vendedores_options, variable=self.var_vendedor).pack(
             fill="x", padx=15, pady=3

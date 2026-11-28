@@ -407,3 +407,144 @@ def test_api_cadastros_via_service(db):
     assert client.put(f"/api/tarefas/{tid}", headers=headers, json={"status": "Concluído"}).status_code == 200
     assert client.delete(f"/api/tarefas/{tid}", headers=headers).status_code == 200
 
+
+# ---------------------------------------------------------------------------
+# Commit 3: propagação de loja_id multi-loja (operacionais vs compartilhadas)
+# ---------------------------------------------------------------------------
+
+
+def test_isolamento_multiloja_operacionais_e_compartilhadas(db):
+    from services.cadastro_service import CadastroService
+    from services.estoque_service import EstoqueService
+    from services.producao_service import ProducaoService
+    from services.restaurante_service import RestauranteService
+    from services.troca_service import TrocaService
+
+    loja1 = db._loja_padrao_id()
+    loja2 = db.adicionar_loja("Filial Sul")
+
+    # Produtos base (compartilhados loja_id=NULL por padrão)
+    prod_venda = _add_prod(db, "Suco Laranja", 50, 12.0, preco_compra=5.0)
+    db.conn.execute("INSERT INTO produtos (nome, quantidade, preco, tipo_produto) VALUES ('Laranja Insumo', 100, 2.0, 'insumo')")
+    db.conn.commit()
+    ins_id = int(db.conn.execute("SELECT id FROM produtos WHERE nome='Laranja Insumo'").fetchone()[0])
+
+    rest_svc = RestauranteService(db)
+    prod_svc = ProducaoService(db)
+    troca_svc = TrocaService(db)
+    est_svc = EstoqueService(db)
+    cad_svc = CadastroService(db)
+
+    # 1) Mesas + comandas + cozinha isoladas por loja
+    assert rest_svc.criar_mesas(2, area="L1", loja_id=loja1) == 2
+    assert rest_svc.criar_mesas(1, area="L2", loja_id=loja2) == 1
+    m1 = rest_svc.listar_mesas(loja_id=loja1)
+    m2 = rest_svc.listar_mesas(loja_id=loja2)
+    assert len(m1) == 2 and all(m["loja_id"] == loja1 for m in m1)
+    assert len(m2) == 1 and m2[0]["loja_id"] == loja2
+    # Sem loja_id (loja única) mantém visão total
+    assert len(rest_svc.listar_mesas()) == 3
+
+    c1 = rest_svc.abrir_comanda(mesa_id=m1[0]["id"], cliente="Cli L1")
+    c2 = rest_svc.abrir_comanda(mesa_id=m2[0]["id"], cliente="Cli L2")
+    rest_svc.adicionar_item_comanda(c1, prod_venda, "Suco Laranja", 1, 12.0)
+    rest_svc.adicionar_item_comanda(c2, prod_venda, "Suco Laranja", 2, 12.0)
+
+    assert [c["cliente"] for c in rest_svc.listar_comandas_abertas(loja_id=loja1)] == ["Cli L1"]
+    assert [c["cliente"] for c in rest_svc.listar_comandas_abertas(loja_id=loja2)] == ["Cli L2"]
+    assert len(rest_svc.itens_cozinha_pendentes(loja_id=loja1)) == 1
+    assert rest_svc.itens_cozinha_pendentes(loja_id=loja2)[0]["quantidade"] == 2
+
+    # 2) Produção diária e baixas de insumos isoladas por loja; ficha técnica compartilhada
+    ficha_comp_id = prod_svc.criar_ficha(prod_venda, "Receita Padrão", 1, [{"insumo_id": ins_id, "quantidade": 2}])
+    ficha_l1_id = prod_svc.criar_ficha(
+        prod_venda, "Receita Exclusiva L1", 1, [{"insumo_id": ins_id, "quantidade": 1}], loja_id=loja1
+    )
+    assert {f["nome"] for _, f in prod_svc.listar_fichas_tecnicas(loja_id=loja1).iterrows()} == {
+        "Receita Padrão",
+        "Receita Exclusiva L1",
+    }
+    assert {f["nome"] for _, f in prod_svc.listar_fichas_tecnicas(loja_id=loja2).iterrows()} == {"Receita Padrão"}
+
+    prod_svc.produzir(ficha_comp_id, 3, observacao="Lote Loja 1", loja_id=loja1)
+    prod_svc.produzir(ficha_comp_id, 5, observacao="Lote Loja 2", loja_id=loja2)
+    assert list(prod_svc.listar_producoes(loja_id=loja1)["observacao"]) == ["Lote Loja 1"]
+    assert list(prod_svc.listar_producoes(loja_id=loja2)["observacao"]) == ["Lote Loja 2"]
+
+    prod_svc.baixar_insumo(ins_id, 2, motivo="Perda L1", loja_id=loja1)
+    prod_svc.baixar_insumo(ins_id, 4, motivo="Perda L2", loja_id=loja2)
+    assert list(prod_svc.listar_baixas_insumos(loja_id=loja1)["motivo"]) == ["Perda L1"]
+    assert list(prod_svc.listar_baixas_insumos(loja_id=loja2)["motivo"]) == ["Perda L2"]
+
+    # 3) Trocas e tarefas de estabelecimento isoladas por loja
+    troca_svc.registrar("Cli Troca 1", prod_venda, 1, tipo="devolucao", diferenca=-12.0, loja_id=loja1)
+    troca_svc.registrar("Cli Troca 2", prod_venda, 1, tipo="devolucao", diferenca=-12.0, loja_id=loja2)
+    assert list(troca_svc.listar_trocas(loja_id=loja1)["cliente"]) == ["Cli Troca 1"]
+    assert list(troca_svc.listar_trocas(loja_id=loja2)["cliente"]) == ["Cli Troca 2"]
+
+    cad_svc.adicionar_tarefa_estabelecimento("Balcão", "Limpar cafeteira L1", loja_id=loja1)
+    cad_svc.adicionar_tarefa_estabelecimento("Salão", "Organizar mesas L2", loja_id=loja2)
+    assert [t["tarefa"] for t in cad_svc.listar_tarefas_estabelecimento(loja_id=loja1)] == ["Limpar cafeteira L1"]
+    assert [t["tarefa"] for t in cad_svc.listar_tarefas_estabelecimento(loja_id=loja2)] == ["Organizar mesas L2"]
+
+    # 4) Kits e vendedores compartilhados (NULL aparece em todas as lojas; específico só na loja dona)
+    est_svc.criar_kit("Kit Global", "20.00", [{"nome": "Suco Laranja", "quantidade": 2}])
+    est_svc.criar_kit("Kit Só L1", "18.00", [{"nome": "Suco Laranja", "quantidade": 2}], loja_id=loja1)
+    assert set(est_svc.listar_kits(loja_id=loja1)["nome"]) == {"Kit Global", "Kit Só L1"}
+    assert set(est_svc.listar_kits(loja_id=loja2)["nome"]) == {"Kit Global"}
+
+    cad_svc.adicionar_vendedor("Vend Global", "00:00", "23:59", 5.0)
+    cad_svc.adicionar_vendedor("Vend Só L1", "00:00", "23:59", 5.0, loja_id=loja1)
+    assert {v["nome"] for v in cad_svc.listar_vendedores(loja_id=loja1)} == {"Vend Global", "Vend Só L1"}
+    assert {v["nome"] for v in cad_svc.listar_vendedores(loja_id=loja2)} == {"Vend Global"}
+    assert cad_svc.vendedor_no_turno(loja_id=loja2) == "Vend Global"
+    assert isinstance(ficha_l1_id, int)
+
+
+def test_api_vendas_e_caixa_ignoram_loja_e_usuario_do_payload(db):
+    from api_server import EstokeAPI
+
+    loja1 = db._loja_padrao_id()
+    loja2 = db.adicionar_loja("Loja Dois API")
+    prod_id = _add_prod(db, "Produto API Multi", 30, 40.0, preco_compra=15.0)
+
+    db.adicionar_usuario("Operador L2", "op_l2", "SenhaSegura123!", perfil="admin", loja_id=loja2)
+    op_row = db.conn.execute("SELECT id FROM usuarios WHERE login='op_l2'").fetchone()
+    op_id = int(op_row[0])
+
+    api = EstokeAPI(db, port=0)
+    api.app.config["TESTING"] = True
+    client = api.app.test_client()
+    r_login = client.post("/api/login", json={"login": "op_l2", "senha": "SenhaSegura123!"})
+    assert r_login.status_code == 200
+    headers = {"Authorization": f"Bearer {r_login.get_json()['token']}"}
+
+    # Payload malicioso tenta forçar loja_id=1 e usuario_id=1 -> servidor deve ignorar e usar os do token
+    r_cx = client.post(
+        "/api/caixa/abrir",
+        headers=headers,
+        json={"valor_abertura": 150.0, "observacao": "Abertura L2", "loja_id": loja1, "usuario_id": 1},
+    )
+    assert r_cx.status_code == 200
+    cx_row = db.conn.execute("SELECT usuario_id, loja_id FROM caixa WHERE status='aberto' ORDER BY id DESC LIMIT 1").fetchone()
+    assert cx_row == (op_id, loja2)
+
+    r_vd = client.post(
+        "/api/vendas",
+        headers=headers,
+        json={
+            "itens": [{"id": prod_id, "nome": "Produto API Multi", "qtd": 2, "preco": 40.0}],
+            "total": 80.0,
+            "desconto": 0.0,
+            "cliente": "Consumidor Final",
+            "forma_pagamento": "PIX",
+            "loja_id": loja1,
+            "usuario_id": 1,
+        },
+    )
+    assert r_vd.status_code == 200
+    vd_row = db.conn.execute("SELECT loja_id, token_recibo FROM vendas ORDER BY id DESC LIMIT 1").fetchone()
+    assert vd_row[0] == loja2
+    assert _TOKEN_RE.fullmatch(vd_row[1])
+
+

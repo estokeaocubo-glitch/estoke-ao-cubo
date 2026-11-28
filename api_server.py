@@ -364,8 +364,19 @@ class EstokeAPI:
             cliente = data.get('cliente', 'Consumidor Final')
             forma = data.get('forma_pagamento', 'Dinheiro')
             vendedor = data.get('vendedor', user['nome'])
+            # Lote 8B: sempre usar usuario_id e loja_id do usuário autenticado (nunca do payload)
+            loja_id = user.get('loja_id') if user.get('loja_id') is not None else self.db._loja_padrao_id()
             try:
-                resultado = self.db.registrar_venda_detalhada(itens, total, desconto, cliente, forma, vendedor)
+                resultado = self.db.registrar_venda_detalhada(
+                    itens,
+                    total,
+                    desconto,
+                    cliente,
+                    forma,
+                    vendedor,
+                    usuario_id=user['id'],
+                    loja_id=loja_id,
+                )
                 if isinstance(resultado, tuple) and not resultado[0]:
                     return jsonify({"error": resultado[1]}), 400
                 if resultado:
@@ -413,7 +424,9 @@ class EstokeAPI:
             data = request.get_json(silent=True) or {}
             valor = data.get('valor_abertura', 0)
             obs = data.get('observacao', 'Abertura automática via Bot')
-            ok, msg = self.db.abrir_caixa(valor, obs)
+            # Lote 8B: sempre usar usuario_id e loja_id do usuário autenticado (nunca do payload)
+            loja_id = user.get('loja_id') if user.get('loja_id') is not None else self.db._loja_padrao_id()
+            ok, msg = self.db.abrir_caixa(valor, obs, usuario_id=user['id'], loja_id=loja_id)
             if ok:
                 return jsonify({"success": True, "message": msg})
             return jsonify({"error": msg}), 400
@@ -665,8 +678,12 @@ class EstokeAPI:
             user, err = self._require_auth()
             if err:
                 return err
+            if user.get('perfil') != 'admin' and user.get('loja_id') is not None:
+                loja_id = user['loja_id']
+            else:
+                loja_id = request.args.get('loja_id', type=int)
             from services.cadastro_service import CadastroService
-            return jsonify(CadastroService(self.db).listar_tarefas_estabelecimento())
+            return jsonify(CadastroService(self.db).listar_tarefas_estabelecimento(loja_id=loja_id))
 
         @app.route('/api/tarefas', methods=['POST'])
         def criar_tarefa():
@@ -678,6 +695,7 @@ class EstokeAPI:
             if not tarefa:
                 return jsonify({"error": "Tarefa obrigatória"}), 400
             area_local = (data.get('area_local') or '').strip() or 'Geral'
+            loja_id = user.get('loja_id') if user.get('loja_id') is not None else self.db._loja_padrao_id()
             from services.cadastro_service import CadastroService
             try:
                 CadastroService(self.db).adicionar_tarefa_estabelecimento(
@@ -685,6 +703,7 @@ class EstokeAPI:
                     tarefa=tarefa,
                     prioridade=data.get('prioridade', 'Média'),
                     status=data.get('status', 'Pendente'),
+                    loja_id=loja_id,
                 )
                 return jsonify({"success": True}), 201
             except Exception as e:

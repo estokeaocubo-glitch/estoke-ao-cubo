@@ -40,20 +40,23 @@ class ProducaoService:
 
     # ==================== BAIXA DE INSUMOS ====================
 
-    def baixar_insumo(self, insumo_id, quantidade, motivo="") -> str:
+    def baixar_insumo(self, insumo_id, quantidade, motivo="", loja_id=None) -> str:
         """Dá baixa manual de um insumo. Retorna a mensagem de sucesso."""
         if insumo_id is None:
             raise ValueError("Selecione um insumo.")
         qtd = _parse_float_positivo(quantidade, "Quantidade inválida.")
         motivo_s = str(motivo or "").strip() or "Uso diário"
-        ok, msg = self.db.registrar_baixa_insumo(insumo_id, qtd, motivo_s)
+        ok, msg = self.db.registrar_baixa_insumo(insumo_id, qtd, motivo_s, loja_id=loja_id)
         if not ok:
             raise ValueError(msg)
         return msg
 
+    def listar_baixas_insumos(self, dias=30, loja_id=None):
+        return self.db.listar_baixas_insumos(dias=int(dias), loja_id=loja_id)
+
     # ==================== FICHAS TÉCNICAS ====================
 
-    def criar_ficha(self, produto_id, nome, rendimento, itens) -> int:
+    def criar_ficha(self, produto_id, nome, rendimento, itens, loja_id=None) -> int:
         """Cria ficha técnica. itens: [{'insumo_id': int|None, 'quantidade': texto/número}].
 
         Itens sem insumo ou com quantidade inválida/<= 0 são ignorados (como a tela fazia).
@@ -78,7 +81,10 @@ class ProducaoService:
             itens_ok.append({'insumo_id': insumo_id, 'quantidade': qtd})
         if not itens_ok:
             raise ValueError("Adicione ao menos um insumo à ficha.")
-        return self.db.adicionar_ficha_tecnica(produto_id, nome_s, rend, itens_ok)
+        return self.db.adicionar_ficha_tecnica(produto_id, nome_s, rend, itens_ok, loja_id=loja_id)
+
+    def listar_fichas_tecnicas(self, loja_id=None):
+        return self.db.listar_fichas_tecnicas(loja_id=loja_id)
 
     def remover_ficha(self, ficha_id) -> None:
         if ficha_id is None:
@@ -87,12 +93,15 @@ class ProducaoService:
 
     # ==================== PRODUÇÃO ====================
 
-    def produzir(self, ficha_id, quantidade, observacao="") -> str:
+    def produzir(self, ficha_id, quantidade, observacao="", loja_id=None) -> str:
         """Registra produção (baixa insumos, entra produto final). Retorna a mensagem de sucesso."""
         if ficha_id is None:
             raise ValueError("Selecione uma ficha técnica.")
         qtd = _parse_int_positivo(quantidade, "Quantidade inválida.")
-        ok, msg = self.db.registrar_producao(ficha_id, qtd, str(observacao or "").strip())
+        ok, msg = self.db.registrar_producao(ficha_id, qtd, str(observacao or "").strip(), loja_id=loja_id)
         if not ok:
             raise ValueError(msg)
         return msg
+
+    def listar_producoes(self, dias=30, loja_id=None):
+        return self.db.listar_producoes(dias=int(dias), loja_id=loja_id)
