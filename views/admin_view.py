@@ -332,8 +332,13 @@ class AdminView:
             if not sel:
                 return
             uid = tree.item(sel[0])["values"][0]
+            operador_id = (getattr(self.app, "current_user", None) or {}).get("id")
             if messagebox.askyesno("Confirmar", "Desativar este usuário?", parent=window):
-                cad_svc.remover_usuario(uid)
+                try:
+                    cad_svc.remover_usuario(uid, operador_id=operador_id)
+                except (PermissionError, ValueError) as err:
+                    messagebox.showerror("Acesso negado", str(err), parent=window)
+                    return
                 _refresh()
 
         def _alterar_senha():

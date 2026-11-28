@@ -66,7 +66,7 @@ class RestauranteService:
     # Mesas
     # ------------------------------------------------------------------
 
-    def criar_mesas(self, quantidade: Any, capacidade: Any = 4, area: str = "Salão") -> int:
+    def criar_mesas(self, quantidade: Any, capacidade: Any = 4, area: str = "Salão", loja_id: int | None = None) -> int:
         try:
             qtd = int(quantidade)
         except (TypeError, ValueError):
@@ -80,10 +80,10 @@ class RestauranteService:
         if cap < 1:
             raise ValueError("Capacidade da mesa deve ser maior que zero.")
         area_limpa = str(area or "Salão").strip() or "Salão"
-        return int(self.db.criar_mesas(qtd, cap, area_limpa))
+        return int(self.db.criar_mesas(qtd, cap, area_limpa, loja_id=loja_id))
 
-    def listar_mesas(self) -> list[dict[str, Any]]:
-        return _df_to_records(self.db.listar_mesas())
+    def listar_mesas(self, loja_id: int | None = None) -> list[dict[str, Any]]:
+        return _df_to_records(self.db.listar_mesas(loja_id=loja_id))
 
     def atualizar_status_mesa(self, mesa_id: int, status: str) -> None:
         self.db.atualizar_status_mesa(int(mesa_id), str(status).strip())
@@ -101,6 +101,7 @@ class RestauranteService:
         tipo_atendimento: str = "mesa",
         cliente: str = "Consumidor Final",
         garcom: str = "",
+        loja_id: int | None = None,
     ) -> int:
         return int(
             self.db.abrir_comanda(
@@ -108,6 +109,7 @@ class RestauranteService:
                 tipo_atendimento=str(tipo_atendimento or "mesa").strip(),
                 cliente=str(cliente or "Consumidor Final").strip() or "Consumidor Final",
                 garcom=str(garcom or "").strip(),
+                loja_id=loja_id,
             )
         )
 
@@ -117,11 +119,11 @@ class RestauranteService:
     def get_comanda_por_mesa(self, mesa_id: int) -> dict[str, Any] | None:
         return self.db.get_comanda_por_mesa(int(mesa_id))
 
-    def listar_comandas_abertas(self) -> list[dict[str, Any]]:
-        return _df_to_records(self.db.listar_comandas_abertas())
+    def listar_comandas_abertas(self, loja_id: int | None = None) -> list[dict[str, Any]]:
+        return _df_to_records(self.db.listar_comandas_abertas(loja_id=loja_id))
 
-    def listar_comandas_historico(self, dias: int = 7) -> list[dict[str, Any]]:
-        return _df_to_records(self.db.listar_comandas_historico(int(dias)))
+    def listar_comandas_historico(self, dias: int = 7, loja_id: int | None = None) -> list[dict[str, Any]]:
+        return _df_to_records(self.db.listar_comandas_historico(int(dias), loja_id=loja_id))
 
     def adicionar_item_comanda(
         self,
@@ -157,8 +159,8 @@ class RestauranteService:
     def listar_itens_comanda(self, comanda_id: int) -> list[dict[str, Any]]:
         return _df_to_records(self.db.listar_itens_comanda(int(comanda_id)))
 
-    def itens_cozinha_pendentes(self) -> list[dict[str, Any]]:
-        return _df_to_records(self.db.itens_cozinha_pendentes())
+    def itens_cozinha_pendentes(self, loja_id: int | None = None) -> list[dict[str, Any]]:
+        return _df_to_records(self.db.itens_cozinha_pendentes(loja_id=loja_id))
 
     # ------------------------------------------------------------------
     # Fechamento e Divisão de Conta

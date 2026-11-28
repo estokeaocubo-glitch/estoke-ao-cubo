@@ -9,11 +9,51 @@ import logging
 import datetime
 import threading
 import hashlib
+import re
 import time
 import secrets
 from collections import defaultdict
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 logger = logging.getLogger('EstokeAoCubo.api')
+
+_TOKEN_RECIBO_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
+_CENTAVOS = Decimal("0.01")
+
+
+def _parse_valor_pagamento(raw) -> Decimal | None:
+    """Converte valor de pagamento para Decimal positivo (2 casas, ROUND_HALF_UP) ou None."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    texto = str(raw).strip().replace(",", ".")
+    if not texto:
+        return None
+    try:
+        dec = Decimal(texto)
+    except (InvalidOperation, ValueError):
+        return None
+    if not dec.is_finite() or dec <= Decimal("0.00"):
+        return None
+    return dec.quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
+
+
+def _parse_parcelas_cartao(raw) -> int | None:
+    """Valida parcelas de cartão como inteiro estrito entre 1 e 12; retorna None se inválido."""
+    if raw is None:
+        return 1
+    if isinstance(raw, bool) or isinstance(raw, float):
+        if isinstance(raw, float) and raw.is_integer():
+            val = int(raw)
+        else:
+            return None
+    elif isinstance(raw, int):
+        val = raw
+    else:
+        texto = str(raw).strip()
+        if not texto.isdigit():
+            return None
+        val = int(texto)
+    return val if 1 <= val <= 12 else None
 
 FLASK_AVAILABLE = False
 try:
@@ -324,8 +364,19 @@ class EstokeAPI:
             cliente = data.get('cliente', 'Consumidor Final')
             forma = data.get('forma_pagamento', 'Dinheiro')
             vendedor = data.get('vendedor', user['nome'])
+            # Lote 8B: sempre usar usuario_id e loja_id do usuário autenticado (nunca do payload)
+            loja_id = user.get('loja_id') if user.get('loja_id') is not None else self.db._loja_padrao_id()
             try:
-                resultado = self.db.registrar_venda_detalhada(itens, total, desconto, cliente, forma, vendedor)
+                resultado = self.db.registrar_venda_detalhada(
+                    itens,
+                    total,
+                    desconto,
+                    cliente,
+                    forma,
+                    vendedor,
+                    usuario_id=user['id'],
+                    loja_id=loja_id,
+                )
                 if isinstance(resultado, tuple) and not resultado[0]:
                     return jsonify({"error": resultado[1]}), 400
                 if resultado:
@@ -349,8 +400,8 @@ class EstokeAPI:
             user, err = self._require_auth()
             if err:
                 return err
-            df = self.db.listar_clientes()
-            return jsonify(df.to_dict(orient='records'))
+            from services.cadastro_service import CadastroService
+            return jsonify(CadastroService(self.db).listar_clientes())
 
         # ---- CAIXA ----
         @app.route('/api/caixa/status', methods=['GET'])
@@ -373,7 +424,9 @@ class EstokeAPI:
             data = request.get_json(silent=True) or {}
             valor = data.get('valor_abertura', 0)
             obs = data.get('observacao', 'Abertura automática via Bot')
-            ok, msg = self.db.abrir_caixa(valor, obs)
+            # Lote 8B: sempre usar usuario_id e loja_id do usuário autenticado (nunca do payload)
+            loja_id = user.get('loja_id') if user.get('loja_id') is not None else self.db._loja_padrao_id()
+            ok, msg = self.db.abrir_caixa(valor, obs, usuario_id=user['id'], loja_id=loja_id)
             if ok:
                 return jsonify({"success": True, "message": msg})
             return jsonify({"error": msg}), 400
@@ -427,8 +480,8 @@ class EstokeAPI:
             user, err = self._require_auth()
             if err:
                 return err
-            df = self.db.listar_lojas()
-            return jsonify(df.to_dict(orient='records'))
+            from services.cadastro_service import CadastroService
+            return jsonify(CadastroService(self.db).listar_lojas())
 
         # ====================================================
         # ENDPOINTS DE MANUTENÇÃO (CRUD) - App Mobile v4.1
@@ -570,11 +623,17 @@ class EstokeAPI:
             if err:
                 return err
             data = request.get_json(silent=True) or {}
-            nome = data.get('nome', '').strip()
+            nome = (data.get('nome') or '').strip()
             if not nome:
                 return jsonify({"error": "Nome obrigatório"}), 400
+            from services.cadastro_service import CadastroService
             try:
-                self.db.adicionar_cliente(nome, data.get('contato', ''), data.get('observacoes', ''))
+                CadastroService(self.db).adicionar_cliente(
+                    nome,
+                    data.get('contato', ''),
+                    data.get('observacoes', ''),
+                    cpf_cnpj=data.get('cpf_cnpj', ''),
+                )
                 return jsonify({"success": True}), 201
             except Exception as e:
                 return jsonify({"error": str(e)}), 400
@@ -585,11 +644,18 @@ class EstokeAPI:
             if err:
                 return err
             data = request.get_json(silent=True) or {}
-            nome = data.get('nome', '').strip()
+            nome = (data.get('nome') or '').strip()
             if not nome:
                 return jsonify({"error": "Nome obrigatório"}), 400
+            from services.cadastro_service import CadastroService
             try:
-                self.db.atualizar_cliente(cli_id, nome, data.get('contato', ''), data.get('observacoes', ''))
+                CadastroService(self.db).atualizar_cliente(
+                    cli_id,
+                    nome,
+                    data.get('contato', ''),
+                    data.get('observacoes', ''),
+                    cpf_cnpj=data.get('cpf_cnpj', ''),
+                )
                 return jsonify({"success": True})
             except Exception as e:
                 return jsonify({"error": str(e)}), 400
@@ -599,8 +665,9 @@ class EstokeAPI:
             user, err = self._require_auth()
             if err:
                 return err
+            from services.cadastro_service import CadastroService
             try:
-                self.db.remover_cliente(cli_id)
+                CadastroService(self.db).remover_cliente(cli_id)
                 return jsonify({"success": True})
             except Exception as e:
                 return jsonify({"error": str(e)}), 400
@@ -611,8 +678,12 @@ class EstokeAPI:
             user, err = self._require_auth()
             if err:
                 return err
-            df = self.db.listar_tarefas_estabelecimento()
-            return jsonify(df.to_dict(orient='records'))
+            if user.get('perfil') != 'admin' and user.get('loja_id') is not None:
+                loja_id = user['loja_id']
+            else:
+                loja_id = request.args.get('loja_id', type=int)
+            from services.cadastro_service import CadastroService
+            return jsonify(CadastroService(self.db).listar_tarefas_estabelecimento(loja_id=loja_id))
 
         @app.route('/api/tarefas', methods=['POST'])
         def criar_tarefa():
@@ -620,15 +691,19 @@ class EstokeAPI:
             if err:
                 return err
             data = request.get_json(silent=True) or {}
-            tarefa = data.get('tarefa', '').strip()
+            tarefa = (data.get('tarefa') or '').strip()
             if not tarefa:
                 return jsonify({"error": "Tarefa obrigatória"}), 400
+            area_local = (data.get('area_local') or '').strip() or 'Geral'
+            loja_id = user.get('loja_id') if user.get('loja_id') is not None else self.db._loja_padrao_id()
+            from services.cadastro_service import CadastroService
             try:
-                self.db.adicionar_tarefa_estabelecimento(
-                    area_local=data.get('area_local', ''),
+                CadastroService(self.db).adicionar_tarefa_estabelecimento(
+                    area_local=area_local,
                     tarefa=tarefa,
                     prioridade=data.get('prioridade', 'Média'),
                     status=data.get('status', 'Pendente'),
+                    loja_id=loja_id,
                 )
                 return jsonify({"success": True}), 201
             except Exception as e:
@@ -640,13 +715,16 @@ class EstokeAPI:
             if err:
                 return err
             data = request.get_json(silent=True) or {}
+            from services.cadastro_service import CadastroService
+            svc = CadastroService(self.db)
             try:
                 if 'status' in data and len(data) == 1:
-                    self.db.atualizar_status_estabelecimento(tarefa_id, data['status'])
+                    svc.atualizar_status_estabelecimento(tarefa_id, data['status'])
                 else:
-                    self.db.atualizar_tarefa_estabelecimento(
+                    area_local = (data.get('area_local') or '').strip() or 'Geral'
+                    svc.atualizar_tarefa_estabelecimento(
                         tarefa_id,
-                        area_local=data.get('area_local', ''),
+                        area_local=area_local,
                         tarefa=data.get('tarefa', ''),
                         prioridade=data.get('prioridade', 'Média'),
                         status=data.get('status', 'Pendente'),
@@ -660,8 +738,9 @@ class EstokeAPI:
             user, err = self._require_auth()
             if err:
                 return err
+            from services.cadastro_service import CadastroService
             try:
-                self.db.remover_tarefa_estabelecimento(tarefa_id)
+                CadastroService(self.db).remover_tarefa_estabelecimento(tarefa_id)
                 return jsonify({"success": True})
             except Exception as e:
                 return jsonify({"error": str(e)}), 400
@@ -710,7 +789,8 @@ class EstokeAPI:
             if err:
                 return err
             tipo = request.args.get('tipo', 'produto')
-            cats = self.db.listar_categorias(tipo=tipo)
+            from services.cadastro_service import CadastroService
+            cats = CadastroService(self.db).listar_categorias(tipo=tipo)
             return jsonify(cats)
 
         # ---- FIADOS ----
@@ -746,14 +826,14 @@ class EstokeAPI:
             client_ip = request.remote_addr or '0.0.0.0'
             if not self._rate_limiter.is_allowed(client_ip):
                 return jsonify({"error": "Rate limit excedido. Aguarde."}), 429
+            user, err = self._require_auth()
+            if err:
+                return err
             data = request.get_json(silent=True) or {}
-            try:
-                valor = float(data.get('valor', 0))
-            except (ValueError, TypeError):
-                valor = 0
-            if valor <= 0:
+            valor_dec = _parse_valor_pagamento(data.get('valor'))
+            if valor_dec is None:
                 return jsonify({"error": "Valor inválido"}), 400
-            
+
             descricao = data.get('descricao', 'Venda Estoke ao Cubo')
             email = data.get('email')
             nome = data.get('nome')
@@ -762,7 +842,7 @@ class EstokeAPI:
             from services.mercadopago_service import get_mercadopago_service
             mp = get_mercadopago_service()
             res = mp.criar_cobranca_pix(
-                valor=valor,
+                valor=float(valor_dec),
                 descricao=descricao,
                 cliente_email=email,
                 cliente_nome=nome,
@@ -803,25 +883,27 @@ class EstokeAPI:
             client_ip = request.remote_addr or '0.0.0.0'
             if not self._rate_limiter.is_allowed(client_ip):
                 return jsonify({"error": "Rate limit excedido. Aguarde."}), 429
+            user, err = self._require_auth()
+            if err:
+                return err
             data = request.get_json(silent=True) or {}
             token = data.get('token')
-            try:
-                valor = float(data.get('valor', 0))
-            except (ValueError, TypeError):
-                valor = 0
-            parcelas = int(data.get('parcelas', 1))
+            valor_dec = _parse_valor_pagamento(data.get('valor'))
+            parcelas = _parse_parcelas_cartao(data.get('parcelas'))
             method_id = data.get('payment_method_id', 'master')
             email = data.get('email')
             id_venda = data.get('id_venda')
 
-            if not token or valor <= 0:
+            if not token or valor_dec is None:
                 return jsonify({"error": "Token e valor válidos são obrigatórios"}), 400
+            if parcelas is None:
+                return jsonify({"error": "Parcelas deve ser um inteiro entre 1 e 12"}), 400
 
             from services.mercadopago_service import get_mercadopago_service
             mp = get_mercadopago_service()
             res = mp.processar_pagamento_cartao(
                 token=token,
-                valor=valor,
+                valor=float(valor_dec),
                 parcelas=parcelas,
                 payment_method_id=method_id,
                 cliente_email=email,
@@ -873,70 +955,63 @@ class EstokeAPI:
 
             return jsonify({"status": "received"}), 200
 
-        @app.route('/recibo/<venda_id>', methods=['GET'])
-        def visualizar_recibo(venda_id):
-            """Renderiza a Nota Fiscal no Padrão de Design do Drive diretamente pelo navegador."""
+        @app.route('/recibo/<token_recibo>', methods=['GET'])
+        def visualizar_recibo(token_recibo):
+            """Renderiza a Nota Fiscal no Padrão de Design diretamente pelo token criptográfico."""
             client_ip = request.remote_addr or '0.0.0.0'
             if not self._rate_limiter.is_allowed(client_ip):
                 return "Rate limit excedido. Aguarde.", 429
+            token_limpo = str(token_recibo or "")
+            if not _TOKEN_RECIBO_RE.fullmatch(token_limpo):
+                return "Recibo não encontrado.", 404
             try:
                 import invoice_generator
                 with self.db._lock:
                     config_nota = self.db.get_config_nota()
                     cursor = self.db.conn.cursor()
                     cursor.execute(
-                        "SELECT id, produto_id, quantidade, valor_total, data_venda, cliente, desconto, forma_pagamento, transacao_id FROM vendas WHERE id=?",
-                        (venda_id,)
+                        "SELECT id, produto_id, quantidade, valor_total, data_venda, cliente, desconto, forma_pagamento, transacao_id "
+                        "FROM vendas WHERE token_recibo = ? ORDER BY id ASC",
+                        (token_limpo,),
                     )
                     rows = cursor.fetchall()
+                    if not rows:
+                        return "Recibo não encontrado.", 404
 
-                    if rows and rows[0][8]:
-                        # Se pertencer a uma transação com múltiplos itens, carregar todos os itens da transação
-                        cursor.execute(
-                            "SELECT id, produto_id, quantidade, valor_total, data_venda, cliente, desconto, forma_pagamento FROM vendas WHERE transacao_id=?",
-                            (rows[0][8],)
-                        )
-                        rows = cursor.fetchall()
+                    itens = []
+                    total_bruto_dec = Decimal("0.00")
+                    desconto_total_dec = Decimal("0.00")
+                    for row in rows:
+                        cursor.execute("SELECT nome, preco FROM produtos WHERE id=?", (row[1],))
+                        p_row = cursor.fetchone()
+                        qtd = row[2] or 1
+                        val_item_dec = Decimal(str(row[3] or 0)).quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
+                        desc_item_dec = Decimal(str(row[6] or 0)).quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
+                        prod_nome = p_row[0] if p_row else f"Produto #{row[1] or row[0]}"
+                        prod_preco = float(p_row[1]) if (p_row and p_row[1] is not None) else float(val_item_dec) / max(qtd, 1)
+                        itens.append({
+                            "nome": prod_nome,
+                            "qtd": qtd,
+                            "preco": prod_preco,
+                            "desconto_item": float(desc_item_dec),
+                        })
+                        total_bruto_dec += val_item_dec
+                        desconto_total_dec += desc_item_dec
 
-                    if rows:
-                        itens = []
-                        total_bruto = 0.0
-                        desconto_total = 0.0
-                        for row in rows:
-                            cursor.execute("SELECT nome, preco FROM produtos WHERE id=?", (row[1],))
-                            p_row = cursor.fetchone()
-                            qtd = row[2] or 1
-                            val_item = float(row[3] or 0.0)
-                            desc_item = float(row[6] or 0.0)
-                            prod_nome = p_row[0] if p_row else f"Produto #{row[1] or row[0]}"
-                            prod_preco = float(p_row[1]) if (p_row and p_row[1] is not None) else (val_item / max(qtd, 1))
-                            itens.append({
-                                "nome": prod_nome,
-                                "qtd": qtd,
-                                "preco": prod_preco,
-                                "desconto_item": desc_item
-                            })
-                            total_bruto += val_item
-                            desconto_total += desc_item
-                        cliente = {"nome": rows[0][5] or "Consumidor Final"}
-                        total_venda = round(total_bruto - desconto_total, 2)
-                        desconto = round(desconto_total, 2)
-                        forma_pgto = rows[0][7] or "PIX"
-                    else:
-                        itens = [{"nome": "Venda #" + str(venda_id), "qtd": 1, "preco": 100.0}]
-                        cliente = {"nome": "Cliente"}
-                        total_venda = 100.0
-                        desconto = 0.0
-                        forma_pgto = "PIX"
+                    cliente = {"nome": rows[0][5] or "Consumidor Final"}
+                    total_venda = float(max(total_bruto_dec - desconto_total_dec, Decimal("0.00")).quantize(_CENTAVOS, rounding=ROUND_HALF_UP))
+                    desconto = float(desconto_total_dec.quantize(_CENTAVOS, rounding=ROUND_HALF_UP))
+                    forma_pgto = rows[0][7] or "PIX"
+                    id_exibicao = str(rows[0][0])
 
                 html = invoice_generator.gerar_nota_html(
                     itens=itens,
                     cliente=cliente,
                     total_venda=total_venda,
-                    id_venda=str(venda_id),
+                    id_venda=id_exibicao,
                     desconto=desconto,
                     forma_pagamento=forma_pgto,
-                    config_nota=config_nota
+                    config_nota=config_nota,
                 )
                 return Response(html, mimetype='text/html')
             except Exception as e:
@@ -944,38 +1019,9 @@ class EstokeAPI:
                 return "Erro interno ao gerar recibo.", 500
 
         @app.route('/', methods=['GET'])
-        @app.route('/loja', methods=['GET'])
         def index_page():
-            """Serve o site oficial do Estoke ao Cubo com catálogo e checkout Mercado Pago."""
-            import paths
-            caminhos = [
-                paths.get_resource_path("index.html"),
-                os.path.join(paths.get_install_dir(), "index.html"),
-                os.path.join(os.path.dirname(__file__), "..", "index.html"),
-                os.path.join(os.path.dirname(__file__), "index.html"),
-            ]
-            for c in caminhos:
-                if os.path.exists(c):
-                    with open(c, 'r', encoding='utf-8') as f:
-                        return Response(f.read(), mimetype='text/html')
-            return "Site Estoke ao Cubo ativo.", 200
-
-        @app.route('/scanner', methods=['GET'])
-        @app.route('/pdv-web', methods=['GET'])
-        def scanner_page():
-            """Serve o PDV Web e leitor ao vivo com checkout Mercado Pago."""
-            import paths
-            caminhos = [
-                paths.get_resource_path("live_scanner.html"),
-                os.path.join(paths.get_install_dir(), "live_scanner.html"),
-                os.path.join(os.path.dirname(__file__), "..", "live_scanner.html"),
-                os.path.join(os.path.dirname(__file__), "live_scanner.html"),
-            ]
-            for c in caminhos:
-                if os.path.exists(c):
-                    with open(c, 'r', encoding='utf-8') as f:
-                        return Response(f.read(), mimetype='text/html')
-            return "PDV Web ativo.", 200
+            """Healthcheck minimalista na raiz (sem expor versão nem dados internos)."""
+            return jsonify({"status": "ok"}), 200
 
     def start(self):
         """Inicia o servidor API em background usando WSGI make_server com shutdown controlado."""

@@ -9,6 +9,7 @@ import threading
 import functools
 import types
 import uuid
+import secrets
 import getpass
 import subprocess
 import hashlib
@@ -344,13 +345,13 @@ class Database:
 
         return vendas_count + entradas_count + gastos_count
 
-    def adicionar_kit(self, nome, quantidade, preco_venda, preco_compra, itens, imagem=None):
+    def adicionar_kit(self, nome, quantidade, preco_venda, preco_compra, itens, imagem=None, loja_id=None):
         with self._lock:
             cursor = self.conn.cursor()
             cursor.execute("""
-                INSERT INTO kits (nome, quantidade, preco_venda, preco_compra, imagem)
-                VALUES (?, ?, ?, ?, ?)
-            """, (nome, 0, preco_venda, preco_compra, imagem))
+                INSERT INTO kits (nome, quantidade, preco_venda, preco_compra, imagem, loja_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (nome, 0, preco_venda, preco_compra, imagem, loja_id))
             kit_id = cursor.lastrowid
             for item in itens:
                 cursor.execute("""
@@ -361,8 +362,14 @@ class Database:
             self.registrar_alteracao("Adicionar Kit", f"Kit '{nome}' criado com {len(itens)} componentes.")
             return kit_id
 
-    def listar_kits(self):
+    def listar_kits(self, loja_id=None):
         try:
+            if loja_id is not None:
+                return pd.read_sql_query(
+                    "SELECT * FROM kits WHERE (loja_id = ? OR loja_id IS NULL)",
+                    self.conn,
+                    params=[int(loja_id)],
+                )
             return pd.read_sql_query("SELECT * FROM kits", self.conn)
         except Exception as e:
             logger.error("Erro ao listar kits: %s", e)
@@ -1388,20 +1395,23 @@ class Database:
         return pd.read_sql_query("SELECT * FROM fornecedores", self.conn)
 
     # --- Estabelecimento (Organização do Espaço de Trabalho) ---
-    def adicionar_tarefa_estabelecimento(self, area_local, tarefa, prioridade="Média", status="Pendente"):
+    def adicionar_tarefa_estabelecimento(self, area_local, tarefa, prioridade="Média", status="Pendente", loja_id=None):
+        loja_efetiva = int(loja_id) if loja_id is not None else self._loja_padrao_id()
         cursor = self.conn.cursor()
-        cursor.execute("INSERT INTO estabelecimento (area_local, tarefa, status, prioridade) VALUES (?, ?, ?, ?)", 
-                       (area_local, tarefa, status, prioridade))
+        cursor.execute(
+            "INSERT INTO estabelecimento (area_local, tarefa, status, prioridade, loja_id) VALUES (?, ?, ?, ?, ?)",
+            (area_local, tarefa, status, prioridade, loja_efetiva),
+        )
         self.conn.commit()
         self.registrar_alteracao("Adicionar Tarefa Estab.", f"Tarefa '{tarefa}' adicionada à área '{area_local}'")
 
-    def criar_tarefas_estoque_baixo(self):
+    def criar_tarefas_estoque_baixo(self, loja_id=None):
         """Cria tarefas automáticas para produtos abaixo do estoque mínimo (evita duplicatas)."""
         df_baixo = self.produtos_abaixo_estoque_minimo()
         if df_baixo.empty:
             return 0
         # Buscar tarefas existentes de estoque para evitar duplicatas
-        df_tarefas = self.listar_tarefas_estabelecimento()
+        df_tarefas = self.listar_tarefas_estabelecimento(loja_id=loja_id)
         tarefas_existentes = set()
         if not df_tarefas.empty:
             for _, t in df_tarefas.iterrows():
@@ -1412,7 +1422,7 @@ class Database:
             desc = f"Repor {prod['nome']} (atual: {prod['quantidade']}, mín: {prod['estoque_minimo']})"
             if desc not in tarefas_existentes:
                 prioridade = "Alta" if prod['quantidade'] == 0 else "Média"
-                self.adicionar_tarefa_estabelecimento("Estoque", desc, prioridade)
+                self.adicionar_tarefa_estabelecimento("Estoque", desc, prioridade, loja_id=loja_id)
                 count += 1
         return count
 
@@ -1435,10 +1445,15 @@ class Database:
         self.conn.commit()
         self.registrar_alteracao("Atualizar Tarefa Estab.", f"Tarefa ID {id_tarefa} atualizada")
 
-    def listar_tarefas_estabelecimento(self):
-        return pd.read_sql_query(
-            "SELECT * FROM estabelecimento ORDER BY CASE prioridade WHEN 'Alta' THEN 1 WHEN 'Média' THEN 2 WHEN 'Baixa' THEN 3 ELSE 4 END",
-            self.conn)
+    def listar_tarefas_estabelecimento(self, loja_id=None):
+        order_sql = "ORDER BY CASE prioridade WHEN 'Alta' THEN 1 WHEN 'Média' THEN 2 WHEN 'Baixa' THEN 3 ELSE 4 END"
+        if loja_id is not None:
+            return pd.read_sql_query(
+                f"SELECT * FROM estabelecimento WHERE loja_id = ? {order_sql}",
+                self.conn,
+                params=[int(loja_id)],
+            )
+        return pd.read_sql_query(f"SELECT * FROM estabelecimento {order_sql}", self.conn)
 
     # --- Clientes ---
     def _validar_cpf_cnpj(self, cpf_cnpj):
@@ -1523,13 +1538,15 @@ class Database:
         v_deb = valor_total if forma_pagamento == "Cartão Débito" else 0.0
         v_cred = valor_total if forma_pagamento == "Cartão Crédito" else 0.0
         v_fia = valor_total if forma_pagamento == "Fiado" else 0.0
+        token_recibo = secrets.token_urlsafe(16)
+        self.ultimo_token_recibo = token_recibo
         cursor.execute(
             """INSERT INTO vendas (
                 produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, caixa_id,
-                valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Concluída', 0.0, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Concluída', 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, caixa_id,
-             v_din, v_pix, v_deb, v_cred, v_fia, forma_pagamento, uuid.uuid4().hex[:12])
+             v_din, v_pix, v_deb, v_cred, v_fia, forma_pagamento, uuid.uuid4().hex[:12], token_recibo)
         )
         venda_id = cursor.lastrowid
         cursor.execute(
@@ -1550,10 +1567,16 @@ class Database:
         if base_calculo > 0:
             porcentagem = nova_qtd / base_calculo
             if porcentagem <= 0.30:
-                cursor.execute("SELECT id FROM estabelecimento WHERE tarefa LIKE ? AND status != 'Concluído'", (f"%{nome}%",))
+                loja_estab = caixa_atual.get('loja_id') if caixa_atual and caixa_atual.get('loja_id') is not None else self._loja_padrao_id()
+                cursor.execute(
+                    "SELECT id FROM estabelecimento WHERE tarefa LIKE ? AND status != 'Concluído' AND loja_id = ?",
+                    (f"%{nome}%", loja_estab),
+                )
                 if not cursor.fetchone():
-                    cursor.execute("INSERT INTO estabelecimento (area_local, tarefa, status, prioridade) VALUES (?, ?, ?, ?)", 
-                                   ("Estoque", f"Repor {nome} (Estoque Baixo: {nova_qtd})", "Pendente", "Alta"))
+                    cursor.execute(
+                        "INSERT INTO estabelecimento (area_local, tarefa, status, prioridade, loja_id) VALUES (?, ?, ?, ?, ?)",
+                        ("Estoque", f"Repor {nome} (Estoque Baixo: {nova_qtd})", "Pendente", "Alta", loja_estab),
+                    )
                     self.registrar_alteracao("Alerta Estoque", f"Gerada tarefa de reposição para {nome}")
 
         self.conn.commit()
@@ -1681,7 +1704,7 @@ class Database:
         """Retorna produtos que NÃO são insumos (aparecem no PDV)."""
         return pd.read_sql_query("SELECT * FROM produtos WHERE tipo_produto != 'insumo'", self.conn)
 
-    def registrar_baixa_insumo(self, insumo_id, quantidade, motivo="Uso diário"):
+    def registrar_baixa_insumo(self, insumo_id, quantidade, motivo="Uso diário", loja_id=None):
         """Registra baixa manual de insumo e atualiza estoque (atômico: _lock + rollback)."""
         with self._lock:
             cursor = self.conn.cursor()
@@ -1692,10 +1715,13 @@ class Database:
             nome, qtd_atual = row
             if quantidade > qtd_atual:
                 return False, f"Estoque insuficiente. Disponível: {qtd_atual}"
+            loja_efetiva = int(loja_id) if loja_id is not None else self._loja_padrao_id()
             data = datetime.date.today().isoformat()
             try:
-                cursor.execute("INSERT INTO baixa_insumos (insumo_id, quantidade, data, motivo) VALUES (?, ?, ?, ?)",
-                               (insumo_id, quantidade, data, motivo))
+                cursor.execute(
+                    "INSERT INTO baixa_insumos (insumo_id, quantidade, data, motivo, loja_id) VALUES (?, ?, ?, ?, ?)",
+                    (insumo_id, quantidade, data, motivo, loja_efetiva),
+                )
                 cursor.execute("UPDATE produtos SET quantidade = quantidade - ? WHERE id=?", (quantidade, insumo_id))
                 self.conn.commit()
             except Exception:
@@ -1704,24 +1730,31 @@ class Database:
             self.registrar_alteracao("Baixa Insumo", f"{quantidade} de '{nome}' usado ({motivo})")
             return True, f"Baixa de {quantidade} de '{nome}' registrada."
 
-    def listar_baixas_insumos(self, dias=30):
+    def listar_baixas_insumos(self, dias=30, loja_id=None):
         """Retorna baixas de insumos dos últimos N dias."""
         inicio = (datetime.date.today() - datetime.timedelta(days=dias)).isoformat()
-        query = """SELECT bi.id, bi.data, bi.quantidade, bi.motivo, p.nome as insumo_nome
+        where = "bi.data >= ?"
+        params = [inicio]
+        if loja_id is not None:
+            where += " AND bi.loja_id = ?"
+            params.append(int(loja_id))
+        query = f"""SELECT bi.id, bi.data, bi.quantidade, bi.motivo, p.nome as insumo_nome, bi.loja_id
                    FROM baixa_insumos bi LEFT JOIN produtos p ON bi.insumo_id = p.id
-                   WHERE bi.data >= ? ORDER BY bi.data DESC"""
-        return pd.read_sql_query(query, self.conn, params=[inicio])
+                   WHERE {where} ORDER BY bi.data DESC"""
+        return pd.read_sql_query(query, self.conn, params=params)
 
     # ==================== FICHAS TÉCNICAS (RECEITAS) ====================
 
-    def adicionar_ficha_tecnica(self, produto_id, nome, rendimento, itens):
+    def adicionar_ficha_tecnica(self, produto_id, nome, rendimento, itens, loja_id=None):
         """Cria uma ficha técnica vinculando insumos a um produto final.
         itens: lista de dicts {'insumo_id': int, 'quantidade': float}"""
         with self._lock:
             cursor = self.conn.cursor()
             try:
-                cursor.execute("INSERT INTO fichas_tecnicas (produto_id, nome, rendimento) VALUES (?, ?, ?)",
-                               (produto_id, nome, rendimento))
+                cursor.execute(
+                    "INSERT INTO fichas_tecnicas (produto_id, nome, rendimento, loja_id) VALUES (?, ?, ?, ?)",
+                    (produto_id, nome, rendimento, loja_id),
+                )
                 ficha_id = cursor.lastrowid
                 for item in itens:
                     cursor.execute("INSERT INTO ficha_tecnica_itens (ficha_id, insumo_id, quantidade) VALUES (?, ?, ?)",
@@ -1733,12 +1766,15 @@ class Database:
             self.registrar_alteracao("Ficha Técnica", f"Ficha '{nome}' criada para produto ID {produto_id}")
             return ficha_id
 
-    def listar_fichas_tecnicas(self):
-        """Retorna todas as fichas técnicas com nome do produto."""
-        query = """SELECT ft.id, ft.produto_id, ft.nome, ft.rendimento, p.nome as produto_nome
+    def listar_fichas_tecnicas(self, loja_id=None):
+        """Retorna todas as fichas técnicas com nome do produto (NULL = compartilhada)."""
+        where = "WHERE (ft.loja_id = ? OR ft.loja_id IS NULL)" if loja_id is not None else ""
+        params = [int(loja_id)] if loja_id is not None else []
+        query = f"""SELECT ft.id, ft.produto_id, ft.nome, ft.rendimento, ft.loja_id, p.nome as produto_nome
                    FROM fichas_tecnicas ft LEFT JOIN produtos p ON ft.produto_id = p.id
+                   {where}
                    ORDER BY ft.nome"""
-        return pd.read_sql_query(query, self.conn)
+        return pd.read_sql_query(query, self.conn, params=params)
 
     def get_ficha_tecnica_itens(self, ficha_id):
         """Retorna os insumos de uma ficha técnica."""
@@ -1762,7 +1798,7 @@ class Database:
 
     # ==================== PRODUÇÃO DIÁRIA ====================
 
-    def registrar_producao(self, ficha_id, quantidade_produzida, observacao=""):
+    def registrar_producao(self, ficha_id, quantidade_produzida, observacao="", loja_id=None):
         """Registra produção: dá entrada no produto final e baixa nos insumos.
 
         Atômico (Lote 7): checa todos os insumos antes de escrever; _lock + rollback.
@@ -1793,6 +1829,7 @@ class Database:
                 if ins[1] < qtd_necessaria:
                     return False, f"Insumo '{ins[0]}' insuficiente. Precisa: {qtd_necessaria:.2f}, Tem: {ins[1]}"
 
+            loja_efetiva = int(loja_id) if loja_id is not None else self._loja_padrao_id()
             try:
                 # Dar baixa nos insumos
                 for insumo_id, qtd_base in itens:
@@ -1804,8 +1841,10 @@ class Database:
 
                 # Registrar produção
                 data = datetime.date.today().isoformat()
-                cursor.execute("INSERT INTO producao_diaria (ficha_id, quantidade_produzida, data, observacao) VALUES (?, ?, ?, ?)",
-                               (ficha_id, quantidade_produzida, data, observacao))
+                cursor.execute(
+                    "INSERT INTO producao_diaria (ficha_id, quantidade_produzida, data, observacao, loja_id) VALUES (?, ?, ?, ?, ?)",
+                    (ficha_id, quantidade_produzida, data, observacao, loja_efetiva),
+                )
                 self.conn.commit()
             except Exception:
                 self.conn.rollback()
@@ -1816,16 +1855,21 @@ class Database:
             self.registrar_alteracao("Produção", f"{quantidade_produzida}un de '{prod_nome}' produzidos (Ficha ID {ficha_id})")
             return True, f"{quantidade_produzida} unidades de '{prod_nome}' produzidas com sucesso!"
 
-    def listar_producoes(self, dias=30):
+    def listar_producoes(self, dias=30, loja_id=None):
         """Retorna produções dos últimos N dias."""
         inicio = (datetime.date.today() - datetime.timedelta(days=dias)).isoformat()
-        query = """SELECT pd.id, pd.data, pd.quantidade_produzida, pd.observacao, 
+        where = "pd.data >= ?"
+        params = [inicio]
+        if loja_id is not None:
+            where += " AND pd.loja_id = ?"
+            params.append(int(loja_id))
+        query = f"""SELECT pd.id, pd.data, pd.quantidade_produzida, pd.observacao, pd.loja_id,
                           ft.nome as ficha_nome, p.nome as produto_nome
                    FROM producao_diaria pd 
                    LEFT JOIN fichas_tecnicas ft ON pd.ficha_id = ft.id
                    LEFT JOIN produtos p ON ft.produto_id = p.id
-                   WHERE pd.data >= ? ORDER BY pd.data DESC"""
-        return pd.read_sql_query(query, self.conn, params=[inicio])
+                   WHERE {where} ORDER BY pd.data DESC"""
+        return pd.read_sql_query(query, self.conn, params=params)
 
     # ==================== TROCAS / DEVOLUÇÕES ====================
 
@@ -1860,6 +1904,8 @@ class Database:
 
             if loja_id is None:
                 loja_id = self._loja_padrao_id()
+            else:
+                loja_id = int(loja_id)
 
             try:
                 # Devolver ao estoque
@@ -1869,10 +1915,10 @@ class Database:
 
                 cursor.execute("""INSERT INTO trocas_devolucoes
                                  (data, cliente, produto_devolvido_id, produto_devolvido_nome, qtd_devolvida,
-                                  produto_novo_id, produto_novo_nome, qtd_nova, diferenca_valor, tipo, observacao)
-                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                  produto_novo_id, produto_novo_nome, qtd_nova, diferenca_valor, tipo, observacao, loja_id)
+                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                                (data, cliente, prod_devolvido_id, dev_nome, qtd_devolvida,
-                                prod_novo_id, novo_nome, qtd_nova, diferenca, tipo, obs))
+                                prod_novo_id, novo_nome, qtd_nova, diferenca, tipo, obs, loja_id))
 
                 # Se diferença > 0, cliente paga mais; se < 0, loja devolve
                 if diferenca != 0:
@@ -1890,12 +1936,17 @@ class Database:
             self.registrar_alteracao("Troca/Devolução", f"{tipo.title()}: '{dev_nome}' → '{novo_nome}' (Cliente: {cliente})")
             return True, f"{'Troca' if tipo == 'troca' else 'Devolução'} registrada com sucesso!"
 
-    def listar_trocas(self, dias=90):
+    def listar_trocas(self, dias=90, loja_id=None):
         """Retorna trocas/devoluções dos últimos N dias."""
         inicio = (datetime.date.today() - datetime.timedelta(days=dias)).isoformat()
+        where = "data >= ?"
+        params = [inicio]
+        if loja_id is not None:
+            where += " AND loja_id = ?"
+            params.append(int(loja_id))
         return pd.read_sql_query(
-            "SELECT * FROM trocas_devolucoes WHERE data >= ? ORDER BY data DESC",
-            self.conn, params=[inicio])
+            f"SELECT * FROM trocas_devolucoes WHERE {where} ORDER BY data DESC",
+            self.conn, params=params)
 
     # ==================== LISTA DE REPOSIÇÃO ====================
 
@@ -2633,18 +2684,25 @@ class Database:
 
     # ==================== VENDEDORES/FUNCIONÁRIOS ====================
 
-    def adicionar_vendedor(self, nome, horario_inicio="08:00", horario_fim="18:00", comissao=0):
+    def adicionar_vendedor(self, nome, horario_inicio="08:00", horario_fim="18:00", comissao=0, loja_id=None):
         cursor = self.conn.cursor()
         cursor.execute(
-            "INSERT INTO vendedores (nome, horario_inicio, horario_fim, comissao) VALUES (?, ?, ?, ?)",
-            (nome, horario_inicio, horario_fim, comissao)
+            "INSERT INTO vendedores (nome, horario_inicio, horario_fim, comissao, loja_id) VALUES (?, ?, ?, ?, ?)",
+            (nome, horario_inicio, horario_fim, comissao, loja_id)
         )
         self.conn.commit()
         self.registrar_alteracao("Vendedor", f"Adicionado: {nome} ({horario_inicio}-{horario_fim})")
 
-    def listar_vendedores(self, apenas_ativos=True):
-        filtro = "WHERE ativo = 1" if apenas_ativos else ""
-        return pd.read_sql_query(f"SELECT * FROM vendedores {filtro} ORDER BY nome", self.conn)
+    def listar_vendedores(self, apenas_ativos=True, loja_id=None):
+        conds = []
+        params = []
+        if apenas_ativos:
+            conds.append("ativo = 1")
+        if loja_id is not None:
+            conds.append("(loja_id = ? OR loja_id IS NULL)")
+            params.append(int(loja_id))
+        where = f"WHERE {' AND '.join(conds)}" if conds else ""
+        return pd.read_sql_query(f"SELECT * FROM vendedores {where} ORDER BY nome", self.conn, params=params)
 
     def atualizar_vendedor(self, vendedor_id, nome, horario_inicio, horario_fim, comissao):
         cursor = self.conn.cursor()
@@ -2660,13 +2718,18 @@ class Database:
         self.conn.commit()
         self.registrar_alteracao("Vendedor", f"Desativado ID #{vendedor_id}")
 
-    def vendedor_no_turno(self):
+    def vendedor_no_turno(self, loja_id=None):
         """Retorna o vendedor cujo horário inclui a hora atual, ou '' se nenhum."""
         agora = datetime.datetime.now().strftime("%H:%M")
         cursor = self.conn.cursor()
+        where = "ativo = 1 AND horario_inicio <= ? AND horario_fim > ?"
+        params = [agora, agora]
+        if loja_id is not None:
+            where += " AND (loja_id = ? OR loja_id IS NULL)"
+            params.append(int(loja_id))
         cursor.execute(
-            "SELECT nome FROM vendedores WHERE ativo = 1 AND horario_inicio <= ? AND horario_fim > ? ORDER BY horario_inicio",
-            (agora, agora)
+            f"SELECT nome FROM vendedores WHERE {where} ORDER BY horario_inicio",
+            params,
         )
         row = cursor.fetchone()
         return row[0] if row else ""
@@ -2685,8 +2748,9 @@ class Database:
 
     # ==================== RESTAURANTE (PDV) ====================
 
-    def criar_mesas(self, quantidade, capacidade=4, area="Salão"):
-        """Cria mesas em lote. Ignora números já existentes."""
+    def criar_mesas(self, quantidade, capacidade=4, area="Salão", loja_id=None):
+        """Cria mesas em lote. Ignora números já existentes (numeração global pelo UNIQUE)."""
+        loja_efetiva = int(loja_id) if loja_id is not None else self._loja_padrao_id()
         cursor = self.conn.cursor()
         cursor.execute("SELECT COALESCE(MAX(numero), 0) FROM mesas")
         ultimo = cursor.fetchone()[0]
@@ -2694,15 +2758,23 @@ class Database:
         for i in range(1, quantidade + 1):
             num = ultimo + i
             try:
-                cursor.execute("INSERT INTO mesas (numero, capacidade, status, area) VALUES (?, ?, 'livre', ?)",
-                               (num, capacidade, area))
+                cursor.execute(
+                    "INSERT INTO mesas (numero, capacidade, status, area, loja_id) VALUES (?, ?, 'livre', ?, ?)",
+                    (num, capacidade, area, loja_efetiva),
+                )
                 criadas += 1
             except sqlite3.IntegrityError:
                 pass
         self.conn.commit()
         return criadas
 
-    def listar_mesas(self):
+    def listar_mesas(self, loja_id=None):
+        if loja_id is not None:
+            return pd.read_sql_query(
+                "SELECT * FROM mesas WHERE loja_id = ? ORDER BY numero",
+                self.conn,
+                params=[int(loja_id)],
+            )
         return pd.read_sql_query("SELECT * FROM mesas ORDER BY numero", self.conn)
 
     def atualizar_status_mesa(self, mesa_id, status):
@@ -2715,10 +2787,19 @@ class Database:
         cursor.execute("DELETE FROM mesas WHERE id = ?", (mesa_id,))
         self.conn.commit()
 
-    def abrir_comanda(self, mesa_id=None, tipo_atendimento="mesa", cliente="Consumidor Final", garcom=""):
-        """Abre uma comanda. Para mesa, marca a mesa como ocupada."""
+    def abrir_comanda(self, mesa_id=None, tipo_atendimento="mesa", cliente="Consumidor Final", garcom="", loja_id=None):
+        """Abre uma comanda. Para mesa, marca a mesa como ocupada e herda a loja da mesa se loja_id=None."""
         cursor = self.conn.cursor()
         data = datetime.datetime.now().isoformat()
+        loja_efetiva = int(loja_id) if loja_id is not None else None
+        if mesa_id is not None and loja_efetiva is None:
+            cursor.execute("SELECT loja_id FROM mesas WHERE id = ?", (mesa_id,))
+            m_row = cursor.fetchone()
+            if m_row and m_row[0] is not None:
+                loja_efetiva = int(m_row[0])
+        if loja_efetiva is None:
+            loja_efetiva = self._loja_padrao_id()
+
         if mesa_id and tipo_atendimento == "mesa":
             # Verificar se já existe comanda aberta nesta mesa
             cursor.execute("SELECT id FROM comandas WHERE mesa_id = ? AND status = 'aberta'", (mesa_id,))
@@ -2727,8 +2808,10 @@ class Database:
                 return existente[0]  # Retorna comanda já aberta
             cursor.execute("UPDATE mesas SET status = 'ocupada' WHERE id = ?", (mesa_id,))
         cursor.execute(
-            "INSERT INTO comandas (mesa_id, tipo_atendimento, cliente, data_abertura, status, garcom) VALUES (?, ?, ?, ?, 'aberta', ?)",
-            (mesa_id, tipo_atendimento, cliente, data, garcom))
+            "INSERT INTO comandas (mesa_id, tipo_atendimento, cliente, data_abertura, status, garcom, loja_id) "
+            "VALUES (?, ?, ?, ?, 'aberta', ?, ?)",
+            (mesa_id, tipo_atendimento, cliente, data, garcom, loja_efetiva),
+        )
         self.conn.commit()
         return cursor.lastrowid
 
@@ -2881,11 +2964,13 @@ class Database:
                     (qtd_item, prod_id),
                 )
 
+            token_recibo = secrets.token_urlsafe(16)
+            self.ultimo_token_recibo = token_recibo
             cursor.execute(
                 """INSERT INTO vendas (
                     quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, vendedor, caixa_id,
-                    valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, loja_id
-                ) VALUES (?, ?, ?, ?, ?, ?, 'Concluída', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo, loja_id
+                ) VALUES (?, ?, ?, ?, ?, ?, 'Concluída', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     len(itens_lidos),
                     total_bruto_f,
@@ -2903,6 +2988,7 @@ class Database:
                     v_fia,
                     forma_pagamento,
                     uuid.uuid4().hex[:12],
+                    token_recibo,
                     loja_efetiva,
                 ),
             )
@@ -2932,29 +3018,52 @@ class Database:
         )
         return True, f"Comanda #{comanda_id} fechada. Total: R$ {total_final_f:.2f}"
 
-    def listar_comandas_abertas(self):
+    def listar_comandas_abertas(self, loja_id=None):
+        where = "c.status = 'aberta'"
+        params = []
+        if loja_id is not None:
+            where += " AND c.loja_id = ?"
+            params.append(int(loja_id))
         return pd.read_sql_query(
-            """SELECT c.*, m.numero as mesa_numero FROM comandas c
+            f"""SELECT c.*, m.numero as mesa_numero FROM comandas c
                LEFT JOIN mesas m ON c.mesa_id = m.id
-               WHERE c.status = 'aberta' ORDER BY c.data_abertura""", self.conn)
+               WHERE {where} ORDER BY c.data_abertura""",
+            self.conn,
+            params=params,
+        )
 
-    def listar_comandas_historico(self, dias=7):
+    def listar_comandas_historico(self, dias=7, loja_id=None):
         limite = (datetime.date.today() - datetime.timedelta(days=dias)).isoformat()
+        where = "c.data_abertura >= ?"
+        params = [limite]
+        if loja_id is not None:
+            where += " AND c.loja_id = ?"
+            params.append(int(loja_id))
         return pd.read_sql_query(
-            """SELECT c.*, m.numero as mesa_numero FROM comandas c
+            f"""SELECT c.*, m.numero as mesa_numero FROM comandas c
                LEFT JOIN mesas m ON c.mesa_id = m.id
-               WHERE c.data_abertura >= ? ORDER BY c.data_abertura DESC""",
-            self.conn, params=[limite])
+               WHERE {where} ORDER BY c.data_abertura DESC""",
+            self.conn,
+            params=params,
+        )
 
-    def itens_cozinha_pendentes(self):
+    def itens_cozinha_pendentes(self, loja_id=None):
         """Retorna itens que estão pendentes na cozinha (Recebido ou Preparando)."""
+        where = "ci.status IN ('Recebido', 'Preparando') AND c.status = 'aberta'"
+        params = []
+        if loja_id is not None:
+            where += " AND c.loja_id = ?"
+            params.append(int(loja_id))
         return pd.read_sql_query(
-            """SELECT ci.*, c.mesa_id, m.numero as mesa_numero, c.tipo_atendimento
+            f"""SELECT ci.*, c.mesa_id, m.numero as mesa_numero, c.tipo_atendimento, c.loja_id
                FROM comanda_itens ci
                JOIN comandas c ON ci.comanda_id = c.id
                LEFT JOIN mesas m ON c.mesa_id = m.id
-               WHERE ci.status IN ('Recebido', 'Preparando') AND c.status = 'aberta'
-               ORDER BY ci.data_hora""", self.conn)
+               WHERE {where}
+               ORDER BY ci.data_hora""",
+            self.conn,
+            params=params,
+        )
 
     def dividir_conta(self, comanda_id, num_pessoas):
         """
@@ -3641,10 +3750,17 @@ class Database:
 
             # Idempotência por transacao_id: reenvio não duplica venda, estoque nem caixa
             if tx_clean:
-                cursor.execute("SELECT id FROM vendas WHERE transacao_id = ? ORDER BY id ASC", (tx_clean,))
-                existing = [int(r[0]) for r in cursor.fetchall()]
-                if existing:
+                cursor.execute("SELECT id, token_recibo FROM vendas WHERE transacao_id = ? ORDER BY id ASC", (tx_clean,))
+                rows_ex = cursor.fetchall()
+                if rows_ex:
+                    existing = [int(r[0]) for r in rows_ex]
+                    tok_ex = next((r[1] for r in rows_ex if r[1]), None)
+                    if not tok_ex:
+                        tok_ex = secrets.token_urlsafe(16)
+                        cursor.execute("UPDATE vendas SET token_recibo = ? WHERE transacao_id = ?", (tok_ex, tx_clean))
+                        self.conn.commit()
                     self.ultima_transacao_id = tx_clean
+                    self.ultimo_token_recibo = tok_ex
                     return True, existing
 
             # Verificar se o caixa está aberto na loja ativa (priorizando o operador informado)
@@ -3800,7 +3916,9 @@ class Database:
             restante_desconto_d = desconto_d
             venda_ids = []
             transacao_id = tx_clean if tx_clean else uuid.uuid4().hex[:12]
+            token_recibo = secrets.token_urlsafe(16)
             self.ultima_transacao_id = transacao_id
+            self.ultimo_token_recibo = token_recibo
 
             cursor.execute("SAVEPOINT sp_registrar_venda")
             try:
@@ -3836,14 +3954,14 @@ class Database:
                     cursor.execute(
                         """INSERT INTO vendas (
                             produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, vendedor, caixa_id,
-                            valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, loja_id
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo, loja_id
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             produto_id_db, qtd, float(valor_item_d), data_venda, float(lucro_d), forma_pagamento, cliente, 'Concluída',
                             float(desconto_item_d), vendedor, caixa_id,
                             item_pagos['valor_dinheiro'], item_pagos['valor_pix'], item_pagos['valor_cartao_debito'],
                             item_pagos['valor_cartao_credito'], item_pagos['valor_fiado'],
-                            forma_pagamento, transacao_id, loja_id,
+                            forma_pagamento, transacao_id, token_recibo, loja_id,
                         )
                     )
                     v_id = cursor.lastrowid
@@ -3862,11 +3980,15 @@ class Database:
                         qtd_inicial = info_est['qtd_inicial']
                         base = qtd_inicial if qtd_inicial and qtd_inicial > 0 else (nova_qtd + qtd)
                         if base > 0 and (nova_qtd / base) <= 0.30:
-                            cursor.execute("SELECT id FROM estabelecimento WHERE tarefa LIKE ? AND status != 'Concluído'", (f"%{nome_prod}%",))
+                            loja_estab = int(loja_id) if loja_id is not None else self._loja_padrao_id()
+                            cursor.execute(
+                                "SELECT id FROM estabelecimento WHERE tarefa LIKE ? AND status != 'Concluído' AND loja_id = ?",
+                                (f"%{nome_prod}%", loja_estab),
+                            )
                             if not cursor.fetchone():
                                 cursor.execute(
-                                    "INSERT INTO estabelecimento (area_local, tarefa, status, prioridade) VALUES (?, ?, ?, ?)",
-                                    ("Estoque", f"Repor {nome_prod} (Estoque Baixo: {nova_qtd})", "Pendente", "Alta")
+                                    "INSERT INTO estabelecimento (area_local, tarefa, status, prioridade, loja_id) VALUES (?, ?, ?, ?, ?)",
+                                    ("Estoque", f"Repor {nome_prod} (Estoque Baixo: {nova_qtd})", "Pendente", "Alta", loja_estab)
                                 )
 
                 # Registrar entrada financeira pelo valor líquido real

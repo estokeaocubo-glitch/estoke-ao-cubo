@@ -1224,7 +1224,8 @@ class App(ctk.CTk):
                                      command=_adv).pack(side="right", padx=(0, 4), pady=8)
         
         # ===== TAREFAS =====
-        df_tarefas = self.db.listar_tarefas_estabelecimento()
+        loja_id = self.current_user.get("loja_id") if self.current_user else None
+        df_tarefas = self.db.listar_tarefas_estabelecimento(loja_id=loja_id)
         
         if df_tarefas.empty:
             ctk.CTkLabel(self.tarefas_scroll_frame, text="Nenhuma tarefa cadastrada.", 
@@ -1380,9 +1381,10 @@ class App(ctk.CTk):
         
         def salvar():
             from services.cadastro_service import CadastroService
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
             try:
                 CadastroService(self.db).adicionar_tarefa_estabelecimento(
-                    entry_area.get(), entry_tarefa.get(), var_prioridade.get()
+                    entry_area.get(), entry_tarefa.get(), var_prioridade.get(), loja_id=loja_id
                 )
             except ValueError as err:
                 messagebox.showerror("Erro", str(err), parent=dialog)
@@ -2587,9 +2589,10 @@ class App(ctk.CTk):
         combo_prioridade.pack(pady=2, padx=15, fill="x")
         
         def add_task():
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
             try:
                 cad_svc.adicionar_tarefa_estabelecimento(
-                    entry_area.get(), entry_tarefa.get(), var_prioridade.get()
+                    entry_area.get(), entry_tarefa.get(), var_prioridade.get(), loja_id=loja_id
                 )
             except ValueError as err:
                 messagebox.showerror("Erro", str(err), parent=window)
@@ -2619,7 +2622,8 @@ class App(ctk.CTk):
             for widget in list_frame.winfo_children():
                 widget.destroy()
             
-            tarefas = cad_svc.listar_tarefas_estabelecimento()
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            tarefas = cad_svc.listar_tarefas_estabelecimento(loja_id=loja_id)
             if not tarefas:
                 ctk.CTkLabel(list_frame, text="Nenhuma tarefa encontrada.", text_color=("#999999", "#AAAAAA")).pack(pady=20)
                 return
@@ -2945,7 +2949,8 @@ class App(ctk.CTk):
                 df = self.db.listar_gastos()
                 display_col = "descricao"
             else:
-                df = self.db.listar_tarefas_estabelecimento()
+                loja_id = self.current_user.get("loja_id") if self.current_user else None
+                df = self.db.listar_tarefas_estabelecimento(loja_id=loja_id)
                 display_col = "tarefa"
 
             if df is None or df.empty:
@@ -3206,7 +3211,8 @@ class App(ctk.CTk):
             display_col = "descricao"
             emoji = ""
         elif type_ == "tarefa":
-            df = self.db.listar_tarefas_estabelecimento()
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            df = self.db.listar_tarefas_estabelecimento(loja_id=loja_id)
             display_col = "tarefa"
             emoji = ""
         else:
@@ -6181,8 +6187,9 @@ class App(ctk.CTk):
             from services.producao_service import ProducaoService
             nome_sel = combo_insumo.get()
             ins_id = int(insumos_map[nome_sel]['id']) if nome_sel in insumos_map else None
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
             try:
-                msg = ProducaoService(self.db).baixar_insumo(ins_id, e_qtd_baixa.get(), e_motivo.get())
+                msg = ProducaoService(self.db).baixar_insumo(ins_id, e_qtd_baixa.get(), e_motivo.get(), loja_id=loja_id)
             except ValueError as e:
                 messagebox.showerror("Erro", str(e), parent=window)
                 return
@@ -6205,7 +6212,8 @@ class App(ctk.CTk):
         def _refresh_historico_baixas():
             for w in hist_baixa_scroll.winfo_children():
                 w.destroy()
-            df_b = self.db.listar_baixas_insumos(30)
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            df_b = self.db.listar_baixas_insumos(30, loja_id=loja_id)
             if df_b.empty:
                 ctk.CTkLabel(hist_baixa_scroll, text="Nenhuma baixa registrada.", text_color="gray").pack(pady=10)
                 return
@@ -6227,7 +6235,8 @@ class App(ctk.CTk):
         def _refresh_fichas():
             for w in fichas_scroll.winfo_children():
                 w.destroy()
-            df_fichas = self.db.listar_fichas_tecnicas()
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            df_fichas = self.db.listar_fichas_tecnicas(loja_id=loja_id)
             if df_fichas.empty:
                 ctk.CTkLabel(fichas_scroll, text="Nenhuma ficha técnica cadastrada.",
                             text_color="gray").pack(pady=20)
@@ -6386,7 +6395,8 @@ class App(ctk.CTk):
         prod_card = ctk.CTkFrame(main_frame, fg_color=("white", "#2B2B2B"), corner_radius=15)
         prod_card.pack(fill="x", pady=(0, 15))
 
-        df_fichas = self.db.listar_fichas_tecnicas()
+        loja_prod = self.current_user.get("loja_id") if self.current_user else None
+        df_fichas = self.db.listar_fichas_tecnicas(loja_id=loja_prod)
         fichas_map = {}
         fichas_names = []
         if not df_fichas.empty:
@@ -6429,9 +6439,10 @@ class App(ctk.CTk):
         def _registrar_producao():
             from services.producao_service import ProducaoService
             sel = combo_ficha.get()
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
             try:
                 msg = ProducaoService(self.db).produzir(
-                    fichas_map.get(sel), e_qtd_prod.get(), e_obs_prod.get())
+                    fichas_map.get(sel), e_qtd_prod.get(), e_obs_prod.get(), loja_id=loja_id)
             except ValueError as e:
                 messagebox.showerror("Erro", str(e), parent=window)
                 return
@@ -6453,7 +6464,8 @@ class App(ctk.CTk):
         def _refresh_historico_prod():
             for w in hist_prod_scroll.winfo_children():
                 w.destroy()
-            df_prod = self.db.listar_producoes(30)
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            df_prod = self.db.listar_producoes(30, loja_id=loja_id)
             if df_prod.empty:
                 ctk.CTkLabel(hist_prod_scroll, text="Nenhuma produção registrada.", text_color="gray").pack(pady=10)
                 return
@@ -6576,7 +6588,8 @@ class App(ctk.CTk):
         def _refresh_hist_trocas():
             for w in hist_trocas_scroll.winfo_children():
                 w.destroy()
-            df_t = self.db.listar_trocas(90)
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            df_t = self.db.listar_trocas(90, loja_id=loja_id)
             if df_t.empty:
                 ctk.CTkLabel(hist_trocas_scroll, text="Nenhuma troca/devolução registrada.", text_color="gray").pack(pady=20)
                 return
@@ -7079,7 +7092,8 @@ class App(ctk.CTk):
         ttk_local.Scrollbar(list_frame, orient="vertical", command=tree_v.yview).pack(side="right", fill="y")
 
         # Indicador de turno atual
-        turno_atual = cad_svc.vendedor_no_turno()
+        loja_vend = self.current_user.get("loja_id") if self.current_user else None
+        turno_atual = cad_svc.vendedor_no_turno(loja_id=loja_vend)
         if turno_atual:
             ctk.CTkLabel(tab_lista, text=f"\U0001f7e2 No turno agora: {turno_atual}",
                         font=("Aileron", 12, "bold"), text_color="#28a745").pack(pady=(5, 0))
@@ -7087,7 +7101,7 @@ class App(ctk.CTk):
         def _refresh():
             for i in tree_v.get_children():
                 tree_v.delete(i)
-            for r in cad_svc.listar_vendedores():
+            for r in cad_svc.listar_vendedores(loja_id=loja_vend):
                 tree_v.insert("", "end", values=(
                     r['id'], r['nome'],
                     f"{r['horario_inicio']} - {r['horario_fim']}",
@@ -7135,7 +7149,7 @@ class App(ctk.CTk):
             perf_scroll.pack(fill="both", expand=True, padx=10, pady=5)
 
             # Calcular comissões
-            vendedores_lista = cad_svc.listar_vendedores()
+            vendedores_lista = cad_svc.listar_vendedores(loja_id=loja_vend)
             comissao_map = {v['nome']: v.get('comissao', 0) for v in vendedores_lista}
 
             for r in perf_lista:
@@ -7251,10 +7265,11 @@ class App(ctk.CTk):
 
         # Vendedor
         ctk.CTkLabel(card, text="Vendedor/Atendente:", font=("Aileron", 11, "bold")).pack(anchor="w", padx=15, pady=(5, 0))
-        df_vend_serv = self.db.listar_vendedores()
+        loja_serv = self.current_user.get("loja_id") if self.current_user else None
+        df_vend_serv = self.db.listar_vendedores(loja_id=loja_serv)
         vend_opts_serv = [""] + (df_vend_serv['nome'].tolist() if not df_vend_serv.empty else [])
         combo_vendedor_serv = ctk.CTkComboBox(card, values=vend_opts_serv)
-        combo_vendedor_serv.set(self.db.vendedor_no_turno())
+        combo_vendedor_serv.set(self.db.vendedor_no_turno(loja_id=loja_serv))
         combo_vendedor_serv.pack(fill="x", padx=15, pady=3)
 
         # Lucro estimado em tempo real
@@ -7586,8 +7601,9 @@ class App(ctk.CTk):
             except ValueError:
                 cap = 4
             area = combo_area.get()
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
             try:
-                criadas = rest_svc.criar_mesas(qtd, cap, area)
+                criadas = rest_svc.criar_mesas(qtd, cap, area, loja_id=loja_id)
                 messagebox.showinfo("Sucesso", f"{criadas} mesa(s) criada(s).", parent=window)
                 _refresh()
             except ValueError as err:
@@ -7610,7 +7626,8 @@ class App(ctk.CTk):
         def _refresh():
             for w in mesas_scroll.winfo_children():
                 w.destroy()
-            mesas = rest_svc.listar_mesas()
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            mesas = rest_svc.listar_mesas(loja_id=loja_id)
             if not mesas:
                 ctk.CTkLabel(mesas_scroll, text="Nenhuma mesa cadastrada.\nUse o botão '+ Criar' acima.",
                              font=("Aileron", 13), text_color="gray").pack(pady=40)
@@ -7680,7 +7697,8 @@ class App(ctk.CTk):
     def _abrir_comanda_mesa(self, mesa, parent_window=None):
         """Abre uma comanda para a mesa selecionada e abre o dialog de comanda."""
         from services.restaurante_service import RestauranteService
-        comanda_id = RestauranteService(self.db).abrir_comanda(mesa_id=mesa['id'], tipo_atendimento="mesa")
+        loja_id = self.current_user.get("loja_id") if self.current_user else None
+        comanda_id = RestauranteService(self.db).abrir_comanda(mesa_id=mesa['id'], tipo_atendimento="mesa", loja_id=loja_id)
         if parent_window and hasattr(self, '_refresh_mesas'):
             self._refresh_mesas()
         self._open_comanda_editor(comanda_id)
@@ -7738,7 +7756,8 @@ class App(ctk.CTk):
         def _refresh():
             for w in scroll_abertas.winfo_children():
                 w.destroy()
-            abertas = rest_svc.listar_comandas_abertas()
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            abertas = rest_svc.listar_comandas_abertas(loja_id=loja_id)
             if not abertas:
                 ctk.CTkLabel(scroll_abertas, text="Nenhuma comanda aberta.", font=("Aileron", 13),
                              text_color="gray").pack(pady=30)
@@ -7779,7 +7798,8 @@ class App(ctk.CTk):
         scroll_hist = ctk.CTkScrollableFrame(tab_historico, fg_color=("#F5F5F5", "#333333"), corner_radius=10)
         scroll_hist.pack(fill="both", expand=True)
 
-        hist = rest_svc.listar_comandas_historico(30)
+        loja_hist = self.current_user.get("loja_id") if self.current_user else None
+        hist = rest_svc.listar_comandas_historico(30, loja_id=loja_hist)
         if not hist:
             ctk.CTkLabel(scroll_hist, text="Nenhum registro.", font=("Aileron", 12), text_color="gray").pack(pady=30)
         else:
@@ -7798,7 +7818,8 @@ class App(ctk.CTk):
     def _nova_comanda_sem_mesa(self, tipo, parent_window, refresh_callback):
         """Cria comanda sem mesa (balcão/delivery/retirada)."""
         from services.restaurante_service import RestauranteService
-        comanda_id = RestauranteService(self.db).abrir_comanda(mesa_id=None, tipo_atendimento=tipo)
+        loja_id = self.current_user.get("loja_id") if self.current_user else None
+        comanda_id = RestauranteService(self.db).abrir_comanda(mesa_id=None, tipo_atendimento=tipo, loja_id=loja_id)
         self._open_comanda_editor(comanda_id)
         parent_window.after(300, refresh_callback)
 
@@ -7828,7 +7849,8 @@ class App(ctk.CTk):
         tipo_icon = tipo_icons.get(comanda['tipo_atendimento'], "📋")
         mesa_txt = ""
         if comanda['mesa_id']:
-            mesas_lista = [m for m in rest_svc.listar_mesas() if m['id'] == comanda['mesa_id']]
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            mesas_lista = [m for m in rest_svc.listar_mesas(loja_id=loja_id) if m['id'] == comanda['mesa_id']]
             if mesas_lista:
                 mesa_txt = f" — Mesa {mesas_lista[0]['numero']}"
 
@@ -8194,7 +8216,8 @@ class App(ctk.CTk):
                 for w in scroll.winfo_children():
                     w.destroy()
 
-            itens = rest_svc.itens_cozinha_pendentes()
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            itens = rest_svc.itens_cozinha_pendentes(loja_id=loja_id)
             if not itens:
                 ctk.CTkLabel(col_scrolls["Recebido"], text="Nenhum pedido pendente! 🎉",
                              font=("Aileron", 12), text_color="gray").pack(pady=30)
@@ -8325,7 +8348,8 @@ class App(ctk.CTk):
         try:
             # Criar tarefas automáticas para estoque baixo (sem popup)
             from services.cadastro_service import CadastroService
-            count = CadastroService(self.db).criar_tarefas_estoque_baixo()
+            loja_id = self.current_user.get("loja_id") if self.current_user else None
+            count = CadastroService(self.db).criar_tarefas_estoque_baixo(loja_id=loja_id)
             if count > 0:
                 self.refresh_metas_list()
                 self.notifier.notify(
