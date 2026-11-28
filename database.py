@@ -622,7 +622,8 @@ class Database:
                 empresa_endereco TEXT DEFAULT '',
                 empresa_cnpj TEXT DEFAULT '',
                 empresa_logo TEXT DEFAULT '',
-                mensagem_rodape TEXT DEFAULT 'Obrigado pela preferência!'
+                mensagem_rodape TEXT DEFAULT 'Obrigado pela preferência!',
+                taxa_servico_nfce TEXT DEFAULT 'fora'
             )
         ''')
         # Inserir config padrão se vazia
@@ -1028,10 +1029,14 @@ class Database:
         row = cursor.fetchone()
         if row:
             cols = [d[0] for d in cursor.description]
-            return dict(zip(cols, row))
+            cfg = dict(zip(cols, row))
+            if not cfg.get("taxa_servico_nfce"):
+                cfg["taxa_servico_nfce"] = "fora"
+            return cfg
         return {
             'empresa_nome': 'Estoke Ao Cubo', 'empresa_email': '', 'empresa_telefone': '',
-            'empresa_endereco': '', 'empresa_cnpj': '', 'empresa_logo': '', 'mensagem_rodape': 'Obrigado pela preferência!'
+            'empresa_endereco': '', 'empresa_cnpj': '', 'empresa_logo': '',
+            'mensagem_rodape': 'Obrigado pela preferência!', 'taxa_servico_nfce': 'fora',
         }
 
     def salvar_config_nota(self, config):
@@ -1061,6 +1066,7 @@ class Database:
                 "chave_pix",
                 "desconto_max_sem_senha",
                 "permitir_estoque_negativo",
+                "taxa_servico_nfce",
             ):
                 if opt_col in cols_exist and opt_col in config:
                     updates[opt_col] = config[opt_col]

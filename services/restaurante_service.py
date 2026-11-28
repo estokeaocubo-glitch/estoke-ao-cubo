@@ -175,11 +175,26 @@ class RestauranteService:
         observacao: str = "",
         loja_id: int | None = None,
         pagamentos: dict[str, Any] | None = None,
+        emitir_nfce: bool | None = None,
+        fiscal_service: Any = None,
+        outbox_service: Any = None,
+        consumidor_cpf_cnpj: str = "",
     ) -> dict[str, Any]:
-        """Calcula taxa de 10%/desconto/pagamentos em Decimal e fecha a comanda atomicamente."""
+        """Calcula taxa de 10%/desconto/pagamentos em Decimal, fecha a comanda e emite NFC-e pós-commit."""
+        from services.fiscal_service import FiscalService
+
         comanda = self.db.get_comanda(comanda_id)
         if not comanda or comanda.get("status") != "aberta":
             raise ValueError("Comanda não encontrada ou já fechada.")
+
+        cfg_nota = self.db.get_config_nota() if hasattr(self.db, "get_config_nota") else {}
+        nfce_ativa = (
+            bool((cfg_nota or {}).get("emitir_nfce_automatico", 0))
+            if emitir_nfce is None
+            else bool(emitir_nfce)
+        )
+        if nfce_ativa:
+            FiscalService.validar_modo_taxa_servico_nfce(cfg_nota)
 
         subtotal_dec = _parse_decimal(comanda.get("total") or 0, padrao=Decimal("0.00"))
         taxa_dec = self.calcular_taxa_10(subtotal_dec) if aplicar_taxa_10 else Decimal("0.00")
@@ -233,6 +248,24 @@ class RestauranteService:
         if not ok:
             raise RuntimeError(str(msg))
 
+        tx_id = getattr(res_db, "transacao_id", "")
+        nfce_res: dict[str, Any] | None = None
+        if nfce_ativa and tx_id:
+            fsrv = (
+                fiscal_service
+                or getattr(self.db, "_fiscal_service", None)
+                or FiscalService(self.db, outbox_service=outbox_service)
+            )
+            outbox_eff = outbox_service or getattr(fsrv, "outbox_service", None)
+            nfce_res = fsrv.emitir_pos_venda(
+                tx_id,
+                emitir_habilitado=True,
+                consumidor_cpf_cnpj=consumidor_cpf_cnpj,
+                tef_integrado=False,
+                troco=0.0,
+                outbox_service=outbox_eff,
+            )
+
         return {
             "comanda_id": comanda_id,
             "subtotal": float(subtotal_dec),
@@ -242,9 +275,10 @@ class RestauranteService:
             "total_final": float(total_final_dec),
             "forma_pagamento": forma_pagamento,
             "pagamentos": pagamentos_norm,
-            "transacao_id": getattr(res_db, "transacao_id", ""),
+            "transacao_id": tx_id,
             "token_recibo": getattr(res_db, "token_recibo", ""),
             "venda_ids": list(getattr(res_db, "venda_ids", []) or []),
+            "nfce": nfce_res,
             "mensagem": msg,
         }
 

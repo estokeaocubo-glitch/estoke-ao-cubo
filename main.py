@@ -8083,6 +8083,18 @@ class App(ctk.CTk):
         e_obs = ctk.CTkEntry(frame, placeholder_text="Opcional", width=300)
         e_obs.pack(padx=20, anchor="w")
 
+        try:
+            _nfce_comanda_default = bool((self.db.get_config_nota() or {}).get("emitir_nfce_automatico", 0))
+        except Exception:
+            _nfce_comanda_default = False
+        var_nfce_comanda = ctk.BooleanVar(value=_nfce_comanda_default)
+        ctk.CTkCheckBox(
+            frame,
+            text="Emitir NFC-e (Mod. 65) ao fechar",
+            variable=var_nfce_comanda,
+            font=("Aileron", 11),
+        ).pack(padx=20, pady=(6, 0), anchor="w")
+
         # Total final dinâmico
         lbl_final = ctk.CTkLabel(frame, text=f"Total: R$ {subtotal:.2f}",
                                   font=("Aileron", 18, "bold"), text_color="#28a745")
@@ -8161,8 +8173,62 @@ class App(ctk.CTk):
                     observacao=e_obs.get(),
                     loja_id=loja_id_ativa,
                     pagamentos=pagamentos_payload,
+                    emitir_nfce=bool(var_nfce_comanda.get()),
+                    fiscal_service=getattr(self, "fiscal_service", None),
+                    outbox_service=getattr(self, "outbox_service", None),
                 )
-                messagebox.showinfo("Sucesso", res["mensagem"], parent=dialog)
+                nfce_info = res.get("nfce")
+                msg_ok = res["mensagem"]
+                if nfce_info:
+                    st_nfce = nfce_info.get("status")
+                    if st_nfce == "autorizado":
+                        msg_ok += f"\n\nNFC-e autorizada (nº {nfce_info.get('numero') or '-'})."
+                    elif st_nfce in ("pendente_emissao", "processando", "erro_comunicacao"):
+                        msg_ok += f"\n\nNFC-e pendente na Outbox:\n{nfce_info.get('mensagem_sefaz', '')}"
+                        messagebox.showwarning("NFC-e Pendente / Contingência", msg_ok, parent=dialog)
+                    elif st_nfce == "rejeitado":
+                        msg_ok += f"\n\nNFC-e rejeitada:\n{nfce_info.get('mensagem_sefaz', '')}"
+                        messagebox.showwarning("NFC-e Rejeitada", msg_ok, parent=dialog)
+                if not nfce_info or nfce_info.get("status") == "autorizado":
+                    messagebox.showinfo("Sucesso", msg_ok, parent=dialog)
+
+                # Impressão pós-fechamento (DANFE, comprovante pendente ou cupom não-fiscal; nunca quebra fechamento)
+                try:
+                    import printer as _printer_mod
+                    imp = _printer_mod.get_printer()
+                    cfg_nota = self.db.get_config_nota() or {}
+                    itens_comanda = rest_svc.listar_itens_comanda(comanda_id)
+                    itens_imp = [
+                        {
+                            "nome": it.get("produto_nome") or "Item",
+                            "qtd": it.get("quantidade") or 1,
+                            "preco": float(it.get("preco_unitario") or 0.0),
+                        }
+                        for it in itens_comanda
+                    ]
+                    venda_id_imp = (res.get("venda_ids") or [None])[0]
+                    if nfce_info and nfce_info.get("status") == "autorizado":
+                        imp.imprimir_danfe_nfce(
+                            nfce_info,
+                            itens_imp,
+                            cfg_nota,
+                            valor_total=res.get("valor_fiscal", res["total_final"]),
+                            valor_desconto=res.get("desconto", 0.0),
+                            valor_troco=0.0,
+                            venda_id=venda_id_imp,
+                        )
+                    elif nfce_info and nfce_info.get("status") in ("pendente_emissao", "processando"):
+                        imp.imprimir_comprovante_pendente_nfce(
+                            res.get("transacao_id") or "",
+                            itens_imp,
+                            cfg_nota,
+                            valor_total=res.get("valor_fiscal", res["total_final"]),
+                            valor_desconto=res.get("desconto", 0.0),
+                            venda_id=venda_id_imp,
+                        )
+                except Exception as exc_imp:
+                    logger.warning("Aviso ao imprimir documento da comanda #%s: %s", comanda_id, exc_imp)
+
                 dialog.destroy()
                 if hasattr(self, '_refresh_mesas'):
                     self._refresh_mesas()

@@ -175,3 +175,319 @@ def test_cancelamento_venda_antiga_agregada_produto_null_continua_funcionando(db
     assert st == "Cancelada"
     estorno = db.conn.execute("SELECT valor FROM entradas ORDER BY id DESC LIMIT 1").fetchone()[0]
     assert estorno == pytest.approx(-110.0)
+
+
+# ---------------------------------------------------------------------------
+# Commit 2b: NFC-e no fechamento de comanda pelo mesmo fluxo do PDV
+# ---------------------------------------------------------------------------
+
+
+def _configurar_fiscal_db(db, *, emitir_auto: int = 1, taxa_servico_nfce: str = "fora"):
+    db.salvar_config_nota({
+        "empresa_nome": "Restaurante Teste LTDA",
+        "empresa_cnpj": "11222333000181",
+        "empresa_ie": "123456789",
+        "regime_tributario": "1",
+        "ambiente": "homologacao",
+        "token_api": "tok_focus_teste",
+        "emitir_nfce_automatico": emitir_auto,
+        "taxa_servico_nfce": taxa_servico_nfce,
+    })
+
+
+def test_comanda_fecha_com_nfce_autorizada_ncm_cfop_reais_sem_taxa(db):
+    from services.fiscal_service import FiscalProvider, FiscalEmitResult, FiscalService
+    from services.outbox_service import OutboxService
+
+    _configurar_fiscal_db(db, emitir_auto=1, taxa_servico_nfce="fora")
+    db.abrir_caixa(100.0, "Cx NFCe", usuario_id=1, loja_id=1)
+
+    p1 = _produto(db, "Cerveja IPA", qtd=10, preco=20.00, preco_compra=8.00, ncm="22030000", cfop="5405", cst="500")
+    p2 = _produto(db, "Porção Fritas", qtd=10, preco=30.00, preco_compra=10.00, ncm="20041000", cfop="5102", cst="102")
+
+    chamadas = []
+
+    class FakeFocusOk(FiscalProvider):
+        def emitir_nfce(self, doc):
+            chamadas.append(doc)
+            return FiscalEmitResult(
+                sucesso=True,
+                status="autorizado",
+                referencia=doc.referencia,
+                chave_acesso="35261111222333000181650010000000101000000101",
+                numero="10",
+                serie="1",
+                protocolo="135260000000010",
+                qrcode_url="https://nfce.fazenda.sp.gov.br/qr?p=1",
+                mensagem_sefaz="Autorizado o uso da NFC-e",
+            )
+
+        def consultar_nfce(self, referencia):
+            raise AssertionError("Não esperado consultar")
+
+        def cancelar_nfce(self, referencia, justificativa):
+            raise AssertionError("Não esperado cancelar")
+
+    outbox = OutboxService(db)
+    fsrv = FiscalService(db, provider=FakeFocusOk(), outbox_service=outbox)
+    svc = RestauranteService(db)
+
+    cid = svc.abrir_comanda(cliente="Pedro NFCe")
+    svc.adicionar_item_comanda(cid, p1, "Cerveja IPA", 2, 20.00)     # 40.00
+    svc.adicionar_item_comanda(cid, p2, "Porção Fritas", 1, 30.00)   # 30.00 -> subtotal 70.00
+
+    # Taxa 10% = 7.00, desconto = 10.00 -> cobrado = 67.00, fiscal = 60.00 (sem taxa!)
+    res = svc.fechar_comanda(
+        cid,
+        forma_pagamento="Misto",
+        aplicar_taxa_10=True,
+        desconto=10.00,
+        pagamentos={"dinheiro": 37.00, "pix": 30.00},
+        fiscal_service=fsrv,
+        outbox_service=outbox,
+    )
+    assert len(chamadas) == 1
+    doc = chamadas[0]
+    assert res["nfce"]["status"] == "autorizado"
+    assert doc.referencia == res["transacao_id"]
+    assert doc.valor_total == pytest.approx(60.00)
+    assert doc.valor_desconto == pytest.approx(10.00)
+
+    # NCM/CFOP/CSOSN reais dos produtos da comanda
+    assert [(it.ncm, it.cfop, it.cst_csosn) for it in doc.itens] == [
+        ("22030000", "5405", "500"),
+        ("20041000", "5102", "102"),
+    ]
+    # Misto com 2 formas -> detPag com 2 entradas (01 Dinheiro e 17 PIX) e tipo_integracao='2'
+    assert [(p.forma_sefaz, round(p.valor, 2), p.tipo_integracao) for p in doc.pagamentos] == [
+        ("01", pytest.approx(33.13), "2"),
+        ("17", pytest.approx(26.87), "2"),
+    ]
+    assert round(sum(p.valor for p in doc.pagamentos), 2) == pytest.approx(60.00)
+
+    doc_db = fsrv.obter_documento(res["transacao_id"])
+    assert doc_db and doc_db["status"] == "autorizado"
+
+
+def test_comanda_focus_fora_ar_enfileira_outbox_e_drena_para_autorizado(db):
+    from services.fiscal_service import FiscalProvider, FiscalEmitResult, FiscalService
+    from services.outbox_service import OutboxService
+
+    _configurar_fiscal_db(db, emitir_auto=1)
+    db.abrir_caixa(100.0, "Cx Off", usuario_id=1, loja_id=1)
+    p1 = _produto(db, "Agua Mineral", qtd=10, preco=10.00, ncm="22011000")
+
+    modo = {"online": False}
+
+    class FakeFocusToggle(FiscalProvider):
+        def emitir_nfce(self, doc):
+            if not modo["online"]:
+                return FiscalEmitResult(
+                    sucesso=False,
+                    status="erro_comunicacao",
+                    referencia=doc.referencia,
+                    mensagem_sefaz="Timeout Focus",
+                )
+            return FiscalEmitResult(
+                sucesso=True,
+                status="autorizado",
+                referencia=doc.referencia,
+                chave_acesso="35261111222333000181650010000000111000000111",
+                numero="11",
+                serie="1",
+                protocolo="135260000000011",
+                mensagem_sefaz="Autorizado",
+            )
+
+        def consultar_nfce(self, referencia):
+            raise AssertionError("Não esperado")
+
+        def cancelar_nfce(self, referencia, justificativa):
+            raise AssertionError("Não esperado")
+
+    outbox = OutboxService(db)
+    fsrv = FiscalService(db, provider=FakeFocusToggle(), outbox_service=outbox)
+    svc = RestauranteService(db)
+
+    cid = svc.abrir_comanda(cliente="Off Cli")
+    svc.adicionar_item_comanda(cid, p1, "Agua Mineral", 2, 10.00)
+    res = svc.fechar_comanda(cid, forma_pagamento="Dinheiro", fiscal_service=fsrv, outbox_service=outbox)
+
+    assert res["nfce"]["status"] == "pendente_emissao"
+    assert fsrv.obter_documento(res["transacao_id"])["status"] == "pendente_emissao"
+
+    # Drenar outbox quando Focus volta
+    modo["online"] = True
+    stats = outbox.processar_pendentes()
+    assert stats["enviados"] >= 1
+    assert fsrv.obter_documento(res["transacao_id"])["status"] == "autorizado"
+
+
+def test_comanda_toggle_desligado_nao_chama_fiscal(db):
+    from services.fiscal_service import FiscalProvider, FiscalService
+
+    _configurar_fiscal_db(db, emitir_auto=0)
+    db.abrir_caixa(50.0, "Cx Desl", usuario_id=1, loja_id=1)
+    p1 = _produto(db, "Cafe Expresso", qtd=10, preco=8.00)
+
+    chamadas = []
+
+    class FakeNaoChamado(FiscalProvider):
+        def emitir_nfce(self, doc):
+            chamadas.append(doc)
+            raise AssertionError("Não deve chamar fiscal com toggle desligado")
+
+        def consultar_nfce(self, referencia):
+            raise AssertionError("Não deve chamar")
+
+        def cancelar_nfce(self, referencia, justificativa):
+            raise AssertionError("Não deve chamar")
+
+    fsrv = FiscalService(db, provider=FakeNaoChamado())
+    svc = RestauranteService(db)
+    cid = svc.abrir_comanda()
+    svc.adicionar_item_comanda(cid, p1, "Cafe Expresso", 1, 8.00)
+    res = svc.fechar_comanda(cid, forma_pagamento="Dinheiro", fiscal_service=fsrv)
+
+    assert res["nfce"] is None
+    assert chamadas == []
+    assert fsrv.obter_documento(res["transacao_id"]) is None
+
+
+def test_comanda_nfce_idempotencia_e_rejeicao_voutro(db):
+    from services.fiscal_service import FiscalProvider, FiscalEmitResult, FiscalService
+    from services.outbox_service import OutboxService
+
+    _configurar_fiscal_db(db, emitir_auto=1, taxa_servico_nfce="vOutro")
+    db.abrir_caixa(50.0, "Cx vOutro", usuario_id=1, loja_id=1)
+    p1 = _produto(db, "Prato vOutro", qtd=10, preco=50.00)
+
+    svc = RestauranteService(db)
+    cid = svc.abrir_comanda()
+    svc.adicionar_item_comanda(cid, p1, "Prato vOutro", 1, 50.00)
+
+    # taxa_servico_nfce="vOutro" -> ValueError antes de fechar
+    with pytest.raises(ValueError, match="vOutro"):
+        svc.fechar_comanda(cid, forma_pagamento="PIX", aplicar_taxa_10=True)
+    assert svc.get_comanda(cid)["status"] == "aberta"
+
+    # Voltando para "fora": fechar e tentar emitir novamente -> apenas 1 chamada HTTP
+    _configurar_fiscal_db(db, emitir_auto=1, taxa_servico_nfce="fora")
+    chamadas = []
+
+    class FakeOnce(FiscalProvider):
+        def emitir_nfce(self, doc):
+            chamadas.append(doc)
+            return FiscalEmitResult(sucesso=True, status="autorizado", referencia=doc.referencia, numero="15")
+
+        def consultar_nfce(self, referencia):
+            return FiscalEmitResult(sucesso=True, status="autorizado", referencia=referencia)
+
+        def cancelar_nfce(self, referencia, justificativa):
+            return FiscalEmitResult(sucesso=True, status="cancelado", referencia=referencia)
+
+    outbox = OutboxService(db)
+    fsrv = FiscalService(db, provider=FakeOnce(), outbox_service=outbox)
+    res = svc.fechar_comanda(cid, forma_pagamento="PIX", aplicar_taxa_10=True, fiscal_service=fsrv, outbox_service=outbox)
+    # Retry via emitir_pos_venda ou tentativa de fechar de novo
+    res_retry = fsrv.emitir_pos_venda(res["transacao_id"], emitir_habilitado=True, outbox_service=outbox)
+    assert len(chamadas) == 1
+    assert res_retry["status"] == "autorizado"
+    with pytest.raises(ValueError, match="fechada"):
+        svc.fechar_comanda(cid, forma_pagamento="PIX", fiscal_service=fsrv)
+
+
+def test_comanda_cancelamento_pos_nfce_segue_outbox_sem_http_sob_lock(db):
+    from services.fiscal_service import FiscalProvider, FiscalEmitResult, FiscalService
+    from services.outbox_service import OutboxService
+
+    _configurar_fiscal_db(db, emitir_auto=1)
+    db.abrir_caixa(50.0, "Cx Canc", usuario_id=1, loja_id=1)
+    p1 = _produto(db, "Drink Canc", qtd=10, preco=25.00)
+
+    cancel_calls = []
+
+    class FakeCanc(FiscalProvider):
+        def emitir_nfce(self, doc):
+            return FiscalEmitResult(
+                sucesso=True,
+                status="autorizado",
+                referencia=doc.referencia,
+                numero="20",
+                chave_acesso="35261111222333000181650010000000201000000201",
+                protocolo="135260000000020",
+            )
+
+        def consultar_nfce(self, referencia):
+            raise AssertionError("Não esperado")
+
+        def cancelar_nfce(self, referencia, justificativa):
+            # Garante que não segura _lock durante HTTP de cancelamento
+            cancel_calls.append((referencia, justificativa))
+            return FiscalEmitResult(sucesso=True, status="cancelado", referencia=referencia, protocolo="canc123")
+
+    outbox = OutboxService(db)
+    fsrv = FiscalService(db, provider=FakeCanc(), outbox_service=outbox)
+    svc = RestauranteService(db)
+
+    cid = svc.abrir_comanda(cliente="Cli Canc")
+    svc.adicionar_item_comanda(cid, p1, "Drink Canc", 2, 25.00)
+    res = svc.fechar_comanda(cid, forma_pagamento="Dinheiro", fiscal_service=fsrv, outbox_service=outbox)
+    assert res["nfce"]["status"] == "autorizado"
+
+    # Cancelamento via fluxo do Lote 3: cancela localmente + enfileira cancelamento fiscal (sem HTTP sob lock)
+    ok_v, _ = db.cancelar_venda(res["transacao_id"], motivo="Cliente desistiu", usuario_id=1)
+    assert ok_v
+    st_f, msg_f = fsrv.cancelar_nfce_venda(res["transacao_id"], "Cliente desistiu do pedido")
+    assert st_f is True
+    assert "enfileirado" in msg_f.lower()
+    assert cancel_calls == []  # HTTP nunca ocorre sob lock no momento do cancelamento
+    outbox.processar_pendentes()
+    assert len(cancel_calls) == 1
+    assert fsrv.obter_documento(res["transacao_id"])["status"] == "cancelado"
+
+
+def test_comanda_nfce_nao_segura_lock_durante_http(db):
+    import threading
+    import time
+    from services.fiscal_service import FiscalProvider, FiscalEmitResult, FiscalService
+
+    _configurar_fiscal_db(db, emitir_auto=1)
+    db.abrir_caixa(50.0, "Cx Lock", usuario_id=1, loja_id=1)
+    p1 = _produto(db, "Item Lock", qtd=10, preco=18.00)
+
+    entrou_http = threading.Event()
+    tempo_leitura = []
+
+    class FakeSlowFocus(FiscalProvider):
+        def emitir_nfce(self, doc):
+            entrou_http.set()
+            time.sleep(3.0)
+            return FiscalEmitResult(sucesso=True, status="autorizado", referencia=doc.referencia, numero="99")
+
+        def consultar_nfce(self, referencia):
+            raise AssertionError("Não esperado")
+
+        def cancelar_nfce(self, referencia, justificativa):
+            raise AssertionError("Não esperado")
+
+    fsrv = FiscalService(db, provider=FakeSlowFocus())
+    svc = RestauranteService(db)
+    cid = svc.abrir_comanda()
+    svc.adicionar_item_comanda(cid, p1, "Item Lock", 1, 18.00)
+
+    def _leitor():
+        assert entrou_http.wait(timeout=5.0)
+        t0 = time.monotonic()
+        df = db.listar_produtos()
+        tempo_leitura.append((time.monotonic() - t0, len(df)))
+
+    t_read = threading.Thread(target=_leitor)
+    t_read.start()
+    res = svc.fechar_comanda(cid, forma_pagamento="PIX", fiscal_service=fsrv)
+    t_read.join(timeout=5.0)
+
+    assert res["nfce"]["status"] == "autorizado"
+    assert len(tempo_leitura) == 1
+    assert tempo_leitura[0][0] < 0.5, f"Leitura concorrente bloqueou por {tempo_leitura[0][0]:.2f}s!"
+

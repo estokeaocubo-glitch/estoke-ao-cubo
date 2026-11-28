@@ -2472,68 +2472,32 @@ class PDVDialog(ctk.CTkToplevel):
             # --- Emissão NFC-e Modelo 65 (Decisão b: falha fiscal NUNCA desfaz a venda) ---
             nfce_res_dict = None
             if self.var_emitir_nfce.get() and (config_nota.get("token_api") or getattr(self.app, "fiscal_service", None)):
-                ambiente_cfg = config_nota.get("ambiente") or "homologacao"
-                try:
-                    from services.fiscal_service import FiscalService
-                    fsrv = getattr(self.app, "fiscal_service", None) or FiscalService(
-                        self.db, outbox_service=getattr(self.app, "outbox_service", None)
-                    )
-                    cpf_nota = self.entry_cpf_nota.get().strip() if hasattr(self, "entry_cpf_nota") else ""
-                    f_res = fsrv.emitir_para_venda(
-                        tx_id,
-                        consumidor_cpf_cnpj=cpf_nota,
-                        tef_integrado=tef_integrado,
-                        troco=troco_real,
-                        outbox_service=getattr(self.app, "outbox_service", None),
-                    )
-                    reemissivel = f_res.status in ("pendente_emissao", "rejeitado", "erro_comunicacao")
-                    nfce_res_dict = {
-                        "sucesso": f_res.sucesso,
-                        "status": f_res.status,
-                        "chave_acesso": f_res.chave_acesso,
-                        "numero": f_res.numero,
-                        "serie": f_res.serie,
-                        "protocolo": f_res.protocolo,
-                        "qrcode_url": f_res.qrcode_url,
-                        "url_danfe": f_res.url_danfe,
-                        "ambiente": ambiente_cfg,
-                        "mensagem_sefaz": f_res.mensagem_sefaz,
-                        "contingencia": bool(f_res.contingencia or f_res.status == "pendente_emissao"),
-                        "reemissivel": reemissivel,
-                    }
-                    if f_res.status == "rejeitado" and not confirmar_automatico:
+                from services.fiscal_service import FiscalService
+                fsrv = getattr(self.app, "fiscal_service", None) or FiscalService(
+                    self.db, outbox_service=getattr(self.app, "outbox_service", None)
+                )
+                cpf_nota = self.entry_cpf_nota.get().strip() if hasattr(self, "entry_cpf_nota") else ""
+                nfce_res_dict = fsrv.emitir_pos_venda(
+                    tx_id,
+                    emitir_habilitado=True,
+                    consumidor_cpf_cnpj=cpf_nota,
+                    tef_integrado=tef_integrado,
+                    troco=troco_real,
+                    outbox_service=getattr(self.app, "outbox_service", None),
+                )
+                if nfce_res_dict:
+                    status_nfce = nfce_res_dict.get("status")
+                    msg_nfce = nfce_res_dict.get("mensagem_sefaz", "")
+                    if status_nfce == "rejeitado" and not confirmar_automatico:
                         messagebox.showwarning(
                             "NFC-e Rejeitada pela SEFAZ",
-                            f"A venda #{venda_id or ''} foi gravada normalmente, mas a NFC-e foi rejeitada e ficou disponível para reemissão:\n{f_res.mensagem_sefaz}",
+                            f"A venda #{venda_id or ''} foi gravada normalmente, mas a NFC-e foi rejeitada e ficou disponível para reemissão:\n{msg_nfce}",
                             parent=self,
                         )
-                    elif f_res.status in ("pendente_emissao", "erro_comunicacao") and not confirmar_automatico:
+                    elif status_nfce in ("pendente_emissao", "erro_comunicacao") and not confirmar_automatico:
                         messagebox.showwarning(
                             "NFC-e Pendente / Contingência",
-                            f"A venda #{venda_id or ''} foi gravada normalmente. A NFC-e ficou pendente para reemissão:\n{f_res.mensagem_sefaz}",
-                            parent=self,
-                        )
-                except Exception as f_exc:
-                    logger.warning("Erro na emissão NFC-e (venda %s mantida): %s", tx_id, f_exc)
-                    self._registrar_nfce_pendente_fallback(tx_id, str(f_exc), ambiente=ambiente_cfg)
-                    nfce_res_dict = {
-                        "sucesso": False,
-                        "status": "pendente_emissao",
-                        "chave_acesso": "",
-                        "numero": "",
-                        "serie": "",
-                        "protocolo": "",
-                        "qrcode_url": "",
-                        "url_danfe": "",
-                        "ambiente": ambiente_cfg,
-                        "mensagem_sefaz": str(f_exc),
-                        "contingencia": True,
-                        "reemissivel": True,
-                    }
-                    if not confirmar_automatico:
-                        messagebox.showwarning(
-                            "NFC-e Pendente",
-                            f"A venda #{venda_id or ''} foi gravada normalmente, mas houve falha na transmissão da NFC-e.\nEla ficou pendente para reemissão: {f_exc}",
+                            f"A venda #{venda_id or ''} foi gravada normalmente. A NFC-e ficou pendente para reemissão:\n{msg_nfce}",
                             parent=self,
                         )
 
