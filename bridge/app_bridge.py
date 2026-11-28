@@ -8,6 +8,7 @@ Só delega para ``config``, ``services.nicho_service``, ``services.auth_service`
 from __future__ import annotations
 
 import logging
+import os
 import re
 import unicodedata
 from typing import TYPE_CHECKING, Any
@@ -108,6 +109,7 @@ class AppBridge:
             "first_access_required": nicho is None,
             "senha_padrao_ativa": senha_padrao,
             "trial": trial,
+            "debug": os.environ.get("ESTOKE_WEB_DEBUG") == "1",
             "session": self._root._auth.get_current_session(),
         }
 

@@ -579,6 +579,75 @@ class PdvBridge:
             out["pagamentos_suficientes"] = soma_d >= res["total_d"] and soma_d > decimal.Decimal("0.00")
         return out
 
+    def pdv_remover_item(
+        self,
+        itens: Any,
+        indice: Any,
+        grant_id: Any = None,
+        checkout_id: Any = None,
+    ) -> dict:
+        """Remove item do carrinho exigindo autorização de supervisor (salvo gerente/admin)."""
+        session = self._root._session
+        user = session.require_user()
+        loja_id = int(session.loja_ativa_id or user.get("loja_id") or 1)
+        itens_norm = self._normalizar_itens(itens)
+
+        if isinstance(indice, bool):
+            raise ValueError("Índice do item inválido.")
+        try:
+            idx = int(indice)
+        except (TypeError, ValueError):
+            raise ValueError("Índice do item inválido.") from None
+        if idx < 0 or idx >= len(itens_norm):
+            raise ValueError("Índice do item fora do carrinho.")
+
+        alvo = itens_norm[idx]
+        resumo_antes = self._calcular_resumo_itens(
+            itens_norm,
+            desconto_raw="0.00",
+            tipo_desconto="R$",
+            limite_desc_pct=self._limite_desconto_pct(),
+        )
+        checkout_ou_hash = str(checkout_id or "").strip() or resumo_antes["hash_carrinho"]
+
+        auth_info = session.consumir_grant(
+            "remover_item",
+            grant_id=grant_id,
+            contexto={
+                "checkout_ou_hash": checkout_ou_hash,
+                "item_id": int(alvo["id"]),
+                "qtd": str(alvo["qtd_d"]),
+            },
+        )
+        try:
+            self._root._db.registrar_alteracao(
+                "PDV Remover Item",
+                f"Operador {user.get('nome') or user.get('id')} removeu '{alvo['nome']}' x{alvo['qtd_d']}",
+                usuario_id=int(user.get("id") or 1),
+                entidade="pdv",
+                depois={
+                    "item_id": int(alvo["id"]),
+                    "nome": alvo["nome"],
+                    "qtd": str(alvo["qtd_d"]),
+                    "checkout_ou_hash": checkout_ou_hash,
+                    "supervisor": auth_info.get("supervisor_nome"),
+                },
+                loja_id=loja_id,
+            )
+        except Exception:
+            logger.debug("Falha ao registrar auditoria de remoção de item.", exc_info=True)
+
+        nova_lista = [it for i, it in enumerate(itens) if i != idx]
+        return {
+            "itens": nova_lista,
+            "removido": {
+                "id": int(alvo["id"]),
+                "nome": alvo["nome"],
+                "qtd": str(alvo["qtd_d"]),
+            },
+            "autorizado_por": auth_info,
+        }
+
     # ------------------------------------------------------------------
     # Checkout idempotente, TEF Point em JobRunner e PIX SVG
     # ------------------------------------------------------------------
@@ -1290,7 +1359,7 @@ class PdvBridge:
                 res_idem["idempotente"] = True
                 return res_idem
             if ch.get("processando"):
-                raise BridgeError("CHECKOUT_INPROGRESS", "Este checkout já está em processamento.")
+                raise BridgeError("CHECKOUT_IN_PROGRESS", "Este checkout já está em processamento.")
             tef_no_checkout = any(
                 not t.get("done") and t.get("checkout_id") == ch["checkout_id"]
                 for t in self._tef_ativos.values()

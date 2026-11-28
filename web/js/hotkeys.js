@@ -56,8 +56,10 @@ export function getScope() {
 
 // Teclas que o WebView trataria sozinho e que o sistema usa (F5 recarregaria a página).
 const BLOQUEAR_PADRAO = new Set([
-  "F2", "F4", "F5", "F6", "Shift+F6", "F8", "F9", "F10", "F11", "Shift+F11", "F12",
+  "F2", "F3", "F4", "F5", "F6", "Shift+F6", "F7", "F8", "F9", "F10", "F11", "Shift+F11", "F12",
   "Ctrl+R", "Ctrl+Shift+R", "Ctrl+N", "Ctrl+E", "Ctrl+G", "Ctrl+K", "Ctrl+Shift+V",
+  "Ctrl+P", "Ctrl+F", "Ctrl+S", "Ctrl+O", "Ctrl+U", "Ctrl+J", "Ctrl+H", "Ctrl+D",
+  "Alt+ArrowLeft", "Alt+ArrowRight", "BrowserBack", "BrowserForward",
 ]);
 
 function onKeyDown(event) {

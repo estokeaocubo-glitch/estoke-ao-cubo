@@ -766,6 +766,17 @@ class EstokeBridge:
 
     @safe_call
     @requer_permissao("vender")
+    def pdv_remover_item(
+        self,
+        itens: Any,
+        indice: Any,
+        grant_id: Any = None,
+        checkout_id: Any = None,
+    ) -> dict:
+        return self._pdv.pdv_remover_item(itens, indice, grant_id, checkout_id)
+
+    @safe_call
+    @requer_permissao("vender")
     def pdv_iniciar_checkout(self) -> dict:
         return self._pdv.pdv_iniciar_checkout()
 

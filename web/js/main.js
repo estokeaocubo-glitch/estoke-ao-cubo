@@ -3,7 +3,7 @@ import { h, mount, toast } from "./dom.js";
 import { call, on } from "./bridge-client.js";
 import { getState, setState, applyTheme } from "./state.js";
 import { route, setGuard, start, navigate } from "./router.js";
-import { bind, getScope, setScope } from "./hotkeys.js";
+import { bind, getScope, setScope, isEditable } from "./hotkeys.js";
 import { renderLogin } from "./pages/login.js";
 import { renderFirstAccess } from "./pages/first-access.js";
 import { refreshDashboard, isDashboardMounted, initDashboardEvents } from "./pages/dashboard.js";
@@ -155,6 +155,11 @@ on("tef_close_blocked", (payload) => {
     "warning",
     5000
   );
+});
+
+document.addEventListener("contextmenu", (ev) => {
+  if (getState().bootstrap?.debug) return;
+  if (!isEditable(ev.target)) ev.preventDefault();
 });
 
 (async function boot() {

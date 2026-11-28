@@ -296,6 +296,7 @@ window.pywebview = {
         first_access_required: false,
         senha_padrao_ativa: false,
         trial: false,
+        debug: false,
         session: { autenticado: logado, usuario: logado ? u : null, loja_ativa_id: lojaAtiva },
       });
     },
@@ -563,6 +564,16 @@ window.pywebview = {
     async pdv_calcular_totais(itens, desconto = "0.00", tipoDesconto = "R$", pagamentos = null) {
       const err = guardarSimulado("vender"); if (err) return err;
       return ok(calcularTotaisMock(itens, desconto, tipoDesconto, pagamentos));
+    },
+    async pdv_remover_item(itens, indice, grantId = null, _checkoutId = null) {
+      const err = guardarSimulado("vender"); if (err) return err;
+      if (!Array.isArray(itens) || !itens.length) return fail("INVALID_INPUT", "Carrinho vazio.");
+      const idx = Number(indice);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= itens.length) return fail("INVALID_INPUT", "Índice do item fora do carrinho.");
+      if (!temChave("ver_config") && !grantId) return fail("PERMISSION_DENIED", "Autorização de supervisor obrigatória para remover item.");
+      const alvo = itens[idx];
+      const novaLista = itens.filter((_, i) => i !== idx);
+      return ok({ itens: novaLista, removido: { id: alvo.id, nome: alvo.nome, qtd: String(alvo.qtd) } });
     },
     async pdv_iniciar_checkout() {
       const err = guardarSimulado("vender"); if (err) return err;

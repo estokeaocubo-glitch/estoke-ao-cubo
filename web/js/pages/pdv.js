@@ -192,16 +192,51 @@ async function adicionarAoCarrinho(prod, qtdStr = "1") {
   focarBusca();
 }
 
+async function removerItemComSupervisor(idx) {
+  if (idx < 0 || idx >= estadoPdv.carrinho.length) return;
+  const item = estadoPdv.carrinho[idx];
+  const hashAtual = estadoPdv.totais?.hash_carrinho || "";
+  const qtdFmt = Number(String(item.qtd || "0").replace(",", ".")).toFixed(3);
+  let grantId = null;
+
+  if (!estadoPdv.aux?.isento_supervisor) {
+    grantId = await solicitarSupervisor({
+      titulo: "Autorizar Remoção de Item",
+      descricao: `Remover ${item.nome} (qtd ${item.qtd}) do carrinho.`,
+      acao: "remover_item",
+      contexto: {
+        checkout_ou_hash: hashAtual,
+        item_id: Number(item.id),
+        qtd: qtdFmt,
+      },
+    });
+    if (!grantId) return;
+  }
+
+  const res = await call("pdv_remover_item", estadoPdv.carrinho, idx, grantId, null);
+  if (!res.ok) {
+    toast(res.error?.message || "Não foi possível remover o item do carrinho.", "danger");
+    return;
+  }
+  estadoPdv.carrinho = Array.isArray(res.data?.itens)
+    ? res.data.itens
+    : estadoPdv.carrinho.filter((_, i) => i !== idx);
+  estadoPdv.selectedIdx = Math.min(idx, estadoPdv.carrinho.length - 1);
+  await recalcularTotais();
+  agendarRascunho();
+  desenharPainelCarrinho();
+  focarBusca();
+}
+
 async function alterarQtdItem(idx, novaQtd) {
   if (idx < 0 || idx >= estadoPdv.carrinho.length) return;
   const q = Number(String(novaQtd || "").replace(",", "."));
   if (!Number.isFinite(q) || q <= 0) {
-    estadoPdv.carrinho.splice(idx, 1);
-    estadoPdv.selectedIdx = Math.min(idx, estadoPdv.carrinho.length - 1);
-  } else {
-    estadoPdv.carrinho[idx].qtd = String(Number(q.toFixed(3)));
-    estadoPdv.selectedIdx = idx;
+    await removerItemComSupervisor(idx);
+    return;
   }
+  estadoPdv.carrinho[idx].qtd = String(Number(q.toFixed(3)));
+  estadoPdv.selectedIdx = idx;
   await recalcularTotais();
   agendarRascunho();
   desenharPainelCarrinho();
@@ -248,6 +283,19 @@ function configurarAtalhos() {
         return true;
       }
       return false;
+    }
+
+    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey) {
+      const low = String(k || "").toLowerCase();
+      if (low === "f") {
+        const inp = estadoPdv?.root?.querySelector("#pdv-busca");
+        if (inp) { inp.focus(); inp.select(); }
+        return true;
+      }
+      if (low === "p" && !modalAberto) {
+        reimprimirUltimoCupom();
+        return true;
+      }
     }
 
     if (k === "F2") {
@@ -553,7 +601,7 @@ function desenharPainelCarrinho() {
   const rodape = h("div", { class: "pdv-cart-foot", id: "pdv-rodape-totais" });
   pane.append(
     h("div", { class: "grid-2" }, h("div", { class: "field" }, h("label", { for: "pdv-cliente" }, "Cliente"), selCli), h("div", { class: "field" }, h("label", { for: "pdv-vendedor" }, "Vendedor"), selVend)),
-    h("div", { class: "toolbar-inline" }, h("span", { class: "page-sub" }, "Desconto:"), h("div", { style: { width: "120px" } }, inpDesc), selDescTipo, h("span", { id: "pdv-badge-sup-wrap" })),
+    h("div", { class: "toolbar-inline" }, h("span", { class: "page-sub" }, "Desconto:"), inpDesc, selDescTipo, h("span", { id: "pdv-badge-sup-wrap" })),
     listaCart,
     rodape
   );
@@ -689,7 +737,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       { forma: "PIX", valor: "" },
     ],
     mistoTotais: { soma_pagamentos: "0.00", falta_pagar: totalStr, pagamentos_suficientes: false },
-    emitirNfce: Boolean(estadoPdv.aux?.config_pdv?.emitir_nfce_automatico),
+    emitirNfce: Boolean(estadoPdv.aux?.config_pdv?.emitir_nfce_automatico && estadoPdv.aux?.config_pdv?.nfce_configurada),
     cpfNota: "",
     imprimir: Boolean(estadoPdv.aux?.config_pdv?.imprimir_direto),
     enviando: false,

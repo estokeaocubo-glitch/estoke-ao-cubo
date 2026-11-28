@@ -147,6 +147,7 @@ class TestPermissoesPorMetodo:
             "pdv_carregar_auxiliares": lambda: bridge.pdv_carregar_auxiliares(),
             "pdv_buscar_produtos": lambda: bridge.pdv_buscar_produtos(""),
             "pdv_calcular_totais": lambda: bridge.pdv_calcular_totais([{"id": 1, "nome": "P", "qtd": "1", "preco": "10.00"}]),
+            "pdv_remover_item": lambda: bridge.pdv_remover_item([{"id": 1, "nome": "P", "qtd": "1", "preco": "10.00"}], 0),
             "pdv_iniciar_checkout": lambda: bridge.pdv_iniciar_checkout(),
             "pdv_iniciar_tef_point": lambda: bridge.pdv_iniciar_tef_point("chk", "10.00"),
             "pdv_cancelar_tef_point": lambda: bridge.pdv_cancelar_tef_point("job"),

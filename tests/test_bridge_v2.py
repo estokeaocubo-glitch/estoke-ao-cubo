@@ -48,7 +48,7 @@ METODOS_PUBLICOS = {
     "servico_carregar_config_e_auxiliares", "servico_listar", "servico_registrar",
     "servico_avancar_status", "servico_gerar_nota",
     # Marco 3 Parte 2 (PDV)
-    "pdv_carregar_auxiliares", "pdv_buscar_produtos", "pdv_calcular_totais",
+    "pdv_carregar_auxiliares", "pdv_buscar_produtos", "pdv_calcular_totais", "pdv_remover_item",
     "pdv_iniciar_checkout", "pdv_iniciar_tef_point", "pdv_cancelar_tef_point",
     "pdv_gerar_pix_pdv", "pdv_finalizar_venda", "pdv_salvar_rascunho",
     "pdv_limpar_rascunho", "pdv_suspender_venda", "pdv_listar_suspensas",
