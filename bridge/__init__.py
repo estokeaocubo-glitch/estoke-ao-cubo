@@ -457,6 +457,7 @@ class EstokeBridge:
         from bridge.events import EventDispatcher
         from bridge.app_bridge import AppBridge
         from bridge.auth_bridge import AuthBridge
+        from bridge.caixa_bridge import CaixaBridge
         from bridge.dashboard_bridge import DashboardBridge
         from bridge.jobs import JobRunner
 
@@ -478,6 +479,7 @@ class EstokeBridge:
         self._app = AppBridge(self)
         self._auth = AuthBridge(self)
         self._dash = DashboardBridge(self)
+        self._caixa = CaixaBridge(self)
 
     def _sessao_iniciada(self, user: dict) -> None:
         """Pós-login: monitor do dashboard (alertas, tick, update) e rotinas do app (workers)."""
@@ -619,3 +621,44 @@ class EstokeBridge:
         exigir_motivo: Any = False,
     ) -> dict:
         return self._auth.autorizar_supervisor(login, senha, acao, contexto, motivo, exigir_motivo)
+
+    # -- caixa_bridge (Marco 3) --
+    @safe_call
+    @requer_permissao("caixa")
+    def caixa_obter_estado(self) -> dict:
+        return self._caixa.caixa_obter_estado()
+
+    @safe_call
+    @requer_permissao("caixa")
+    def caixa_abrir(self, valor_inicial: Any, observacao: str = "") -> dict:
+        return self._caixa.caixa_abrir(valor_inicial, observacao)
+
+    @safe_call
+    @requer_permissao("caixa")
+    def caixa_fechar(
+        self,
+        valor_dinheiro: Any,
+        valor_pix: Any = "0.00",
+        valor_cartao: Any = "0.00",
+        observacao: str = "",
+    ) -> dict:
+        return self._caixa.caixa_fechar(valor_dinheiro, valor_pix, valor_cartao, observacao)
+
+    @safe_call
+    @requer_permissao("caixa")
+    def caixa_registrar_suprimento(
+        self, valor: Any, motivo: str = "Reforço de troco", observacao: str = ""
+    ) -> dict:
+        return self._caixa.caixa_registrar_suprimento(valor, motivo, observacao)
+
+    @safe_call
+    @requer_permissao("caixa")
+    def caixa_registrar_sangria(
+        self, valor: Any, motivo: str, observacao: str = "", grant_id: Any = None
+    ) -> dict:
+        return self._caixa.caixa_registrar_sangria(valor, motivo, observacao, grant_id)
+
+    @safe_call
+    @requer_permissao("caixa")
+    def caixa_abrir_gaveta(self, grant_id: Any = None) -> dict:
+        return self._caixa.caixa_abrir_gaveta(grant_id)

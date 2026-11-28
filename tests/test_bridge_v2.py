@@ -42,6 +42,9 @@ METODOS_PUBLICOS = {
     # Marco 2 (dashboard)
     "get_resumo", "get_graficos", "list_metas", "create_meta", "toggle_meta", "delete_meta",
     "get_alertas",
+    # Marco 3 Parte 1 (Caixa)
+    "caixa_obter_estado", "caixa_abrir", "caixa_fechar", "caixa_registrar_suprimento",
+    "caixa_registrar_sangria", "caixa_abrir_gaveta",
 }
 
 

@@ -133,6 +133,12 @@ class TestPermissoesPorMetodo:
             "toggle_meta": lambda: bridge.toggle_meta(1),
             "delete_meta": lambda: bridge.delete_meta(1),
             "autorizar_supervisor": lambda: bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, "sangria"),
+            "caixa_obter_estado": lambda: bridge.caixa_obter_estado(),
+            "caixa_abrir": lambda: bridge.caixa_abrir("100.00"),
+            "caixa_fechar": lambda: bridge.caixa_fechar("100.00"),
+            "caixa_registrar_suprimento": lambda: bridge.caixa_registrar_suprimento("20.00"),
+            "caixa_registrar_sangria": lambda: bridge.caixa_registrar_sangria("10.00", "Retirada"),
+            "caixa_abrir_gaveta": lambda: bridge.caixa_abrir_gaveta(),
         }
         assert set(chamadas) == {n for n, _ in protegidos}
 
@@ -150,6 +156,9 @@ class TestPermissoesPorMetodo:
 
         for restrito in ("set_loja_ativa", "list_metas", "create_meta", "toggle_meta", "delete_meta"):
             _fail(chamadas[restrito](), "PERMISSION_DENIED")
+
+        # Perfil 'caixa' possui a chave 'caixa' e pode consultar estado do caixa
+        _ok(chamadas["caixa_obter_estado"]())
 
         # 3) Perfil 'gerente' tem todas as chaves protegidas atuais
         _ok(bridge.login("gerente1", SENHA_FORTE))

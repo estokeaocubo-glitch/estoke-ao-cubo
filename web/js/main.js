@@ -7,6 +7,7 @@ import { bind } from "./hotkeys.js";
 import { renderLogin } from "./pages/login.js";
 import { renderFirstAccess } from "./pages/first-access.js";
 import { refreshDashboard, isDashboardMounted, initDashboardEvents } from "./pages/dashboard.js";
+import { renderCaixa } from "./pages/caixa.js";
 import {
   mountShell, isShellMounted, unmountShell, renderHome, renderPlaceholder, toggleFullscreen,
 } from "./pages/shell.js";
@@ -78,7 +79,10 @@ route("/login", () => {
 });
 
 route("/inicio", () => comShell(renderHome));
-route("/m/:slug", ({ slug }) => comShell(() => renderPlaceholder("m", slug)));
+route("/m/:slug", ({ slug }) => {
+  if (slug === "caixa") return comShell(() => renderCaixa(document.getElementById("content")));
+  return comShell(() => renderPlaceholder("m", slug));
+});
 route("/t/:slug", ({ slug }) => comShell(() => renderPlaceholder("t", slug)));
 
 // Atalhos globais (paridade com main.py do legado).
