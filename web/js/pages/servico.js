@@ -38,7 +38,7 @@ async function carregarInicial() {
   if (!cfgRes.ok) {
     clear(estadoUI.root);
     estadoUI.root.append(
-      h("div", { class: "card glass" }, h("div", { class: "alert alert-danger", role: "alert" }, cfgRes.error?.message || "Erro ao carregar ordens de serviço."))
+      h("div", { class: "card glass-content" }, h("div", { class: "alert alert-danger", role: "alert" }, cfgRes.error?.message || "Erro ao carregar ordens de serviço."))
     );
     return;
   }
@@ -196,7 +196,7 @@ function renderAbaNova() {
   return h(
     "form",
     {
-      class: "card glass stack",
+      class: "card glass-content stack",
       onsubmit: async (ev) => {
         ev.preventDefault();
         err.hidden = true;
@@ -312,7 +312,7 @@ function renderAbaHistorico() {
   if (!lista.length) {
     return h(
       "section",
-      { class: "card glass stack" },
+      { class: "card glass-content stack" },
       barra,
       h("div", { class: "empty" }, h("strong", {}, "Nenhuma ordem de serviço"), h("span", {}, "Nenhuma OS encontrada para o filtro informado."))
     );
@@ -320,7 +320,7 @@ function renderAbaHistorico() {
 
   return h(
     "section",
-    { class: "card glass stack" },
+    { class: "card glass-content stack" },
     barra,
     h(
       "div",
@@ -454,7 +454,7 @@ async function abrirModalNota(servicoId) {
     },
     h(
       "div",
-      { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "nota-os-titulo", style: { width: "min(620px, 100%)" } },
+      { class: "modal glass-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "nota-os-titulo", style: { width: "min(620px, 100%)" } },
       h("h2", { id: "nota-os-titulo" }, `Nota de Serviço #${servicoId}`),
       h("p", { class: "page-sub" }, "Documento do cliente gerado sem exibir custos internos."),
       pre,

@@ -10,9 +10,11 @@
   --glass: rgba(255, 255, 255, 0.84);
   --glass-strong: rgba(255, 255, 255, 0.92);
   --solid: #FFFFFF;
-  --input-bg: #FFFFFF;
+  --surface-nested: rgba(255, 255, 255, 0.92);
+  --input-bg: rgba(255, 255, 255, 0.94);
   --hover-bg: rgba(10, 65, 116, 0.06);
   --active-bg: rgba(10, 65, 116, 0.11);
+  --accent-glow: rgba(10, 65, 116, 0.28);
 
   /* Texto */
   --text: #001D39;
@@ -65,8 +67,16 @@
   /* Grain */
   --grain-opacity: 0.025;
 
-  /* Glass */
+  /* Glass (camada visual — níveis chrome, conteúdo e modal) */
   --blur: 12px;
+  --glass-bg-chrome: rgba(255, 255, 255, 0.56);
+  --glass-bg-content: rgba(255, 255, 255, 0.84);
+  --glass-bg-modal: rgba(255, 255, 255, 0.92);
+  --glass-border: rgba(10, 65, 116, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.82);
+  --glass-blur-chrome: 16px;
+  --glass-blur-modal: 24px;
+  --glass-shadow: 0 10px 30px -10px rgba(6, 47, 86, 0.14), 0 2px 6px rgba(6, 47, 86, 0.05);
 
   /* Tipografia (sistema; Segoe UI Variable no Windows 11) */
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -107,12 +117,21 @@
   color-scheme: dark;
 
   --canvas: #12151C;
-  --glass: rgba(28, 33, 44, 0.78);
-  --glass-strong: rgba(28, 33, 44, 0.9);
-  --solid: #1B202C;
-  --input-bg: #1B202C;
-  --hover-bg: rgba(174, 214, 241, 0.07);
-  --active-bg: rgba(93, 173, 226, 0.16);
+  --glass: rgba(8, 20, 42, 0.82);
+  --glass-strong: rgba(9, 22, 46, 0.90);
+  --solid: #16223A;
+  --surface-nested: rgba(15, 29, 54, 0.90);
+  --input-bg: rgba(13, 24, 44, 0.94);
+  --hover-bg: rgba(174, 214, 241, 0.10);
+  --active-bg: rgba(93, 173, 226, 0.18);
+  --accent-glow: rgba(93, 173, 226, 0.28);
+
+  --glass-bg-chrome: rgba(8, 22, 48, 0.46);
+  --glass-bg-content: rgba(8, 20, 42, 0.82);
+  --glass-bg-modal: rgba(9, 22, 46, 0.90);
+  --glass-border: rgba(174, 214, 241, 0.18);
+  --glass-highlight: rgba(255, 255, 255, 0.14);
+  --glass-shadow: 0 14px 36px -12px rgba(0, 4, 16, 0.62), 0 2px 8px rgba(0, 4, 16, 0.35);
 
   --text: #F1F5F9;
   --text-2: #94A3B8;

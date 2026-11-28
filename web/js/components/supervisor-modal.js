@@ -109,7 +109,7 @@ export function solicitarSupervisor({
     const modal = h(
       "div",
       {
-        class: "modal",
+        class: "modal glass-modal",
         role: "dialog",
         "aria-modal": "true",
         "aria-labelledby": "sup-modal-title",

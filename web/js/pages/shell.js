@@ -80,7 +80,7 @@ function buildSidebar(shell) {
   const nicho = bootstrap?.nicho_info;
   return h(
     "aside",
-    { class: "sidebar glass", "aria-label": "Menu principal" },
+    { class: "sidebar glass-chrome", "aria-label": "Menu principal" },
     h(
       "div",
       { class: "sidebar-head" },
@@ -173,7 +173,7 @@ function buildTopbar(onLogout) {
 
   return h(
     "header",
-    { class: "topbar glass" },
+    { class: "topbar glass-chrome" },
     h("div", { class: "topbar-actions", role: "toolbar", "aria-label": "Ações rápidas" }, botoes),
     h("div", { class: "topbar-right" }, seletor, themeToggleButton(), chip, sair)
   );
@@ -263,7 +263,7 @@ export function renderPlaceholder(tipo, slug) {
   refs.content.append(
     h(
       "div",
-      { class: "placeholder-page card glass" },
+      { class: "placeholder-page card glass-content" },
       h(
         "div",
         { class: "inner" },

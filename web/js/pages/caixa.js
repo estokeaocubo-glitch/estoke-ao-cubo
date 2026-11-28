@@ -40,7 +40,7 @@ async function recarregarCaixa() {
   if (!res.ok) {
     clear(estadoUI.root);
     estadoUI.root.append(
-      h("div", { class: "card glass" }, h("div", { class: "alert alert-danger", role: "alert" }, res.error?.message || "Erro ao carregar o caixa."))
+      h("div", { class: "card glass-content" }, h("div", { class: "alert alert-danger", role: "alert" }, res.error?.message || "Erro ao carregar o caixa."))
     );
     return;
   }
@@ -133,7 +133,7 @@ function renderAbaCaixa(estado) {
     frag.append(
       h(
         "section",
-        { class: "card glass", "aria-live": "polite" },
+        { class: "card glass-content", "aria-live": "polite" },
         h("div", { class: "row-between" }, h("div", { class: "card-title" }, "Resultado da Conferência"), h("span", { class: "badge badge-success" }, "Caixa Fechado")),
         h(
           "div",
@@ -161,7 +161,7 @@ function renderAbaCaixa(estado) {
     const form = h(
       "form",
       {
-        class: "card glass stack",
+        class: "card glass-content stack",
         onsubmit: async (ev) => {
           ev.preventDefault();
           err.hidden = true;
@@ -198,7 +198,7 @@ function renderAbaCaixa(estado) {
   frag.append(
     h(
       "section",
-      { class: "card glass status-banner" },
+      { class: "card glass-content status-banner" },
       h(
         "div",
         { class: "stack" },
@@ -225,7 +225,7 @@ function renderAbaCaixa(estado) {
   const formFechar = h(
     "form",
     {
-      class: "card glass stack",
+      class: "card glass-content stack",
       novalidate: true,
       onsubmit: async (ev) => {
         ev.preventDefault();
@@ -292,7 +292,7 @@ function renderAbaMovimentos(estado) {
   if (!estado.aberto) {
     return h(
       "div",
-      { class: "card glass" },
+      { class: "card glass-content" },
       h("div", { class: "empty" }, h("strong", {}, "Caixa fechado"), h("span", {}, "Abra o caixa na aba anterior para registrar suprimentos, sangrias ou abrir a gaveta."))
     );
   }
@@ -344,7 +344,7 @@ function renderAbaMovimentos(estado) {
   const formMov = h(
     "form",
     {
-      class: "card glass stack",
+      class: "card glass-content stack",
       onsubmit: async (ev) => {
         ev.preventDefault();
         err.hidden = true;
@@ -401,7 +401,7 @@ function renderAbaMovimentos(estado) {
 
   const listaCard = h(
     "section",
-    { class: "card glass stack" },
+    { class: "card glass-content stack" },
     h("div", { class: "card-title" }, `Movimentações do Turno (${movs.length})`),
     movs.length
       ? h(
@@ -432,13 +432,13 @@ function renderAbaHistorico(estado) {
   if (!hist.length) {
     return h(
       "div",
-      { class: "card glass" },
+      { class: "card glass-content" },
       h("div", { class: "empty" }, h("strong", {}, "Sem histórico"), h("span", {}, "Nenhum fechamento de caixa encontrado nos últimos 60 dias para esta loja."))
     );
   }
   return h(
     "section",
-    { class: "card glass table-wrap" },
+    { class: "card glass-content table-wrap" },
     h("div", { class: "card-title" }, `Turnos Anteriores (${hist.length})`),
     h(
       "table",

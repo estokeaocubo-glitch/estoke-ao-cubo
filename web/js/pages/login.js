@@ -51,7 +51,7 @@ export function renderLogin(root, { onLogged }) {
 
   const card = h(
     "main",
-    { class: "login-card glass" },
+    { class: "login-card glass-content" },
     h(
       "div",
       { class: "brand" },

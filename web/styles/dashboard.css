@@ -20,8 +20,11 @@
   padding: 3px;
   gap: 2px;
   border-radius: var(--radius-pill);
-  background: var(--glass);
-  border: var(--border);
+  background: var(--glass-bg-chrome);
+  -webkit-backdrop-filter: blur(var(--glass-blur-chrome)) saturate(160%);
+  backdrop-filter: blur(var(--glass-blur-chrome)) saturate(160%);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 0 var(--glass-highlight), var(--glass-shadow);
 }
 
 .seg button {

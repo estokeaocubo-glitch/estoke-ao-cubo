@@ -425,7 +425,7 @@ function desenhar() {
     root.append(
       h(
         "section",
-        { class: "card glass status-banner fechado", id: "pdv-banner-caixa-fechado", role: "alert" },
+        { class: "card glass-content status-banner fechado", id: "pdv-banner-caixa-fechado", role: "alert" },
         h(
           "div",
           { class: "stack" },
@@ -443,8 +443,8 @@ function desenhar() {
     );
   }
 
-  const paneEsq = h("section", { class: "card glass pdv-pane", id: "pdv-pane-catalogo" });
-  const paneDir = h("section", { class: "card glass pdv-pane", id: "pdv-pane-carrinho" });
+  const paneEsq = h("section", { class: "card glass-content pdv-pane", id: "pdv-pane-catalogo" });
+  const paneDir = h("section", { class: "card glass-content pdv-pane", id: "pdv-pane-carrinho" });
   root.append(h("div", { class: "pdv-grid" }, paneEsq, paneDir));
 
   root.append(
@@ -673,7 +673,7 @@ function abrirModalEstornoPendente(ev) {
 
   const box = h(
     "div",
-    { class: "modal", id: "pdv-modal-estorno-pendente", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "pdv-est-pend-titulo" },
+    { class: "modal glass-modal", id: "pdv-modal-estorno-pendente", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "pdv-est-pend-titulo" },
     h("div", { class: "toolbar-inline" }, svgIcon("alert-triangle", { size: 22 }), h("h2", { id: "pdv-est-pend-titulo" }, "Estorno TEF Pendente")),
     h("div", { class: "alert alert-danger", role: "alert" }, "Estorno pendente — não refaça a cobrança; acompanhe em Alertas"),
     itensEl,
@@ -767,7 +767,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
   setPdvBusy(true);
   _fecharModalFn = fechar;
 
-  const box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "pdv-pgto-titulo", style: { width: "min(640px, 100%)" } });
+  const box = h("div", { class: "modal glass-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "pdv-pgto-titulo", style: { width: "min(640px, 100%)" } });
   const backdrop = h("div", { class: "modal-backdrop", onClick: (ev) => { if (ev.target === backdrop) fechar(); } }, box);
 
   const carregarPix = async () => {
@@ -1275,7 +1275,7 @@ async function abrirModalSuspensas() {
   const backdrop = h(
     "div",
     { class: "modal-backdrop", onClick: (ev) => { if (ev.target === backdrop) fechar(); } },
-    h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "pdv-susp-titulo", style: { width: "min(560px, 100%)" } },
+    h("div", { class: "modal glass-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "pdv-susp-titulo", style: { width: "min(560px, 100%)" } },
       h("h2", { id: "pdv-susp-titulo" }, "Vendas Suspensas"),
       corpo,
       h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", onClick: fechar }, "Fechar (ESC)"))
@@ -1301,7 +1301,7 @@ function abrirPromptQuantidade() {
     h(
       "form",
       {
-        class: "modal",
+        class: "modal glass-modal",
         role: "dialog",
         "aria-modal": "true",
         "aria-labelledby": "pdv-qtd-titulo",
@@ -1346,7 +1346,7 @@ async function abrirModalCamera() {
   const backdrop = h(
     "div",
     { class: "modal-backdrop", onClick: (ev) => { if (ev.target === backdrop) fechar(); } },
-    h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "pdv-cam-titulo" },
+    h("div", { class: "modal glass-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "pdv-cam-titulo" },
       h("h2", { id: "pdv-cam-titulo" }, "Scanner por Câmera"),
       statusEl,
       video,

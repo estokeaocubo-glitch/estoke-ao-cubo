@@ -64,7 +64,7 @@ export async function renderFirstAccess(root, { onDone }) {
 
   const page = h(
     "main",
-    { class: "setup glass" },
+    { class: "setup glass-content" },
     h(
       "div",
       { class: "setup-head" },

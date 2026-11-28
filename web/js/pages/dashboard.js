@@ -187,7 +187,7 @@ function cabecalho(estado, resumo) {
 
 function desenharSkeleton(estado) {
   destruirGraficos();
-  const cartao = (span, blocos) => h("article", { class: `card glass ${span}`, "aria-hidden": "true" }, blocos);
+  const cartao = (span, blocos) => h("article", { class: `card glass-content ${span}`, "aria-hidden": "true" }, blocos);
   const kpi = () => cartao("span-3", [h("div", { class: "skel skel-line", style: { width: "40%" } }), h("div", { class: "skel skel-big" }), h("div", { class: "skel skel-line", style: { width: "60%", "margin-top": "auto" } })]);
   const bloco = (span, extra = "") => cartao(`${span} ${extra}`, [h("div", { class: "skel skel-line", style: { width: "30%" } }), h("div", { class: "skel skel-block" })]);
   clear(estado.root);
@@ -205,7 +205,7 @@ function desenharErro(estado, mensagem) {
     cabecalho(estado, null),
     h(
       "div",
-      { class: "card glass" },
+      { class: "card glass-content" },
       h("div", { class: "empty" }, h("div", {}, h("strong", {}, "Não foi possível carregar o painel"), h("span", {}, mensagem))),
       h("div", { style: { display: "flex", "justify-content": "center" } }, h("button", { class: "btn btn-primary", type: "button", onclick: () => refreshDashboard({ skeleton: true }) }, "Tentar de novo"))
     )
@@ -236,7 +236,7 @@ function desenharPainel(estado, resumo, graficos, alertas, metas) {
 function kpi(titulo, valor, sub, classeValor = "") {
   return h(
     "article",
-    { class: "card glass span-3 kpi" },
+    { class: "card glass-content span-3 kpi" },
     h("div", { class: "card-title" }, titulo),
     h("div", { class: `kpi-valor ${classeValor}` }, valor),
     h("div", { class: "kpi-sub" }, sub)
@@ -287,7 +287,7 @@ function cardSerie(estado, g) {
     h("span", {}, h("span", { class: "chart-dot", style: { background: token("--chart-1") } }), "Faturamento"),
     h("span", {}, h("span", { class: "chart-dot", style: { background: token("--chart-3") } }), "Lucro bruto")
   );
-  const card = h("article", { class: "card glass span-8 row-2 chart-card" }, h("div", { class: "card-title" }, h("span", {}, "Faturamento × lucro"), legenda), corpo);
+  const card = h("article", { class: "card glass-content span-8 row-2 chart-card" }, h("div", { class: "card-title" }, h("span", {}, "Faturamento × lucro"), legenda), corpo);
   if (g.vazio || !serie.rotulos.length) {
     legenda.hidden = true;
     corpo.append(vazio("Nada por aqui ainda", "As vendas e serviços concluídos do período aparecem neste gráfico."));
@@ -310,7 +310,7 @@ function cardSerie(estado, g) {
 
 function cardDonut(estado, titulo, itens, textoVazio, span) {
   const lista = (itens || []).filter((i) => num(i.valor) > 0);
-  const card = h("article", { class: `card glass ${span} chart-card` }, h("div", { class: "card-title" }, titulo));
+  const card = h("article", { class: `card glass-content ${span} chart-card` }, h("div", { class: "card-title" }, titulo));
   if (!lista.length) {
     card.append(vazio("Sem dados", textoVazio));
     return card;
@@ -340,7 +340,7 @@ function cardDonut(estado, titulo, itens, textoVazio, span) {
 
 function cardBarras(estado, titulo, itens, cor, textoVazio) {
   const lista = (itens || []).filter((i) => num(i.valor) > 0);
-  const card = h("article", { class: "card glass span-4 chart-card" }, h("div", { class: "card-title" }, titulo));
+  const card = h("article", { class: "card glass-content span-4 chart-card" }, h("div", { class: "card-title" }, titulo));
   if (!lista.length) {
     card.append(vazio("Sem dados", textoVazio));
     return card;
@@ -361,7 +361,7 @@ function destruirGraficos() {
 // Alertas
 // ---------------------------------------------------------------------------
 function cardAlertas(a) {
-  const card = h("article", { class: "card glass span-4" }, h("div", { class: "card-title" }, "Alertas da loja"));
+  const card = h("article", { class: "card glass-content span-4" }, h("div", { class: "card-title" }, "Alertas da loja"));
   const grupos = [];
   if (a.validade?.length) {
     grupos.push(
@@ -436,7 +436,7 @@ function cardMetas(metas) {
   if (metas && !Array.isArray(metas) && metas.restrito) {
     return h(
       "article",
-      { class: "card glass span-7", id: "card-metas" },
+      { class: "card glass-content span-7", id: "card-metas" },
       h("div", { class: "card-title" }, "Metas"),
       vazio("Acesso restrito", metas.mensagem || "Disponível para gerentes e administradores.")
     );
@@ -469,7 +469,7 @@ function cardMetas(metas) {
   }
 
   preencherMetas(lista, metas);
-  return h("article", { class: "card glass span-7", id: "card-metas" }, h("div", { class: "card-title" }, "Metas"), form, lista);
+  return h("article", { class: "card glass-content span-7", id: "card-metas" }, h("div", { class: "card-title" }, "Metas"), form, lista);
 }
 
 function preencherMetas(lista, metas) {
@@ -536,7 +536,7 @@ async function recarregarMetas() {
 function cardAtalhos(atalhos) {
   return h(
     "article",
-    { class: "card glass span-5" },
+    { class: "card glass-content span-5" },
     h("div", { class: "card-title" }, "Atalhos de teclado"),
     h("ul", { class: "shortcut-list" }, (atalhos || []).map(([rotulo, tecla]) => h("li", {}, h("span", {}, rotulo), h("kbd", {}, tecla))))
   );
