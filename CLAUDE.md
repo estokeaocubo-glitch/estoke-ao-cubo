@@ -137,6 +137,10 @@ lotes H1 e H2+H3 = migração v10) → F1b Lote 7 (estoque/kits/produção/troca
   sem `loja_id`) — afeta PDV e fechamento de comanda em operações multi-loja.
 - **Taxa de serviço 10% na NFC-e (`"vOutro"`):** `config_nota.taxa_servico_nfce` aceita `"fora"` (padrão) ou
   `"vOutro"`. O modo `"vOutro"` aguarda confirmação do contador e é rejeitado com `ValueError` até ser implementado.
+- **Paleta oficial única da SPA v2 (`web/styles/tokens.css`):**
+  - Light: fundo `#F0F0F5` / sólido `#FFFFFF` / texto `#001D39` / acento `#0A4174`;
+  - Dark: fundo `#12151C` / sólido `#1B202C` / texto `#F1F5F9` / acento `#5DADE2`–`#7BBDE8`.
+  - A paleta `#060b16`/`#00d4ff` de rascunhos antigos está **descontinuada** (não usar em novas telas nem planos).
 - **Decisões do Brian para próximos passos:**
   - **L9 (Lote 8B):** `transacao_id` tem apenas 48 bits; migração v11 adiciona `vendas.token_recibo`
     (`secrets.token_urlsafe(16)`), `/recibo/<token_recibo>` responde só por esse token (id numérico → 404),
