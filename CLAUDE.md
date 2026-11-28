@@ -126,10 +126,17 @@ lotes H1 e H2+H3 = migração v10) → F1b Lote 7 (estoque/kits/produção/troca
   morto (`main.py`) removidos. `EstokeAoCubo.spec` usa `collect_submodules("services")`.
 - **Lacuna fiscal pendente (Lote 8A / Lote 8C):** `fechar_comanda` grava linha em `vendas`, mas **não** emite NFC-e nem
   enfileira na Outbox fiscal — implementar no **Lote 8C** via outbox (sem HTTP sob lock).
-- **Regra de estoque pendente (`fechar_comanda`):** `MAX(0, quantidade - ?)` zera em silêncio venda acima do estoque;
-  avaliar alerta ou bloqueio em lote futuro.
+- **Regra de estoque (`fechar_comanda` — Lote 8C):** não bloqueia fechamento; mantém `MAX(0, quantidade - ?)`,
+  registra divergência em `historico` (`produto`, `estoque antes`, `vendida`, `faltante`) e cria tarefa única
+  em `estabelecimento` (`Conferir estoque: <produto> — faltaram N un.`) na loja da comanda sem duplicar.
 - **Flake de teste pendente:** `TclError .../msgs/pt.msg` em `tests/test_pdv_finalizar_venda.py` — investigar o isolamento
   do Tk nos testes (não marcar como skip).
+- **Multi-loja pendente (`mesas.numero`):** `mesas.numero` com `UNIQUE` global conflita com multi-loja;
+  corrigir exige rebuild da tabela para `UNIQUE(loja_id, numero)` numa migração futura.
+- **Configuração fiscal global com multi-loja:** `config_nota` (CNPJ, CSC, token Focus) ainda é global (1 linha,
+  sem `loja_id`) — afeta PDV e fechamento de comanda em operações multi-loja.
+- **Taxa de serviço 10% na NFC-e (`"vOutro"`):** `config_nota.taxa_servico_nfce` aceita `"fora"` (padrão) ou
+  `"vOutro"`. O modo `"vOutro"` aguarda confirmação do contador e é rejeitado com `ValueError` até ser implementado.
 - **Decisões do Brian para próximos passos:**
   - **L9 (Lote 8B):** `transacao_id` tem apenas 48 bits; migração v11 adiciona `vendas.token_recibo`
     (`secrets.token_urlsafe(16)`), `/recibo/<token_recibo>` responde só por esse token (id numérico → 404),

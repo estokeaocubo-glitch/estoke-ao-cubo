@@ -23,6 +23,43 @@ from services.updater import APP_VERSION as __version__  # noqa: E402
 logger = logging.getLogger('EstokeAoCubo.database')
 
 
+class ResultadoVenda(tuple):
+    """Retorno compatível com tupla (ok, payload) carregando metadados da transação."""
+
+    def __new__(
+        cls,
+        ok: bool,
+        payload,
+        *,
+        transacao_id: str = "",
+        token_recibo: str = "",
+        venda_ids=None,
+    ):
+        obj = super().__new__(cls, (bool(ok), payload))
+        obj.ok = bool(ok)
+        obj.payload = payload
+        obj.transacao_id = str(transacao_id or "")
+        obj.token_recibo = str(token_recibo or "")
+        obj.venda_ids = (
+            list(venda_ids)
+            if venda_ids is not None
+            else (list(payload) if ok and isinstance(payload, list) else [])
+        )
+        return obj
+
+    def get(self, key: str, default=None):
+        if key in ("ok", "payload", "transacao_id", "token_recibo", "venda_ids"):
+            return getattr(self, key)
+        return default
+
+    def __getitem__(self, item):
+        if isinstance(item, str):
+            if item in ("ok", "payload", "transacao_id", "token_recibo", "venda_ids"):
+                return getattr(self, item)
+            raise KeyError(item)
+        return super().__getitem__(item)
+
+
 def _restrict_file_acl_windows(filepath: str) -> bool:
     """
     Proteção Fase 1 (Windows): restringe permissões NTFS do arquivo (ex: .db em uso ou .db_key)
@@ -585,7 +622,8 @@ class Database:
                 empresa_endereco TEXT DEFAULT '',
                 empresa_cnpj TEXT DEFAULT '',
                 empresa_logo TEXT DEFAULT '',
-                mensagem_rodape TEXT DEFAULT 'Obrigado pela preferência!'
+                mensagem_rodape TEXT DEFAULT 'Obrigado pela preferência!',
+                taxa_servico_nfce TEXT DEFAULT 'fora'
             )
         ''')
         # Inserir config padrão se vazia
@@ -991,10 +1029,14 @@ class Database:
         row = cursor.fetchone()
         if row:
             cols = [d[0] for d in cursor.description]
-            return dict(zip(cols, row))
+            cfg = dict(zip(cols, row))
+            if not cfg.get("taxa_servico_nfce"):
+                cfg["taxa_servico_nfce"] = "fora"
+            return cfg
         return {
             'empresa_nome': 'Estoke Ao Cubo', 'empresa_email': '', 'empresa_telefone': '',
-            'empresa_endereco': '', 'empresa_cnpj': '', 'empresa_logo': '', 'mensagem_rodape': 'Obrigado pela preferência!'
+            'empresa_endereco': '', 'empresa_cnpj': '', 'empresa_logo': '',
+            'mensagem_rodape': 'Obrigado pela preferência!', 'taxa_servico_nfce': 'fora',
         }
 
     def salvar_config_nota(self, config):
@@ -1024,6 +1066,7 @@ class Database:
                 "chave_pix",
                 "desconto_max_sem_senha",
                 "permitir_estoque_negativo",
+                "taxa_servico_nfce",
             ):
                 if opt_col in cols_exist and opt_col in config:
                     updates[opt_col] = config[opt_col]
@@ -1538,15 +1581,15 @@ class Database:
         v_deb = valor_total if forma_pagamento == "Cartão Débito" else 0.0
         v_cred = valor_total if forma_pagamento == "Cartão Crédito" else 0.0
         v_fia = valor_total if forma_pagamento == "Fiado" else 0.0
+        transacao_id = uuid.uuid4().hex[:12]
         token_recibo = secrets.token_urlsafe(16)
-        self.ultimo_token_recibo = token_recibo
         cursor.execute(
             """INSERT INTO vendas (
                 produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, caixa_id,
                 valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo
             ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Concluída', 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, caixa_id,
-             v_din, v_pix, v_deb, v_cred, v_fia, forma_pagamento, uuid.uuid4().hex[:12], token_recibo)
+             v_din, v_pix, v_deb, v_cred, v_fia, forma_pagamento, transacao_id, token_recibo)
         )
         venda_id = cursor.lastrowid
         cursor.execute(
@@ -1580,6 +1623,7 @@ class Database:
                     self.registrar_alteracao("Alerta Estoque", f"Gerada tarefa de reposição para {nome}")
 
         self.conn.commit()
+        return {"venda_id": venda_id, "transacao_id": transacao_id, "token_recibo": token_recibo}
 
     def listar_gastos(self, loja_id=None):
         if loja_id is not None:
@@ -2872,12 +2916,15 @@ class Database:
             return dict(zip(cols, row))
         return None
 
-    def fechar_comanda(self, comanda_id, forma_pagamento="Dinheiro", taxa_servico=0, desconto=0, observacao="", loja_id=None):
-        """Fecha a comanda, registra a venda vinculada ao caixa e libera a mesa (atômico + Decimal + loja_id)."""
+    def fechar_comanda(self, comanda_id, forma_pagamento="Dinheiro", taxa_servico=0, desconto=0, observacao="", loja_id=None, pagamentos=None):
+        """Fecha a comanda, grava 1 linha em vendas por item (taxa fora de vendas) e libera a mesa."""
         from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
         centavos = Decimal("0.01")
         cursor = self.conn.cursor()
+
+        def _r2(val_d):
+            return val_d.quantize(centavos, rounding=ROUND_HALF_UP)
 
         # Fase 1: leitura e validação completa antes de qualquer escrita
         comanda = self.get_comanda(comanda_id)
@@ -2886,23 +2933,145 @@ class Database:
         if comanda['status'] != 'aberta':
             return False, "Comanda já está fechada."
 
+        cursor.execute(
+            "SELECT produto_id, produto_nome, quantidade, preco_unitario FROM comanda_itens WHERE comanda_id = ? ORDER BY data_hora ASC, id ASC",
+            (comanda_id,),
+        )
+        itens_lidos = cursor.fetchall()
+        if not itens_lidos:
+            return False, "Comanda sem itens."
+
         try:
-            subtotal_dec = Decimal(str(comanda['total'] if comanda.get('total') is not None else 0)).quantize(
-                centavos, rounding=ROUND_HALF_UP
-            )
-            taxa_dec = Decimal(str(taxa_servico if taxa_servico not in (None, "") else 0)).quantize(
-                centavos, rounding=ROUND_HALF_UP
-            )
-            desconto_dec = Decimal(str(desconto if desconto not in (None, "") else 0)).quantize(
-                centavos, rounding=ROUND_HALF_UP
-            )
+            taxa_dec = _r2(Decimal(str(taxa_servico if taxa_servico not in (None, "") else 0)))
+            desconto_dec = _r2(Decimal(str(desconto if desconto not in (None, "") else 0)))
         except (InvalidOperation, ValueError):
             return False, "Valores monetários inválidos para fechamento da comanda."
 
-        if not (subtotal_dec.is_finite() and taxa_dec.is_finite() and desconto_dec.is_finite()):
+        if not (taxa_dec.is_finite() and desconto_dec.is_finite()):
             return False, "Valores monetários inválidos para fechamento da comanda."
         if taxa_dec < Decimal("0.00") or desconto_dec < Decimal("0.00"):
             return False, "Taxa de serviço e desconto não podem ser negativos."
+
+        subtotal_dec = Decimal("0.00")
+        itens_prep = []
+        demanda_por_prod = {}
+        info_prod_cache = {}
+        for prod_id, prod_nome, qtd_item, preco_unit in itens_lidos:
+            qtd_d = Decimal(str(qtd_item or 0))
+            preco_u_d = Decimal(str(preco_unit or 0))
+            valor_item_d = _r2(preco_u_d * qtd_d)
+            subtotal_dec = _r2(subtotal_dec + valor_item_d)
+            custo_unit = Decimal("0.00")
+            if prod_id is not None:
+                if prod_id not in info_prod_cache:
+                    cursor.execute("SELECT nome, quantidade, preco_compra FROM produtos WHERE id = ?", (prod_id,))
+                    p_row = cursor.fetchone()
+                    info_prod_cache[prod_id] = p_row
+                else:
+                    p_row = info_prod_cache[prod_id]
+                if p_row:
+                    if p_row[2] is not None:
+                        custo_unit = Decimal(str(p_row[2]))
+                    demanda_por_prod[prod_id] = demanda_por_prod.get(prod_id, 0.0) + float(qtd_item or 0)
+            itens_prep.append({
+                "produto_id": prod_id,
+                "produto_nome": prod_nome or "",
+                "quantidade": qtd_item,
+                "qtd_d": qtd_d,
+                "valor_item_d": valor_item_d,
+                "custo_unit_d": custo_unit,
+            })
+
+        divergencias_estoque = []
+        for pid_chk, qtd_vendida in demanda_por_prod.items():
+            p_info = info_prod_cache.get(pid_chk)
+            if p_info:
+                nome_chk = str(p_info[0] or f"Produto #{pid_chk}")
+                qtd_antes = float(p_info[1] or 0.0)
+                if qtd_vendida > qtd_antes:
+                    divergencias_estoque.append({
+                        "produto_id": int(pid_chk),
+                        "nome": nome_chk,
+                        "antes": qtd_antes,
+                        "vendida": qtd_vendida,
+                        "faltante": round(qtd_vendida - qtd_antes, 4),
+                    })
+
+        valor_fiscal_dec = _r2(subtotal_dec - desconto_dec)
+        if valor_fiscal_dec <= Decimal("0.00"):
+            return False, "O valor líquido dos itens deve ser maior que zero."
+
+        total_final_dec = _r2(subtotal_dec + taxa_dec - desconto_dec)
+
+        # Mapeamento e validação de pagamentos por forma (valores cobrados no caixa)
+        formas_meta = {
+            "dinheiro": ("Dinheiro", "valor_dinheiro"),
+            "pix": ("PIX", "valor_pix"),
+            "debito": ("Cartão Débito", "valor_cartao_debito"),
+            "credito": ("Cartão Crédito", "valor_cartao_credito"),
+            "fiado": ("Fiado", "valor_fiado"),
+        }
+        pagos_cobrados = {col: Decimal("0.00") for _, col in formas_meta.values()}
+        rotulos_por_col = {col: rotulo for rotulo, col in formas_meta.values()}
+
+        if pagamentos is not None:
+            if not isinstance(pagamentos, dict):
+                return False, "Pagamentos por forma inválidos."
+            for k, v in pagamentos.items():
+                k_norm = str(k or "").strip().lower()
+                if k_norm not in formas_meta:
+                    return False, f"Forma de pagamento desconhecida: '{k}'."
+                try:
+                    val_d = _r2(Decimal(str(v if v not in (None, "") else 0).replace(",", ".")))
+                except (InvalidOperation, ValueError):
+                    return False, f"Valor inválido para '{k}'."
+                if not val_d.is_finite() or val_d < Decimal("0.00"):
+                    return False, f"Valor negativo ou inválido para '{k}'."
+                _, col = formas_meta[k_norm]
+                pagos_cobrados[col] = _r2(pagos_cobrados[col] + val_d)
+            soma_pagos = _r2(sum(pagos_cobrados.values()))
+            if soma_pagos != total_final_dec:
+                return False, f"Soma dos pagamentos (R$ {float(soma_pagos):.2f}) difere do total cobrado (R$ {float(total_final_dec):.2f})."
+        else:
+            if str(forma_pagamento or "").strip() == "Misto":
+                return False, "Informe os valores por forma de pagamento para pagamento Misto."
+            mapa_simples = {
+                "Dinheiro": "valor_dinheiro",
+                "PIX": "valor_pix",
+                "Cartão Débito": "valor_cartao_debito",
+                "Cartão Crédito": "valor_cartao_credito",
+                "Fiado": "valor_fiado",
+            }
+            col_unica = mapa_simples.get(forma_pagamento, "valor_dinheiro")
+            pagos_cobrados[col_unica] = total_final_dec
+
+        formas_ativas = [col for col, val in pagos_cobrados.items() if val > Decimal("0.00")]
+        if len(formas_ativas) > 1:
+            formas_txt = " | ".join(
+                f"{rotulos_por_col[col]}: {float(pagos_cobrados[col]):.2f}"
+                for col in formas_ativas
+            )
+            forma_db = "Misto"
+        elif len(formas_ativas) == 1:
+            forma_db = rotulos_por_col[formas_ativas[0]]
+            formas_txt = forma_db
+        else:
+            forma_db = forma_pagamento or "Dinheiro"
+            formas_txt = forma_db
+
+        # Proporção fiscal por forma (vendas registra apenas os itens, sem a taxa de serviço)
+        if taxa_dec == Decimal("0.00") or total_final_dec == valor_fiscal_dec:
+            pagos_fiscais = dict(pagos_cobrados)
+        else:
+            pagos_fiscais = {col: Decimal("0.00") for col in pagos_cobrados}
+            restante_fiscal = valor_fiscal_dec
+            for i_f, col in enumerate(formas_ativas):
+                if i_f == len(formas_ativas) - 1:
+                    pagos_fiscais[col] = _r2(max(Decimal("0.00"), restante_fiscal))
+                else:
+                    prop_col = _r2(pagos_cobrados[col] * valor_fiscal_dec / total_final_dec)
+                    pagos_fiscais[col] = prop_col
+                    restante_fiscal = _r2(restante_fiscal - prop_col)
 
         caixa_atual = self.caixa_aberto(loja_id=loja_id)
         caixa_id = caixa_atual['id'] if caixa_atual else None
@@ -2915,36 +3084,9 @@ class Database:
         else:
             loja_efetiva = self._loja_padrao_id()
 
-        cursor.execute(
-            "SELECT produto_id, quantidade FROM comanda_itens WHERE comanda_id = ? ORDER BY data_hora",
-            (comanda_id,),
-        )
-        itens_lidos = cursor.fetchall()
-
-        custo_total_dec = Decimal("0.00")
-        for prod_id, qtd_item in itens_lidos:
-            cursor.execute("SELECT preco_compra FROM produtos WHERE id = ?", (prod_id,))
-            p_row = cursor.fetchone()
-            custo_unit = Decimal(str(p_row[0] or 0)) if p_row else Decimal("0.00")
-            custo_total_dec += custo_unit * Decimal(str(qtd_item or 0))
-
-        total_bruto_dec = (subtotal_dec + taxa_dec).quantize(centavos, rounding=ROUND_HALF_UP)
-        total_final_dec = max(total_bruto_dec - desconto_dec, Decimal("0.00")).quantize(
-            centavos, rounding=ROUND_HALF_UP
-        )
-        lucro_real_dec = (total_final_dec - custo_total_dec).quantize(centavos, rounding=ROUND_HALF_UP)
-
         taxa_f = float(taxa_dec)
         desc_f = float(desconto_dec)
-        total_bruto_f = float(total_bruto_dec)
         total_final_f = float(total_final_dec)
-        lucro_real_f = float(lucro_real_dec)
-
-        v_din = total_final_f if forma_pagamento == "Dinheiro" else 0.0
-        v_pix = total_final_f if forma_pagamento == "PIX" else 0.0
-        v_deb = total_final_f if forma_pagamento == "Cartão Débito" else 0.0
-        v_cred = total_final_f if forma_pagamento == "Cartão Crédito" else 0.0
-        v_fia = total_final_f if forma_pagamento == "Fiado" else 0.0
         data_fechamento = datetime.datetime.now().isoformat()
 
         # Fase 2: escrita atômica com rollback em qualquer falha
@@ -2952,53 +3094,98 @@ class Database:
             cursor.execute(
                 """UPDATE comandas SET status='fechada', data_fechamento=?, forma_pagamento=?,
                    taxa_servico=?, desconto=?, total=?, observacao=? WHERE id=?""",
-                (data_fechamento, forma_pagamento, taxa_f, desc_f, total_final_f, observacao, comanda_id),
+                (data_fechamento, forma_db, taxa_f, desc_f, total_final_f, observacao, comanda_id),
             )
 
             if comanda['mesa_id']:
                 cursor.execute("UPDATE mesas SET status = 'livre' WHERE id = ?", (comanda['mesa_id'],))
 
-            for prod_id, qtd_item in itens_lidos:
-                cursor.execute(
-                    "UPDATE produtos SET quantidade = MAX(0, quantidade - ?) WHERE id = ?",
-                    (qtd_item, prod_id),
-                )
+            for it in itens_prep:
+                if it["produto_id"] is not None:
+                    cursor.execute(
+                        "UPDATE produtos SET quantidade = MAX(0, quantidade - ?) WHERE id = ?",
+                        (it["quantidade"], it["produto_id"]),
+                    )
 
+            def _fmt_qtd(val_f: float) -> str:
+                return str(int(val_f)) if float(val_f).is_integer() else f"{float(val_f):.2f}"
+
+            for div in divergencias_estoque:
+                falt_fmt = _fmt_qtd(div["faltante"])
+                cursor.execute(
+                    "SELECT id FROM estabelecimento "
+                    "WHERE area_local = 'Estoque' AND loja_id = ? AND status != 'Concluído' AND tarefa LIKE ?",
+                    (loja_efetiva, f"Conferir estoque: {div['nome']} —%"),
+                )
+                if not cursor.fetchone():
+                    cursor.execute(
+                        "INSERT INTO estabelecimento (area_local, tarefa, status, prioridade, loja_id) "
+                        "VALUES ('Estoque', ?, 'Pendente', 'Alta', ?)",
+                        (f"Conferir estoque: {div['nome']} — faltaram {falt_fmt} un.", loja_efetiva),
+                    )
+
+            transacao_id = uuid.uuid4().hex[:12]
             token_recibo = secrets.token_urlsafe(16)
-            self.ultimo_token_recibo = token_recibo
-            cursor.execute(
-                """INSERT INTO vendas (
-                    quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, vendedor, caixa_id,
-                    valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo, loja_id
-                ) VALUES (?, ?, ?, ?, ?, ?, 'Concluída', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    len(itens_lidos),
-                    total_bruto_f,
-                    data_fechamento,
-                    lucro_real_f,
-                    forma_pagamento,
-                    comanda.get('cliente', 'Consumidor Final'),
-                    desc_f,
-                    comanda.get('garcom', ''),
-                    caixa_id,
-                    v_din,
-                    v_pix,
-                    v_deb,
-                    v_cred,
-                    v_fia,
-                    forma_pagamento,
-                    uuid.uuid4().hex[:12],
-                    token_recibo,
-                    loja_efetiva,
-                ),
-            )
-            venda_id = cursor.lastrowid
+            venda_ids = []
+            restante_desc_d = desconto_dec
+            restante_pagos_d = dict(pagos_fiscais)
+
+            for idx, it in enumerate(itens_prep):
+                valor_item_d = it["valor_item_d"]
+                if idx == len(itens_prep) - 1:
+                    desconto_item_d = _r2(restante_desc_d)
+                else:
+                    desconto_item_d = _r2((valor_item_d / subtotal_dec) * desconto_dec) if subtotal_dec > Decimal("0.00") else Decimal("0.00")
+                    restante_desc_d = _r2(restante_desc_d - desconto_item_d)
+
+                valor_liq_item_d = _r2(valor_item_d - desconto_item_d)
+                custo_item_d = _r2(it["custo_unit_d"] * it["qtd_d"])
+                lucro_item_d = _r2(valor_liq_item_d - custo_item_d)
+
+                prop_d = (valor_liq_item_d / valor_fiscal_dec) if valor_fiscal_dec > Decimal("0.00") else (Decimal("1") / Decimal(len(itens_prep)))
+                item_pagos = {}
+                for col in pagos_fiscais:
+                    if idx == len(itens_prep) - 1:
+                        item_pagos[col] = float(_r2(restante_pagos_d[col]))
+                    else:
+                        val_prop_d = _r2(pagos_fiscais[col] * prop_d)
+                        item_pagos[col] = float(val_prop_d)
+                        restante_pagos_d[col] = _r2(restante_pagos_d[col] - val_prop_d)
+
+                cursor.execute(
+                    """INSERT INTO vendas (
+                        produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, vendedor, caixa_id,
+                        valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo, loja_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Concluída', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        it["produto_id"],
+                        it["quantidade"],
+                        float(valor_item_d),
+                        data_fechamento,
+                        float(lucro_item_d),
+                        forma_db,
+                        comanda.get('cliente', 'Consumidor Final'),
+                        float(desconto_item_d),
+                        comanda.get('garcom', ''),
+                        caixa_id,
+                        item_pagos['valor_dinheiro'],
+                        item_pagos['valor_pix'],
+                        item_pagos['valor_cartao_debito'],
+                        item_pagos['valor_cartao_credito'],
+                        item_pagos['valor_fiado'],
+                        formas_txt,
+                        transacao_id,
+                        token_recibo,
+                        loja_efetiva,
+                    ),
+                )
+                venda_ids.append(cursor.lastrowid)
 
             if caixa_id:
                 cursor.execute(
                     """INSERT INTO auditoria_caixa (caixa_id, data_hora, tipo_operacao, venda_id, forma_pagamento, valor, descricao)
                        VALUES (?, ?, 'VENDA', ?, ?, ?, ?)""",
-                    (caixa_id, data_fechamento, venda_id, forma_pagamento, total_final_f, f"Comanda #{comanda_id}"),
+                    (caixa_id, data_fechamento, venda_ids[0], forma_db, total_final_f, f"Comanda #{comanda_id}"),
                 )
 
             cursor.execute(
@@ -3014,9 +3201,27 @@ class Database:
 
         self.registrar_alteracao(
             "Fechar Comanda",
-            f"Comanda #{comanda_id} | Total: R$ {total_final_f:.2f} | Pgto: {forma_pagamento}",
+            f"Comanda #{comanda_id} | Total: R$ {total_final_f:.2f} | Pgto: {formas_txt}",
         )
-        return True, f"Comanda #{comanda_id} fechada. Total: R$ {total_final_f:.2f}"
+        for div in divergencias_estoque:
+            antes_fmt = _fmt_qtd(div["antes"])
+            vend_fmt = _fmt_qtd(div["vendida"])
+            falt_fmt = _fmt_qtd(div["faltante"])
+            self.registrar_alteracao(
+                "Divergência Estoque Comanda",
+                f"Comanda #{comanda_id} | Produto '{div['nome']}': estoque antes={antes_fmt}, vendida={vend_fmt}, faltante={falt_fmt}",
+                entidade="produtos",
+                entidade_id=str(div["produto_id"]),
+                antes={"quantidade": div["antes"]},
+                depois={"quantidade": 0, "vendida": div["vendida"], "faltante": div["faltante"]},
+            )
+        return ResultadoVenda(
+            True,
+            f"Comanda #{comanda_id} fechada. Total: R$ {total_final_f:.2f}",
+            transacao_id=transacao_id,
+            token_recibo=token_recibo,
+            venda_ids=venda_ids,
+        )
 
     def listar_comandas_abertas(self, loja_id=None):
         where = "c.status = 'aberta'"
@@ -3760,8 +3965,13 @@ class Database:
                         cursor.execute("UPDATE vendas SET token_recibo = ? WHERE transacao_id = ?", (tok_ex, tx_clean))
                         self.conn.commit()
                     self.ultima_transacao_id = tx_clean
-                    self.ultimo_token_recibo = tok_ex
-                    return True, existing
+                    return ResultadoVenda(
+                        True,
+                        existing,
+                        transacao_id=tx_clean,
+                        token_recibo=tok_ex,
+                        venda_ids=existing,
+                    )
 
             # Verificar se o caixa está aberto na loja ativa (priorizando o operador informado)
             caixa_aberto = (
@@ -3918,7 +4128,6 @@ class Database:
             transacao_id = tx_clean if tx_clean else uuid.uuid4().hex[:12]
             token_recibo = secrets.token_urlsafe(16)
             self.ultima_transacao_id = transacao_id
-            self.ultimo_token_recibo = token_recibo
 
             cursor.execute("SAVEPOINT sp_registrar_venda")
             try:
@@ -4114,7 +4323,13 @@ class Database:
                     f"Fiado R$ {fiado_val_f:.2f} p/ cliente ID {fiado_info['cliente_id']}. Venc: {fiado_venc}",
                     usuario_id=usuario_id,
                 )
-            return True, ids_apenas
+            return ResultadoVenda(
+                True,
+                ids_apenas,
+                transacao_id=transacao_id,
+                token_recibo=token_recibo,
+                venda_ids=ids_apenas,
+            )
         except Exception as e:
             try:
                 self.conn.rollback()

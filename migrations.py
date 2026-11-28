@@ -733,6 +733,11 @@ def run_migrations(conn, migrations=None) -> int:
         if _add_column_if_missing(cursor, "nfce_documentos", "autorizado_em", "TEXT DEFAULT NULL"):
             conn.commit()
 
+    # Garantir coluna taxa_servico_nfce em config_nota (Lote 8C: padrão 'fora')
+    if _table_exists(cursor, "config_nota"):
+        if _add_column_if_missing(cursor, "config_nota", "taxa_servico_nfce", "TEXT DEFAULT 'fora'"):
+            conn.commit()
+
     # Garantir registro legado '4.3' se a tabela estiver vazia
     if cursor.execute("SELECT COUNT(*) FROM db_version").fetchone()[0] == 0:
         cursor.execute(

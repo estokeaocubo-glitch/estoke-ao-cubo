@@ -8038,7 +8038,7 @@ class App(ctk.CTk):
 
         dialog = ctk.CTkToplevel(self)
         dialog.title(f"Fechar Comanda #{comanda_id}")
-        dialog.geometry("450x500")
+        dialog.geometry("460x640")
         dialog.attributes("-topmost", True)
 
         frame = ctk.CTkFrame(dialog, fg_color=("white", "#2B2B2B"), corner_radius=15)
@@ -8070,30 +8070,105 @@ class App(ctk.CTk):
                                       variable=var_pgto, width=200, state="readonly")
         combo_pgto.pack(padx=20, anchor="w")
 
+        # Frame condicional para pagamento Misto por forma
+        misto_frame = ctk.CTkFrame(frame, fg_color=("#F4F6F9", "#353535"), corner_radius=10)
+        misto_entries = {}
+        for chave_m, rotulo_m in [("dinheiro", "Dinheiro"), ("pix", "PIX"), ("debito", "Débito"), ("credito", "Crédito")]:
+            row_m = ctk.CTkFrame(misto_frame, fg_color="transparent")
+            row_m.pack(fill="x", padx=10, pady=2)
+            ctk.CTkLabel(row_m, text=f"{rotulo_m} (R$):", width=100, anchor="w", font=("Aileron", 10)).pack(side="left")
+            ent_m = ctk.CTkEntry(row_m, placeholder_text="0,00", width=120)
+            ent_m.pack(side="right")
+            misto_entries[chave_m] = ent_m
+        lbl_misto_status = ctk.CTkLabel(misto_frame, text="Soma: R$ 0.00", font=("Aileron", 10, "bold"))
+        lbl_misto_status.pack(padx=10, pady=(2, 6), anchor="w")
+
         # Observação
         ctk.CTkLabel(frame, text="Observação:", font=("Aileron", 11)).pack(padx=20, anchor="w", pady=(10, 2))
         e_obs = ctk.CTkEntry(frame, placeholder_text="Opcional", width=300)
         e_obs.pack(padx=20, anchor="w")
 
+        try:
+            _nfce_comanda_default = bool((self.db.get_config_nota() or {}).get("emitir_nfce_automatico", 0))
+        except Exception:
+            _nfce_comanda_default = False
+        var_nfce_comanda = ctk.BooleanVar(value=_nfce_comanda_default)
+        ctk.CTkCheckBox(
+            frame,
+            text="Emitir NFC-e (Mod. 65) ao fechar",
+            variable=var_nfce_comanda,
+            font=("Aileron", 11),
+        ).pack(padx=20, pady=(6, 0), anchor="w")
+
         # Total final dinâmico
         lbl_final = ctk.CTkLabel(frame, text=f"Total: R$ {subtotal:.2f}",
                                   font=("Aileron", 18, "bold"), text_color="#28a745")
-        lbl_final.pack(pady=15)
+        lbl_final.pack(pady=12)
+
+        def _parse_dec_ui(txt):
+            from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+            s = str(txt or "").strip().replace(",", ".")
+            if not s:
+                return Decimal("0.00")
+            try:
+                d = Decimal(s)
+                if not d.is_finite():
+                    return Decimal("0.00")
+                return d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            except (InvalidOperation, ValueError):
+                return Decimal("0.00")
+
+        def _atualizar_misto_ui():
+            if var_pgto.get() == "Misto":
+                if not misto_frame.winfo_ismapped():
+                    misto_frame.pack(fill="x", padx=20, pady=(6, 2), after=combo_pgto)
+            else:
+                if misto_frame.winfo_ismapped():
+                    misto_frame.pack_forget()
 
         def _recalc(*_):
-            taxa = taxa_10 if var_taxa.get() else 0
-            try:
-                desc = float(e_desc.get().replace(",", "."))
-            except ValueError:
-                desc = 0
-            total_f = subtotal + taxa - desc
-            lbl_final.configure(text=f"Total: R$ {max(total_f, 0):.2f}")
+            from decimal import Decimal
+            taxa_d = Decimal(str(taxa_10)) if var_taxa.get() else Decimal("0.00")
+            desc_d = max(_parse_dec_ui(e_desc.get()), Decimal("0.00"))
+            total_d = max(Decimal(str(subtotal)) + taxa_d - desc_d, Decimal("0.00"))
+            lbl_final.configure(text=f"Total: R$ {float(total_d):.2f}")
+            _atualizar_misto_ui()
+            if var_pgto.get() == "Misto":
+                soma_m = sum((_parse_dec_ui(ent.get()) for ent in misto_entries.values()), Decimal("0.00"))
+                diff_m = total_d - soma_m
+                cor_m = "#28a745" if diff_m == Decimal("0.00") else "#dc3545"
+                lbl_misto_status.configure(
+                    text=f"Soma: R$ {float(soma_m):.2f} | Diferença: R$ {float(diff_m):.2f}",
+                    text_color=cor_m,
+                )
 
         var_taxa.trace_add("write", _recalc)
+        var_pgto.trace_add("write", _recalc)
         e_desc.bind("<KeyRelease>", _recalc)
+        for ent_m in misto_entries.values():
+            ent_m.bind("<KeyRelease>", _recalc)
+        _atualizar_misto_ui()
 
         def _confirmar():
+            from decimal import Decimal
             loja_id_ativa = self.current_user.get("loja_id") if self.current_user else None
+            pagamentos_payload = None
+            if var_pgto.get() == "Misto":
+                pagamentos_payload = {
+                    k: float(_parse_dec_ui(ent.get()))
+                    for k, ent in misto_entries.items()
+                }
+                soma_chk = sum((Decimal(str(v)) for v in pagamentos_payload.values()), Decimal("0.00"))
+                taxa_d = Decimal(str(taxa_10)) if var_taxa.get() else Decimal("0.00")
+                desc_d = max(_parse_dec_ui(e_desc.get()), Decimal("0.00"))
+                total_esp = max(Decimal(str(subtotal)) + taxa_d - desc_d, Decimal("0.00"))
+                if soma_chk != total_esp:
+                    messagebox.showerror(
+                        "Erro",
+                        f"A soma das formas (R$ {float(soma_chk):.2f}) deve ser igual ao total (R$ {float(total_esp):.2f}).",
+                        parent=dialog,
+                    )
+                    return
             try:
                 res = rest_svc.fechar_comanda(
                     comanda_id=comanda_id,
@@ -8102,8 +8177,63 @@ class App(ctk.CTk):
                     desconto=e_desc.get(),
                     observacao=e_obs.get(),
                     loja_id=loja_id_ativa,
+                    pagamentos=pagamentos_payload,
+                    emitir_nfce=bool(var_nfce_comanda.get()),
+                    fiscal_service=getattr(self, "fiscal_service", None),
+                    outbox_service=getattr(self, "outbox_service", None),
                 )
-                messagebox.showinfo("Sucesso", res["mensagem"], parent=dialog)
+                nfce_info = res.get("nfce")
+                msg_ok = res["mensagem"]
+                if nfce_info:
+                    st_nfce = nfce_info.get("status")
+                    if st_nfce == "autorizado":
+                        msg_ok += f"\n\nNFC-e autorizada (nº {nfce_info.get('numero') or '-'})."
+                    elif st_nfce in ("pendente_emissao", "processando", "erro_comunicacao"):
+                        msg_ok += f"\n\nNFC-e pendente na Outbox:\n{nfce_info.get('mensagem_sefaz', '')}"
+                        messagebox.showwarning("NFC-e Pendente / Contingência", msg_ok, parent=dialog)
+                    elif st_nfce == "rejeitado":
+                        msg_ok += f"\n\nNFC-e rejeitada:\n{nfce_info.get('mensagem_sefaz', '')}"
+                        messagebox.showwarning("NFC-e Rejeitada", msg_ok, parent=dialog)
+                if not nfce_info or nfce_info.get("status") == "autorizado":
+                    messagebox.showinfo("Sucesso", msg_ok, parent=dialog)
+
+                # Impressão pós-fechamento (DANFE, comprovante pendente ou cupom não-fiscal; nunca quebra fechamento)
+                try:
+                    import printer as _printer_mod
+                    imp = _printer_mod.get_printer()
+                    cfg_nota = self.db.get_config_nota() or {}
+                    itens_comanda = rest_svc.listar_itens_comanda(comanda_id)
+                    itens_imp = [
+                        {
+                            "nome": it.get("produto_nome") or "Item",
+                            "qtd": it.get("quantidade") or 1,
+                            "preco": float(it.get("preco_unitario") or 0.0),
+                        }
+                        for it in itens_comanda
+                    ]
+                    venda_id_imp = (res.get("venda_ids") or [None])[0]
+                    if nfce_info and nfce_info.get("status") == "autorizado":
+                        imp.imprimir_danfe_nfce(
+                            nfce_info,
+                            itens_imp,
+                            cfg_nota,
+                            valor_total=res.get("valor_fiscal", res["total_final"]),
+                            valor_desconto=res.get("desconto", 0.0),
+                            valor_troco=0.0,
+                            venda_id=venda_id_imp,
+                        )
+                    elif nfce_info and nfce_info.get("status") in ("pendente_emissao", "processando"):
+                        imp.imprimir_comprovante_pendente_nfce(
+                            res.get("transacao_id") or "",
+                            itens_imp,
+                            cfg_nota,
+                            valor_total=res.get("valor_fiscal", res["total_final"]),
+                            valor_desconto=res.get("desconto", 0.0),
+                            venda_id=venda_id_imp,
+                        )
+                except Exception as exc_imp:
+                    logger.warning("Aviso ao imprimir documento da comanda #%s: %s", comanda_id, exc_imp)
+
                 dialog.destroy()
                 if hasattr(self, '_refresh_mesas'):
                     self._refresh_mesas()

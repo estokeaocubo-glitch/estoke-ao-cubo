@@ -211,8 +211,8 @@ def test_token_recibo_geracao_e_retry_idempotente(db):
     assert ok_cx
 
     # 1) registrar_venda simples
-    db.registrar_venda(p1, 1, 15.0)
-    tok_simples = db.ultimo_token_recibo
+    res_s = db.registrar_venda(p1, 1, 15.0)
+    tok_simples = res_s["token_recibo"]
     assert _TOKEN_RE.fullmatch(tok_simples)
     row_s = db.conn.execute("SELECT token_recibo FROM vendas WHERE produto_id=? ORDER BY id DESC LIMIT 1", (p1,)).fetchone()
     assert row_s[0] == tok_simples
@@ -222,33 +222,68 @@ def test_token_recibo_geracao_e_retry_idempotente(db):
         {"id": p1, "nome": "Café", "qtd": 2, "preco": 15.0},
         {"id": p2, "nome": "Pão", "qtd": 1, "preco": 8.5},
     ]
-    ok1, ids1 = db.registrar_venda_detalhada(itens, 38.5, 0.0, "Maria", "PIX", "", transacao_id="tx_idemp_8b")
+    res_det = db.registrar_venda_detalhada(itens, 38.5, 0.0, "Maria", "PIX", "", transacao_id="tx_idemp_8b")
+    ok1, ids1 = res_det
     assert ok1 and len(ids1) == 2
-    tok_det = db.ultimo_token_recibo
+    tok_det = res_det.token_recibo
     assert _TOKEN_RE.fullmatch(tok_det)
     toks_db = {r[0] for r in db.conn.execute("SELECT token_recibo FROM vendas WHERE transacao_id='tx_idemp_8b'").fetchall()}
     assert toks_db == {tok_det}
 
     # Retry idempotente reutiliza exatamente o mesmo token sem duplicar linhas
-    ok2, ids2 = db.registrar_venda_detalhada(itens, 38.5, 0.0, "Maria", "PIX", "", transacao_id="tx_idemp_8b")
+    res_det2 = db.registrar_venda_detalhada(itens, 38.5, 0.0, "Maria", "PIX", "", transacao_id="tx_idemp_8b")
+    ok2, ids2 = res_det2
     assert ok2 and ids2 == ids1
-    assert db.ultimo_token_recibo == tok_det
+    assert res_det2.token_recibo == tok_det
 
-    # 3) fechar_comanda também gera token_recibo
+    # 3) fechar_comanda também gera token_recibo no retorno
     mesa_id = db.conn.execute("INSERT INTO mesas (numero, capacidade, status, area) VALUES (801, 4, 'livre', 'Salão')").lastrowid
     com_id = db.abrir_comanda(mesa_id=mesa_id, cliente="João")
     db.adicionar_item_comanda(com_id, p2, "Pão", 2, 8.5)
-    ok_f, _ = db.fechar_comanda(com_id, "Dinheiro")
+    res_com = db.fechar_comanda(com_id, "Dinheiro")
+    ok_f, _ = res_com
     assert ok_f
-    tok_com = db.ultimo_token_recibo
+    tok_com = res_com.token_recibo
     assert _TOKEN_RE.fullmatch(tok_com)
     assert tok_com not in (tok_simples, tok_det)
+
+
+def test_token_recibo_concorrente_20_threads(db):
+    """20 threads registrando vendas paralelas recebem cada uma o token da própria venda."""
+    import concurrent.futures
+
+    prod_id = _add_prod(db, "Item Concorrente", 100, 10.0, preco_compra=4.0)
+    db.abrir_caixa(100.0, "Concorrencia", usuario_id=1, loja_id=1)
+
+    def _vender(idx: int):
+        tx = f"tx_conc_{idx:02d}"
+        res = db.registrar_venda_detalhada(
+            [{"id": prod_id, "nome": "Item Concorrente", "qtd": 1, "preco": 10.0}],
+            10.0,
+            0.0,
+            "Consumidor Final",
+            "PIX",
+            "",
+            transacao_id=tx,
+        )
+        ok, ids = res
+        assert ok and len(ids) == 1
+        return tx, res.token_recibo
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool:
+        resultados = list(pool.map(_vender, range(20)))
+
+    assert len({tok for _, tok in resultados}) == 20
+    for tx, tok in resultados:
+        assert _TOKEN_RE.fullmatch(tok)
+        row = db.conn.execute("SELECT token_recibo FROM vendas WHERE transacao_id=?", (tx,)).fetchone()
+        assert row and row[0] == tok
 
 
 def test_recibo_token_e_bloqueio_enumeracao(db):
     p1 = _add_prod(db, "Bolo", 10, 32.5, preco_compra=12.0)
     db.abrir_caixa(50.0, "Cx", usuario_id=1, loja_id=1)
-    ok, ids = db.registrar_venda_detalhada(
+    res = db.registrar_venda_detalhada(
         [{"id": p1, "nome": "Bolo", "qtd": 2, "preco": 32.5}],
         65.0,
         0.0,
@@ -256,8 +291,9 @@ def test_recibo_token_e_bloqueio_enumeracao(db):
         "PIX",
         "",
     )
+    ok, ids = res
     assert ok
-    tok = db.ultimo_token_recibo
+    tok = res.token_recibo
     venda_id = ids[0]
 
     client, _ = _criar_api_e_token(db)

@@ -873,6 +873,125 @@ class FiscalService:
         self._salvar_documento_db(transacao_id, doc.ambiente, res, doc_dict_clean)
         return res
 
+    @staticmethod
+    def validar_modo_taxa_servico_nfce(config_nota: dict[str, Any] | None) -> str:
+        """Valida config_nota.taxa_servico_nfce; só aceita 'fora' até confirmação contábil de 'vOutro'."""
+        modo = str((config_nota or {}).get("taxa_servico_nfce") or "fora").strip()
+        if modo == "vOutro":
+            raise ValueError(
+                "Modo taxa_servico_nfce='vOutro' aguarda confirmação do contador e não está implementado."
+            )
+        if modo != "fora":
+            raise ValueError(f"Valor inválido para taxa_servico_nfce: {modo!r}. Use 'fora'.")
+        return modo
+
+    @staticmethod
+    def _resultado_para_dict(
+        res: FiscalEmitResult | dict[str, Any],
+        ambiente: str,
+    ) -> dict[str, Any]:
+        if isinstance(res, dict):
+            status = str(res.get("status") or "")
+            contingencia = status in ("pendente_emissao", "erro_comunicacao")
+            reemissivel = status in ("pendente_emissao", "rejeitado", "erro_comunicacao")
+            return {
+                "sucesso": status == "autorizado",
+                "status": status,
+                "chave_acesso": str(res.get("chave_acesso") or ""),
+                "numero": str(res.get("numero") or ""),
+                "serie": str(res.get("serie") or ""),
+                "protocolo": str(res.get("protocolo") or ""),
+                "qrcode_url": str(res.get("qrcode_url") or ""),
+                "url_danfe": str(res.get("url_danfe") or ""),
+                "ambiente": str(res.get("ambiente") or ambiente),
+                "mensagem_sefaz": str(res.get("mensagem_sefaz") or ""),
+                "contingencia": contingencia,
+                "reemissivel": reemissivel,
+            }
+        reemissivel = res.status in ("pendente_emissao", "rejeitado", "erro_comunicacao")
+        return {
+            "sucesso": res.sucesso,
+            "status": res.status,
+            "chave_acesso": res.chave_acesso,
+            "numero": res.numero,
+            "serie": res.serie,
+            "protocolo": res.protocolo,
+            "qrcode_url": res.qrcode_url,
+            "url_danfe": res.url_danfe,
+            "ambiente": ambiente,
+            "mensagem_sefaz": res.mensagem_sefaz,
+            "contingencia": bool(res.contingencia or res.status == "pendente_emissao"),
+            "reemissivel": reemissivel,
+        }
+
+    def emitir_pos_venda(
+        self,
+        transacao_id: str,
+        *,
+        emitir_habilitado: bool | None = None,
+        consumidor_cpf_cnpj: str = "",
+        tef_integrado: bool = False,
+        troco: float = 0.0,
+        outbox_service: Any = None,
+    ) -> dict[str, Any] | None:
+        """
+        Orquestra a emissão NFC-e pós-venda (PDV e fechamento de comanda).
+        Executa fora do lock após o commit local, respeitando toggle, taxa='fora'
+        e idempotência por nfce:{transacao_id}.
+        """
+        tx_id = str(transacao_id or "").strip()
+        if not tx_id:
+            return None
+
+        config_nota = self.db.get_config_nota() or {}
+        ativo = (
+            bool(config_nota.get("emitir_nfce_automatico", 0))
+            if emitir_habilitado is None
+            else bool(emitir_habilitado)
+        )
+        if not ativo:
+            return None
+
+        if not (config_nota.get("token_api") or self._explicit_provider is not None):
+            return None
+
+        self.validar_modo_taxa_servico_nfce(config_nota)
+        ambiente_cfg = str(config_nota.get("ambiente") or "homologacao")
+        outbox = outbox_service or self.outbox_service
+
+        # Idempotência: nunca emite duas vezes uma transação já autorizada/enfileirada
+        atual = self.obter_documento(tx_id)
+        if atual and atual.get("status") in ("autorizado", "processando", "pendente_emissao"):
+            return self._resultado_para_dict(atual, ambiente_cfg)
+
+        try:
+            f_res = self.emitir_para_venda(
+                tx_id,
+                consumidor_cpf_cnpj=consumidor_cpf_cnpj,
+                tef_integrado=tef_integrado,
+                troco=troco,
+                outbox_service=outbox,
+            )
+            return self._resultado_para_dict(f_res, ambiente_cfg)
+        except Exception as f_exc:
+            logger.warning("Erro na emissão NFC-e (venda %s mantida): %s", tx_id, f_exc)
+            pend = FiscalEmitResult(
+                sucesso=False,
+                status="pendente_emissao",
+                referencia=tx_id,
+                mensagem_sefaz=str(f_exc)[:500],
+                contingencia=True,
+            )
+            self._salvar_documento_db(tx_id, ambiente_cfg, pend, {"erro_fallback": str(f_exc)})
+            if outbox is not None:
+                outbox.enfileirar(
+                    "nfce_pendente",
+                    {"transacao_id": tx_id},
+                    chave_idempotencia=f"nfce:{tx_id}",
+                    max_tentativas=8,
+                )
+            return self._resultado_para_dict(pend, ambiente_cfg)
+
     def reemitir_nfce(
         self,
         transacao_id: str,

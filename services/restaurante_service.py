@@ -174,11 +174,27 @@ class RestauranteService:
         desconto: Any = 0.0,
         observacao: str = "",
         loja_id: int | None = None,
+        pagamentos: dict[str, Any] | None = None,
+        emitir_nfce: bool | None = None,
+        fiscal_service: Any = None,
+        outbox_service: Any = None,
+        consumidor_cpf_cnpj: str = "",
     ) -> dict[str, Any]:
-        """Calcula taxa de 10%/desconto em Decimal e fecha a comanda atomicamente."""
+        """Calcula taxa de 10%/desconto/pagamentos em Decimal, fecha a comanda e emite NFC-e pós-commit."""
+        from services.fiscal_service import FiscalService
+
         comanda = self.db.get_comanda(comanda_id)
         if not comanda or comanda.get("status") != "aberta":
             raise ValueError("Comanda não encontrada ou já fechada.")
+
+        cfg_nota = self.db.get_config_nota() if hasattr(self.db, "get_config_nota") else {}
+        nfce_ativa = (
+            bool((cfg_nota or {}).get("emitir_nfce_automatico", 0))
+            if emitir_nfce is None
+            else bool(emitir_nfce)
+        )
+        if nfce_ativa:
+            FiscalService.validar_modo_taxa_servico_nfce(cfg_nota)
 
         subtotal_dec = _parse_decimal(comanda.get("total") or 0, padrao=Decimal("0.00"))
         taxa_dec = self.calcular_taxa_10(subtotal_dec) if aplicar_taxa_10 else Decimal("0.00")
@@ -186,29 +202,83 @@ class RestauranteService:
         if desc_dec < Decimal("0.00"):
             desc_dec = Decimal("0.00")
 
+        valor_fiscal_dec = max(subtotal_dec - desc_dec, Decimal("0.00")).quantize(
+            _CENTAVOS, rounding=ROUND_HALF_UP
+        )
         total_final_dec = max(subtotal_dec + taxa_dec - desc_dec, Decimal("0.00")).quantize(
             _CENTAVOS, rounding=ROUND_HALF_UP
         )
 
+        pagamentos_norm: dict[str, float] | None = None
+        if pagamentos is not None:
+            if not isinstance(pagamentos, dict):
+                raise ValueError("Pagamentos por forma inválidos.")
+            chaves_ok = {"dinheiro", "pix", "debito", "credito", "fiado"}
+            pagos_dec: dict[str, Decimal] = {}
+            for k, v in pagamentos.items():
+                k_norm = str(k or "").strip().lower()
+                if k_norm not in chaves_ok:
+                    raise ValueError(f"Forma de pagamento desconhecida: '{k}'.")
+                val_dec = _parse_decimal(0 if v in (None, "") else v)
+                if val_dec < Decimal("0.00"):
+                    raise ValueError(f"Valor negativo não permitido em '{k}'.")
+                pagos_dec[k_norm] = (pagos_dec.get(k_norm, Decimal("0.00")) + val_dec).quantize(
+                    _CENTAVOS, rounding=ROUND_HALF_UP
+                )
+            soma_pag = sum(pagos_dec.values(), Decimal("0.00")).quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
+            if soma_pag != total_final_dec:
+                raise ValueError(
+                    f"A soma dos pagamentos (R$ {float(soma_pag):.2f}) deve ser igual ao total cobrado (R$ {float(total_final_dec):.2f})."
+                )
+            pagamentos_norm = {k: float(v) for k, v in pagos_dec.items()}
+        elif str(forma_pagamento or "").strip() == "Misto":
+            raise ValueError("Informe os valores por forma para pagamento Misto.")
+
         obs_limpa = str(observacao or "").strip()
-        ok, msg = self.db.fechar_comanda(
+        res_db = self.db.fechar_comanda(
             comanda_id,
             forma_pagamento,
             float(taxa_dec),
             float(desc_dec),
             obs_limpa,
             loja_id=loja_id,
+            pagamentos=pagamentos_norm,
         )
+        ok, msg = res_db
         if not ok:
             raise RuntimeError(str(msg))
+
+        tx_id = getattr(res_db, "transacao_id", "")
+        nfce_res: dict[str, Any] | None = None
+        if nfce_ativa and tx_id:
+            fsrv = (
+                fiscal_service
+                or getattr(self.db, "_fiscal_service", None)
+                or FiscalService(self.db, outbox_service=outbox_service)
+            )
+            outbox_eff = outbox_service or getattr(fsrv, "outbox_service", None)
+            nfce_res = fsrv.emitir_pos_venda(
+                tx_id,
+                emitir_habilitado=True,
+                consumidor_cpf_cnpj=consumidor_cpf_cnpj,
+                tef_integrado=False,
+                troco=0.0,
+                outbox_service=outbox_eff,
+            )
 
         return {
             "comanda_id": comanda_id,
             "subtotal": float(subtotal_dec),
             "taxa_servico": float(taxa_dec),
             "desconto": float(desc_dec),
+            "valor_fiscal": float(valor_fiscal_dec),
             "total_final": float(total_final_dec),
             "forma_pagamento": forma_pagamento,
+            "pagamentos": pagamentos_norm,
+            "transacao_id": tx_id,
+            "token_recibo": getattr(res_db, "token_recibo", ""),
+            "venda_ids": list(getattr(res_db, "venda_ids", []) or []),
+            "nfce": nfce_res,
             "mensagem": msg,
         }
 
