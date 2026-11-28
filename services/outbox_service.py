@@ -54,17 +54,20 @@ class OutboxService:
         max_backoff_seconds: int = 3600,
         poll_interval_seconds: float = 10.0,
         connectivity_checker: Callable[[], bool] | None = None,
+        mp_service_getter: Callable[[], Any] | None = None,
     ) -> None:
         self.db = db
         self.base_backoff_seconds = max(1, int(base_backoff_seconds))
         self.max_backoff_seconds = max(self.base_backoff_seconds, int(max_backoff_seconds))
         self.poll_interval_seconds = max(0.5, float(poll_interval_seconds))
         self.connectivity_checker = connectivity_checker or default_connectivity_check
+        self._mp_service_getter = mp_service_getter
 
         self._handlers: dict[str, Callable[[dict[str, Any]], Any]] = {
             "whatsapp": self._handle_whatsapp,
             "email": self._handle_email,
             "webhook": self._handle_webhook,
+            "mp_estorno_pendente": self._handle_mp_estorno_pendente,
         }
         if handlers:
             self._handlers.update(handlers)
@@ -73,6 +76,7 @@ class OutboxService:
         self._backoff_policies: dict[str, list[int] | Callable[[int], int]] = {
             # Agenda curta para cancelamento NFC-e dentro do prazo legal da UF: 15s, 60s, 3min, 5min, 5min...
             "nfce_cancelamento": [15, 60, 180, 300],
+            "mp_estorno_pendente": [15, 60, 180, 300, 600],
         }
 
         self._stop_event = threading.Event()
@@ -455,6 +459,86 @@ class OutboxService:
         body = payload.get("body") if isinstance(payload.get("body"), dict) else payload
         headers = payload.get("headers") if isinstance(payload.get("headers"), dict) else {}
         return self._post_json(url, body, headers=headers)
+
+    def _handle_mp_estorno_pendente(self, payload: dict[str, Any]) -> tuple[bool, str, bool]:
+        """Retenta estorno pendente do TEF Mercado Pago Point sem intervenção manual."""
+        if not self.connectivity_checker():
+            return False, "Sem conexão com a internet para estorno TEF.", False
+
+        if callable(self._mp_service_getter):
+            mp_srv = self._mp_service_getter()
+        else:
+            from services.mercadopago_service import get_mercadopago_service
+            mp_srv = get_mercadopago_service()
+
+        pid = str(payload.get("payment_id") or "").strip()
+        intent_id = str(payload.get("intent_id") or "").strip()
+        mp_key = str(payload.get("mp_key") or pid or intent_id).strip()
+        tx_id = str(payload.get("transacao_id") or "").strip()
+        nsu = str(payload.get("nsu") or pid or intent_id or "SEM_NSU").strip()
+        valor = payload.get("valor")
+
+        if not pid and intent_id and hasattr(mp_srv, "consultar_intencao_point"):
+            st = mp_srv.consultar_intencao_point(intent_id)
+            if st.get("finalizado") and st.get("cancelado") and not st.get("payment_id"):
+                if mp_key and hasattr(self.db, "registrar_pagamento_mp"):
+                    self.db.registrar_pagamento_mp(
+                        payment_id=mp_key,
+                        tipo="point",
+                        external_reference=tx_id,
+                        status="cancelled",
+                        status_detail="outbox_point_cancelled",
+                        valor=float(valor or 0.0),
+                        point_intent_id=intent_id,
+                    )
+                return True, f"Intenção {intent_id} já cancelada sem cobrança.", False
+            pid = str(st.get("payment_id") or "").strip()
+
+        if not pid:
+            return False, "payment_id ainda indisponível para estorno automático.", False
+
+        res = mp_srv.estornar_pagamento(
+            payment_id=pid,
+            valor=float(valor) if valor is not None else None,
+            idempotency_key=f"estorno-{tx_id}-{pid}",
+        )
+        if not res.get("sucesso"):
+            return False, str(res.get("erro") or "Falha no estorno via Outbox."), False
+
+        if hasattr(self.db, "registrar_pagamento_mp"):
+            target_key = mp_key or pid
+            self.db.registrar_pagamento_mp(
+                payment_id=target_key,
+                tipo="point",
+                external_reference=tx_id,
+                status="refunded",
+                status_detail="outbox_auto_refund",
+                valor=float(valor or 0.0),
+                point_intent_id=intent_id,
+                payload={"refund": res, "payment_id_real": pid, "nsu": nsu},
+            )
+            if pid and target_key != pid:
+                self.db.registrar_pagamento_mp(
+                    payment_id=pid,
+                    tipo="point",
+                    external_reference=tx_id,
+                    status="refunded",
+                    status_detail="outbox_auto_refund",
+                    valor=float(valor or 0.0),
+                    point_intent_id=intent_id,
+                    payload={"refund": res, "nsu": nsu},
+                )
+        try:
+            self.db.registrar_alteracao(
+                "Estorno TEF Outbox",
+                f"Estorno TEF concluído pela Outbox | Tx #{tx_id} | NSU {nsu} | payment_id={pid}",
+                entidade="pagamentos_mp",
+                entidade_id=pid or mp_key or tx_id,
+                depois={"payment_id": pid, "nsu": nsu, "valor": valor, "status": "refunded"},
+            )
+        except Exception:
+            logger.exception("Falha ao registrar auditoria de Estorno TEF Outbox.")
+        return True, f"Estorno concluído ({pid}).", False
 
     def _post_json(self, url: str, data: dict[str, Any], headers: dict[str, str] | None = None) -> tuple[bool, str]:
         req_headers = {"Content-Type": "application/json", "User-Agent": "EstokeAoCubo/4.5"}

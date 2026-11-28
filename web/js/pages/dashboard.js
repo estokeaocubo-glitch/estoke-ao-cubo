@@ -123,6 +123,7 @@ export function initDashboardEvents() {
     if (vencendo > 0) partes.push(plural(vencendo, "produto perto do vencimento", "produtos perto do vencimento"));
     if (num(p?.estoque_baixo)) partes.push(plural(p.estoque_baixo, "item com estoque baixo", "itens com estoque baixo"));
     if (num(p?.outbox_nfce)) partes.push(plural(p.outbox_nfce, "NFC-e na fila", "NFC-e na fila"));
+    if (num(p?.estorno_pendente)) partes.push(plural(p.estorno_pendente, "estorno TEF pendente", "estornos TEF pendentes"));
     if (partes.length) toast(`Atenção: ${partes.join(", ")}.`, "warning", 7000);
   });
 
@@ -394,6 +395,27 @@ function cardAlertas(a) {
           { class: "alert-list" },
           a.estoque_baixo.map((p) =>
             h("li", {}, h("span", { class: "nome", title: p.nome }, p.nome), h("span", { class: "badge badge-warning" }, `${qtdTexto(p.quantidade)} / mín. ${qtdTexto(p.estoque_minimo)}`))
+          )
+        )
+      )
+    );
+  }
+  if (num(a.estorno_pendente_total) > 0) {
+    grupos.push(
+      h(
+        "div",
+        { class: "alert-group" },
+        h("h4", {}, `Estornos TEF pendentes (${a.estorno_pendente_total})`),
+        h(
+          "ul",
+          { class: "alert-list" },
+          (a.estorno_pendente || []).map((e) =>
+            h(
+              "li",
+              {},
+              h("span", { class: "nome", title: e.erro || e.transacao_id }, `NSU ${e.nsu || e.payment_id || e.intent_id}`),
+              h("span", { class: "badge badge-danger tabular-nums" }, moeda(e.valor))
+            )
           )
         )
       )

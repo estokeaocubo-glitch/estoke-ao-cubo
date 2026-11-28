@@ -65,6 +65,9 @@ function ligarEventosPdv() {
       toast(ev?.error?.message || "Falha ao ler a balança.", "danger");
     }
   });
+  on("tef_estorno_pendente", (ev) => {
+    if (isPdvMounted()) abrirModalEstornoPendente(ev);
+  });
 }
 
 export function renderPdv(container) {
@@ -87,6 +90,7 @@ export function renderPdv(container) {
     rascunhoTimer: null,
     tefAtivo: null,
     balancaJobId: null,
+    modalBloqueante: false,
   };
   ligarEventosPdv();
   configurarAtalhos();
@@ -220,6 +224,10 @@ function configurarAtalhos() {
     const k = ev.key;
 
     if (k === "F11" && !ev.shiftKey) return false; // F11 reservado globalmente para Tela cheia
+    if (estadoPdv?.modalBloqueante) {
+      if (k === "Escape" || k === "F12") return true;
+      return false;
+    }
 
     if (k === "Escape") {
       if (estadoPdv?.tefAtivo) {
@@ -586,6 +594,57 @@ function atualizarRodapeTotais() {
 // ---------------------------------------------------------------------------
 // Modal de pagamento, TEF, PIX SVG e Estados de NFC-e
 // ---------------------------------------------------------------------------
+function abrirModalEstornoPendente(ev) {
+  const host = document.getElementById("modal-root");
+  if (!host || !estadoPdv) return;
+  const pendencias = Array.isArray(ev?.pendencias) ? ev.pendencias : [];
+  estadoPdv.modalBloqueante = true;
+  _fecharModalFn = null;
+
+  const itensEl = pendencias.length
+    ? h(
+        "ul",
+        { class: "mov-list" },
+        pendencias.map((p) =>
+          h(
+            "li",
+            { class: "mov-item" },
+            h("strong", {}, `NSU ${p.nsu || p.payment_id || p.intent_id || "N/D"}`),
+            h("strong", { class: "tabular-nums val-neg" }, formatBRL(p.valor || "0.00"))
+          )
+        )
+      )
+    : null;
+
+  const box = h(
+    "div",
+    { class: "modal", id: "pdv-modal-estorno-pendente", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "pdv-est-pend-titulo" },
+    h("div", { class: "toolbar-inline" }, svgIcon("alert-triangle", { size: 22 }), h("h2", { id: "pdv-est-pend-titulo" }, "Estorno TEF Pendente")),
+    h("div", { class: "alert alert-danger", role: "alert" }, "Estorno pendente — não refaça a cobrança; acompanhe em Alertas"),
+    itensEl,
+    h(
+      "div",
+      { class: "modal-actions" },
+      h(
+        "button",
+        {
+          class: "btn btn-primary",
+          type: "button",
+          id: "pdv-btn-ack-estorno-pendente",
+          onClick: () => {
+            if (estadoPdv) estadoPdv.modalBloqueante = false;
+            clear(host);
+            focarBusca();
+          },
+        },
+        "Entendido — acompanhar em Alertas"
+      )
+    )
+  );
+  clear(host);
+  host.append(h("div", { class: "modal-backdrop" }, box));
+}
+
 let _fecharModalFn = null;
 function fecharModalAtivo() {
   if (typeof _fecharModalFn === "function") _fecharModalFn();
@@ -679,7 +738,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       cliente: estadoPdv.cliente,
       vendedor: estadoPdv.vendedor,
       pagamentos,
-      valor_recebido_dinheiro: stModal.forma === "Dinheiro" && stModal.recebidoDinheiro ? stModal.recebidoDinheiro : null,
+      valor_recebido_dinheiro: stModal.forma === "Dinheiro" && stModal.recebidoDinheiro !== "" ? stModal.recebidoDinheiro : null,
       emitir_nfce: stModal.emitirNfce,
       cpf_cnpj_nota: stModal.cpfNota.trim(),
       imprimir: stModal.imprimir,
@@ -713,12 +772,23 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
   };
 
   const iniciarTef = async (valorCartaoStr, pagamentosFinais, grantDescontoId) => {
+    const dadosVenda = {
+      itens: estadoPdv.carrinho,
+      desconto: estadoPdv.desconto || "0.00",
+      tipo_desconto: estadoPdv.tipoDesconto || "R$",
+      grant_desconto_id: grantDescontoId,
+      cliente: estadoPdv.cliente,
+      pagamentos: pagamentosFinais,
+    };
     const resJob = await call(
       "pdv_iniciar_tef_point",
       checkoutId,
       valorCartaoStr,
       stModal.tipoCartao === "Cartão Débito" ? "debit_card" : "credit_card",
-      stModal.parcelas
+      stModal.parcelas,
+      1.0,
+      null,
+      dadosVenda
     );
     if (!resJob.ok) {
       stModal.erro = resJob.error?.message || "Não foi possível iniciar cobrança na maquininha.";
@@ -893,8 +963,14 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       const inpRec = applyMoneyInput(h("input", { class: "input", id: "pdv-pg-recebido", placeholder: "0,00", value: stModal.recebidoDinheiro ? formatNumeroBR(stModal.recebidoDinheiro) : "" }));
       const lblTroco = h("strong", { class: "tabular-nums val-pos", id: "pdv-pg-troco" }, "Troco: R$ 0,00");
       const attTroco = () => {
-        const d = normalizarParaDecimalString(inpRec.value || "0");
-        stModal.recebidoDinheiro = d || "";
+        const raw = inpRec.value.trim();
+        if (!raw) {
+          stModal.recebidoDinheiro = "";
+          lblTroco.textContent = "Troco: R$ 0,00";
+          return;
+        }
+        const d = normalizarParaDecimalString(raw);
+        stModal.recebidoDinheiro = d === null ? raw : d;
         const recCents = Math.round(Number(d || 0) * 100);
         const totCents = Math.round(Number(totalStr) * 100);
         const tr = Math.max(0, recCents - totCents);

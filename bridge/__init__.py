@@ -774,10 +774,11 @@ class EstokeBridge:
         tipo_cartao: str = "credit_card",
         parcelas: Any = 1,
         poll_interval: Any = 1.0,
-        timeout_seconds: Any = 120.0,
+        timeout_seconds: Any = None,
+        dados_venda: Any = None,
     ) -> dict:
         return self._pdv.pdv_iniciar_tef_point(
-            checkout_id, valor, tipo_cartao, parcelas, poll_interval, timeout_seconds
+            checkout_id, valor, tipo_cartao, parcelas, poll_interval, timeout_seconds, dados_venda
         )
 
     @safe_call

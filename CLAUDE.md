@@ -93,7 +93,7 @@ $env:ESTOKE_DATA_DIR = (New-Item -ItemType Directory -Force "$env:TEMP\estoke_se
 - Escopo por fase/lote: `f1a`, `f1b-loteN`, `f1b-loteNb-r1`, `hotfix-vX.Y.Z`.
 
 ## Branches
-- `main` (= `origin/main`), `chore/checkpoint-v4.6.0`, `feat/pywebview-f1a`, `feat/pywebview-f1b` (ativa, sincronizada com `origin/feat/pywebview-f1b`), `feat/pywebview-v2` (worktree `C:\dev\EstokeAoCubo-v2`, **não está no origin**).
+- `main` (= `origin/main`), `chore/checkpoint-v4.6.0`, `feat/pywebview-f1a`, `feat/pywebview-f1b` (**congelada** — todo novo desenvolvimento ocorre exclusivamente na `feat/pywebview-v2`), `feat/pywebview-v2` (worktree `C:\dev\EstokeAoCubo-v2`).
 - `hotfix/v4.6.1` está no origin, com a tag `v4.6.1` → `1caccee`. Os 4 commits dela foram portados
   para a f1b via `cherry-pick -x`.
 - `feat/pywebview-f1a` **não está no origin**.

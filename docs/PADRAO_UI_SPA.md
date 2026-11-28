@@ -37,4 +37,5 @@ Todas as frentes do Marco 3 (parte 2) e do Marco 4 devem seguir estritamente est
 
 ## 7. Harness DEV (`web/dev/preview.html`)
 - Os seletores de controle (`perfil`, `tema`, `nicho`, `modo_erro` e parâmetros de simulação) devem refletir exatamente o estado real aplicado na sessão de preview.
+- **`web/dev/mock-bridge.js` deve aplicar as mesmas validações de entrada da ponte real** (valores decimais como string, obrigatórios, limites, restrições de caixa/cliente e grants de supervisor). Mock que aceita o que a ponte recusa invalida o smoke.
 - Excluído do bundle de produção em `EstokeAoCubo.spec`.

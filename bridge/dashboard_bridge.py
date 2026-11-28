@@ -231,6 +231,46 @@ class DashboardBridge:
             "data_abertura": resumo.get("data_abertura"),
         }
 
+    def _estornos_tef_pendentes(self, loja_id: int) -> list[dict]:
+        """Lista pagamentos TEF com status 'estorno_pendente' filtrados pela loja ativa."""
+        import json as _json
+
+        try:
+            rows = self._query(
+                """SELECT payment_id, external_reference, valor, point_intent_id,
+                          status_detail, payload_json, atualizado_em
+                     FROM pagamentos_mp
+                    WHERE status = 'estorno_pendente'
+                    ORDER BY id DESC LIMIT ?""",
+                (LIMITE_LISTA_ALERTA,),
+            )
+        except Exception:
+            logger.debug("Falha ao consultar pagamentos_mp pendentes de estorno.", exc_info=True)
+            return []
+
+        pend: list[dict] = []
+        for pid, ext_ref, valor, intent_id, detail, pjson, atualizado in rows:
+            meta: dict[str, Any] = {}
+            try:
+                meta = _json.loads(pjson) if pjson else {}
+            except Exception:
+                meta = {}
+            reg_loja = meta.get("loja_id")
+            if reg_loja is not None and int(reg_loja) != int(loja_id):
+                continue
+            pend.append(
+                {
+                    "payment_id": str(pid or ""),
+                    "transacao_id": str(ext_ref or ""),
+                    "nsu": str(meta.get("nsu") or pid or intent_id or ""),
+                    "valor": str(_dec(valor)),
+                    "intent_id": str(intent_id or ""),
+                    "erro": str(detail or meta.get("erro_estorno") or ""),
+                    "atualizado_em": str(atualizado or ""),
+                }
+            )
+        return pend
+
     def _outbox_nfce(self) -> dict:
         from services.outbox_service import OutboxService
 
@@ -522,6 +562,7 @@ class DashboardBridge:
         except Exception:
             logger.debug("Falha ao consultar estoque mínimo.", exc_info=True)
 
+        estornos = self._estornos_tef_pendentes(loja_id)
         return {
             "loja_id": loja_id,
             "validade": validade[:LIMITE_LISTA_ALERTA],
@@ -530,6 +571,8 @@ class DashboardBridge:
             "estoque_baixo": estoque[:LIMITE_LISTA_ALERTA],
             "estoque_baixo_total": len(estoque),
             "outbox_nfce": self._outbox_nfce(),
+            "estorno_pendente": estornos,
+            "estorno_pendente_total": len(estornos),
             "update": dict(self._update_info) if self._update_info else None,
         }
 
@@ -548,6 +591,8 @@ class DashboardBridge:
             "estoque_baixo": alertas["estoque_baixo_total"],
             "outbox_nfce": alertas["outbox_nfce"]["total"],
         }
+        if alertas["estorno_pendente_total"] > 0:
+            resumo["estorno_pendente"] = alertas["estorno_pendente_total"]
         if any(resumo.values()):
             self._root._events.emit("dashboard:alertas_iniciais", resumo)
         return resumo

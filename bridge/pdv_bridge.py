@@ -17,6 +17,7 @@ import hashlib
 import io
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -114,10 +115,13 @@ class PdvBridge:
 
     def _outbox_service(self):
         if getattr(self._root, "_outbox_service_custom", None) is not None:
-            return self._root._outbox_service_custom
+            ob = self._root._outbox_service_custom
+            if getattr(ob, "_mp_service_getter", None) is None:
+                ob._mp_service_getter = self._mp_service
+            return ob
         from services.outbox_service import OutboxService
 
-        return OutboxService(self._root._db)
+        return OutboxService(self._root._db, mp_service_getter=self._mp_service)
 
     def _fiscal_service(self):
         if getattr(self._root, "_fiscal_service_custom", None) is not None:
@@ -413,6 +417,7 @@ class PdvBridge:
                 "emitir_nfce_automatico": bool(cfg_nota.get("emitir_nfce_automatico", 0)),
                 "nfce_configurada": nfce_ok,
                 "tef_configurado": bool(device_id and mp.esta_configurado()),
+                "tef_timeout_seconds": str(self._timeout_tef_config()),
                 "mp_point_device_id": device_id,
                 "pix_estatico_configurado": bool(chave_pix),
                 "imprimir_direto": bool(cfg_nota.get("imprimir_direto", 0)),
@@ -538,6 +543,198 @@ class PdvBridge:
     # ------------------------------------------------------------------
     # Checkout idempotente, TEF Point em JobRunner e PIX SVG
     # ------------------------------------------------------------------
+    def _timeout_tef_config(self) -> float:
+        """Lê o timeout do TEF na configuração e limita estritamente entre 5s e 180s."""
+        cfg = self._root._db.get_config_nota() or {}
+        raw = cfg.get("tef_timeout_seconds", 120.0)
+        if raw is None or isinstance(raw, bool):
+            return 120.0
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return 120.0
+        if not math.isfinite(val):
+            return 120.0
+        return min(180.0, max(5.0, val))
+
+    @staticmethod
+    def _normalizar_poll_interval(poll_interval: Any) -> float:
+        try:
+            val = float(poll_interval if poll_interval is not None else 1.0)
+        except (TypeError, ValueError):
+            return 1.0
+        if not math.isfinite(val):
+            return 1.0
+        return min(5.0, max(0.02, val))
+
+    def _preparar_e_validar_venda(
+        self,
+        ch: dict[str, Any],
+        payload: dict[str, Any],
+        user: dict[str, Any],
+        loja_id: int,
+        *,
+        exigir_pagamentos: bool,
+        vincular_grant_ao_checkout: bool,
+    ) -> dict[str, Any]:
+        """Valida caixa, itens, estoque, pagamentos, Fiado e grant de desconto."""
+        session = self._root._session
+        uid = int(user.get("id") or 1)
+        db = self._root._db
+
+        if not self._caixa_aberto_da_loja(user, loja_id):
+            raise ValueError("Abra o caixa para vender.")
+
+        itens_norm = self._normalizar_itens(payload.get("itens"))
+        resumo = self._calcular_resumo_itens(
+            itens_norm,
+            desconto_raw=payload.get("desconto", "0.00"),
+            tipo_desconto=payload.get("tipo_desconto", "R$"),
+            limite_desc_pct=self._limite_desconto_pct(),
+        )
+        total_d = resumo["total_d"]
+
+        formas_usadas: list[dict[str, Any]] = []
+        soma_pgtos_d = decimal.Decimal("0.00")
+        pagamentos_raw = payload.get("pagamentos")
+        if pagamentos_raw is not None:
+            if not isinstance(pagamentos_raw, list) or not pagamentos_raw:
+                raise ValueError("Informe ao menos uma forma de pagamento.")
+            for idx, p in enumerate(pagamentos_raw):
+                if not isinstance(p, dict):
+                    raise ValueError(f"Pagamento #{idx + 1} inválido.")
+                forma = str(p.get("forma") or "").strip()
+                if forma not in FORMAS_PAGAMENTO_PDV:
+                    raise ValueError(f"Forma de pagamento inválida: {forma}")
+                v_raw = p.get("valor")
+                if (v_raw is None or str(v_raw).strip() == "") and len(pagamentos_raw) == 1:
+                    v_d = total_d
+                else:
+                    v_d = _parse_decimal(v_raw, f"pagamento({forma})", permitir_zero=False)
+                formas_usadas.append({"forma": forma, "valor": float(v_d), "valor_d": v_d})
+                soma_pgtos_d += v_d
+            if soma_pgtos_d < total_d:
+                falta_d = (total_d - soma_pgtos_d).quantize(_Q2, rounding=decimal.ROUND_HALF_UP)
+                raise ValueError(
+                    f"O valor total pago (R$ {soma_pgtos_d:.2f}) é insuficiente para cobrir R$ {total_d:.2f}. Faltam R$ {falta_d:.2f}."
+                )
+        elif exigir_pagamentos:
+            raise ValueError("Informe ao menos uma forma de pagamento.")
+
+        has_din = any(f["forma"] == "Dinheiro" for f in formas_usadas)
+        outros_d = sum((f["valor_d"] for f in formas_usadas if f["forma"] != "Dinheiro"), decimal.Decimal("0.00"))
+        esperado_din_d = max(decimal.Decimal("0.00"), total_d - outros_d)
+        troco_d = decimal.Decimal("0.00")
+        vr_raw = payload.get("valor_recebido_dinheiro")
+        if has_din and vr_raw is not None:
+            if isinstance(vr_raw, str) and vr_raw.strip() == "":
+                raise ValueError("Informe um valor recebido em dinheiro válido ou envie null.")
+            recebido_d = _parse_decimal(vr_raw, "valor_recebido_dinheiro", permitir_zero=True)
+            if recebido_d < esperado_din_d:
+                raise ValueError("Valor recebido em dinheiro menor que o total a pagar em dinheiro.")
+            troco_d = (recebido_d - esperado_din_d).quantize(_Q2, rounding=decimal.ROUND_HALF_UP)
+
+        cliente_nome = str(payload.get("cliente") or "Consumidor Final").strip() or "Consumidor Final"
+        if any(f["forma"] == "Fiado" for f in formas_usadas) and cliente_nome == "Consumidor Final":
+            raise ValueError("Cliente obrigatório para venda fiado.")
+
+        # Desconto acima do limite -> grant amarrado ao hash + subtotal + desconto (e persistido no checkout durante TEF)
+        if resumo["exige_supervisor_desconto"]:
+            with self._lock:
+                grant_vinculado = dict(ch.get("grant_desconto") or {}) if ch.get("grant_desconto") else None
+            if grant_vinculado:
+                if (
+                    grant_vinculado.get("hash_carrinho") != resumo["hash_carrinho"]
+                    or grant_vinculado.get("subtotal") != resumo["subtotal"]
+                    or resumo["desconto_total_d"] > grant_vinculado.get("desconto_d", decimal.Decimal("0.00"))
+                ):
+                    raise PermissionError("Carrinho ou desconto alterado após autorização de supervisor.")
+            else:
+                auth_info = session.consumir_grant(
+                    "desconto",
+                    grant_id=payload.get("grant_desconto_id"),
+                    contexto={
+                        "hash_carrinho": resumo["hash_carrinho"],
+                        "subtotal": resumo["subtotal"],
+                        "desconto": resumo["desconto_total"],
+                    },
+                )
+                if vincular_grant_ao_checkout:
+                    with self._lock:
+                        ch["grant_desconto"] = {
+                            "hash_carrinho": resumo["hash_carrinho"],
+                            "subtotal": resumo["subtotal"],
+                            "desconto_d": resumo["desconto_total_d"],
+                            "auth_info": auth_info,
+                        }
+
+        itens_venda = [
+            {
+                "id": it["id"],
+                "nome": it["nome"],
+                "qtd": it["qtd"],
+                "preco": it["preco"],
+                "preco_compra": it["preco_compra"],
+                "type": it["type"],
+            }
+            for it in itens_norm
+        ]
+        itens_nota = [
+            {
+                "nome": it["nome"],
+                "qtd": it["qtd"],
+                "preco": it["preco"],
+                "preco_original": it["preco_original"],
+                "desconto_item": it["desconto_item"],
+            }
+            for it in itens_norm
+        ]
+        formas_db = [{"forma": f["forma"], "valor": f["valor"]} for f in formas_usadas]
+        forma_pgto_str = (
+            " + ".join(f"{f['forma']} R${f['valor']:.2f}" for f in formas_db)
+            if len(formas_db) > 1
+            else (formas_db[0]["forma"] if formas_db else "")
+        )
+
+        # Pré-validação antes de cobrar/gravar (bloqueia falta de estoque)
+        ok_pre, pre_res = db.validar_pre_venda(
+            itens_venda,
+            desconto=float(resumo["desconto_geral_d"]),
+            usuario_id=uid,
+            loja_id=loja_id,
+            cliente=cliente_nome,
+            formas_usadas=formas_db or [{"forma": "Cartão Crédito", "valor": float(total_d)}],
+        )
+        if not ok_pre:
+            raise ValueError(str(pre_res))
+
+        fiado_info = None
+        if any(f["forma"] == "Fiado" for f in formas_db):
+            with db._lock:
+                row_c = db.conn.execute("SELECT id FROM clientes WHERE nome = ? LIMIT 1", (cliente_nome,)).fetchone()
+            if not row_c:
+                raise ValueError(f"Cliente '{cliente_nome}' não encontrado para venda fiado.")
+            valor_fiado_d = sum((f["valor_d"] for f in formas_usadas if f["forma"] == "Fiado"), decimal.Decimal("0.00"))
+            fiado_info = {
+                "cliente_id": int(row_c[0]),
+                "valor": float(valor_fiado_d),
+                "descricao": str(payload.get("observacao") or "").strip() or f"Venda PDV ({len(itens_venda)} itens)",
+            }
+
+        return {
+            "itens_norm": itens_norm,
+            "resumo": resumo,
+            "total_d": total_d,
+            "troco_d": troco_d,
+            "formas_usadas": formas_usadas,
+            "formas_db": formas_db,
+            "forma_pgto_str": forma_pgto_str,
+            "itens_venda": itens_venda,
+            "itens_nota": itens_nota,
+            "cliente_nome": cliente_nome,
+            "fiado_info": fiado_info,
+        }
+
     def pdv_iniciar_checkout(self) -> dict:
         session = self._root._session
         user = session.require_user()
@@ -557,8 +754,11 @@ class PdvBridge:
                 "criado_em": agora,
                 "expira_em": agora + CHECKOUT_TTL_SEGUNDOS,
                 "finalizado": False,
+                "invalidado": False,
+                "processando": False,
                 "resultado": None,
                 "tef_aprovados": [],
+                "grant_desconto": None,
             }
         return {"checkout_id": cid, "expira_em_segundos": int(CHECKOUT_TTL_SEGUNDOS)}
 
@@ -569,23 +769,39 @@ class PdvBridge:
         tipo_cartao: str = "credit_card",
         parcelas: Any = 1,
         poll_interval: Any = 1.0,
-        timeout_seconds: Any = 120.0,
+        timeout_seconds: Any = None,
+        dados_venda: Any = None,
     ) -> dict:
+        del timeout_seconds  # Timeout vem exclusivamente da configuração do servidor (5..180s)
         session = self._root._session
         user = session.require_user()
         loja_id = int(session.loja_ativa_id or user.get("loja_id") or 1)
+        uid = int(user.get("id") or 1)
         ch = self._obter_checkout_valido(checkout_id, user, loja_id)
+        if ch.get("invalidado"):
+            raise ValueError("Checkout invalidado após estorno. Inicie um novo checkout.")
         if ch.get("finalizado"):
             raise ValueError("Este checkout já foi finalizado.")
-
-        if not self._caixa_aberto_da_loja(user, loja_id):
-            raise ValueError("Abra o caixa para vender.")
 
         val_d = _parse_decimal(valor, "valor", permitir_zero=False)
         try:
             parc_i = max(1, min(12, int(parcelas or 1)))
         except (TypeError, ValueError):
             raise ValueError("Número de parcelas inválido.") from None
+
+        if dados_venda is not None:
+            if not isinstance(dados_venda, dict):
+                raise ValueError("Dados da venda inválidos para cobrança TEF.")
+            self._preparar_e_validar_venda(
+                ch,
+                dados_venda,
+                user,
+                loja_id,
+                exigir_pagamentos=False,
+                vincular_grant_ao_checkout=True,
+            )
+        elif not self._caixa_aberto_da_loja(user, loja_id):
+            raise ValueError("Abra o caixa para vender.")
 
         cfg = self._root._db.get_config_nota() or {}
         device_id = str(cfg.get("mp_point_device_id") or "").strip()
@@ -597,8 +813,8 @@ class PdvBridge:
 
         tipo_pt = "debit_card" if "deb" in str(tipo_cartao or "").lower() else "credit_card"
         tx_id = f"{ch['transacao_id']}-{len(ch['tef_aprovados']) + 1}"
-        poll_s = max(0.02, float(poll_interval or 1.0))
-        timeout_s = max(0.5, float(timeout_seconds or 120.0))
+        poll_s = self._normalizar_poll_interval(poll_interval)
+        timeout_s = self._timeout_tef_config()
 
         cancel_evt = threading.Event()
         token_ini = id(cancel_evt)
@@ -610,6 +826,48 @@ class PdvBridge:
             "done": False,
             "job_id": None,
         }
+
+        def _reconciliar_apos_cancelamento(intent_id: str, motivo: str) -> dict:
+            try:
+                res_canc = mp_srv.cancelar_intencao_point(device_id, intent_id)
+            except Exception as exc_c:
+                logger.warning("Exceção ao cancelar intenção Point %s: %s", intent_id, exc_c)
+                res_canc = {"sucesso": False, "cancelado": False, "erro": str(exc_c)}
+
+            if not (isinstance(res_canc, dict) and res_canc.get("sucesso") and res_canc.get("cancelado")):
+                try:
+                    st_ult = mp_srv.consultar_intencao_point(intent_id)
+                except Exception:
+                    logger.warning("Falha na consulta final da intenção %s pós-cancelamento.", intent_id, exc_info=True)
+                    st_ult = {}
+                if isinstance(st_ult, dict) and st_ult.get("finalizado") and st_ult.get("aprovado"):
+                    pid_ult = str(st_ult.get("payment_id") or "").strip()
+                    nsu_ult = str(st_ult.get("nsu") or pid_ult or intent_id).strip()
+                    pg_ult = {
+                        "payment_id": pid_ult,
+                        "nsu": nsu_ult,
+                        "tipo": "point",
+                        "external_reference": ch["transacao_id"],
+                        "status": "approved",
+                        "valor": float(st_ult.get("valor") or val_d),
+                        "point_intent_id": intent_id,
+                        "device_id": device_id,
+                        "payload": st_ult,
+                    }
+                    with self._lock:
+                        ch["invalidado"] = True
+                        ch["tef_aprovados"] = []
+                    msg_est = self._estornar_tef_aprovados(
+                        [pg_ult], ch["transacao_id"], f"{motivo} (aprovada durante cancelamento)", uid, loja_id=loja_id
+                    )
+                    return {
+                        "aprovado": False,
+                        "cancelado": True,
+                        "estornado_tardio": True,
+                        "intent_id": intent_id,
+                        "mensagem": msg_est,
+                    }
+            return {"aprovado": False, "cancelado": True, "intent_id": intent_id, "mensagem": motivo}
 
         def _worker(ctx) -> dict:
             try:
@@ -654,22 +912,16 @@ class PdvBridge:
                 inicio = float(clock())
                 while True:
                     if cancel_evt.is_set() or ctx.cancel_event.is_set():
-                        mp_srv.cancelar_intencao_point(device_id, intent_id)
-                        ctx.emit_progress(
-                            {
-                                "checkout_id": ch["checkout_id"],
-                                "estado": "cancelado",
-                                "intent_id": intent_id,
-                                "mensagem": "Cobrança cancelada na maquininha.",
-                            }
-                        )
-                        return {"aprovado": False, "cancelado": True, "intent_id": intent_id, "mensagem": "Cobrança cancelada na maquininha."}
+                        out = _reconciliar_apos_cancelamento(intent_id, "Cobrança cancelada na maquininha.")
+                        ctx.emit_progress({"checkout_id": ch["checkout_id"], "estado": "cancelado", "intent_id": intent_id, "mensagem": out["mensagem"]})
+                        return out
 
                     if float(clock()) - inicio >= timeout_s:
-                        mp_srv.cancelar_intencao_point(device_id, intent_id)
                         msg_to = f"Tempo limite ({int(timeout_s)}s) excedido na maquininha."
-                        ctx.emit_progress({"checkout_id": ch["checkout_id"], "estado": "cancelado", "intent_id": intent_id, "mensagem": msg_to})
-                        return {"aprovado": False, "cancelado": True, "timeout": True, "intent_id": intent_id, "mensagem": msg_to}
+                        out = _reconciliar_apos_cancelamento(intent_id, msg_to)
+                        out["timeout"] = True
+                        ctx.emit_progress({"checkout_id": ch["checkout_id"], "estado": "cancelado", "intent_id": intent_id, "mensagem": out["mensagem"]})
+                        return out
 
                     st = mp_srv.consultar_intencao_point(intent_id)
                     if st.get("finalizado"):
@@ -735,16 +987,9 @@ class PdvBridge:
                         }
                     )
                     if cancel_evt.wait(timeout=poll_s) or ctx.cancel_event.is_set():
-                        mp_srv.cancelar_intencao_point(device_id, intent_id)
-                        ctx.emit_progress(
-                            {
-                                "checkout_id": ch["checkout_id"],
-                                "estado": "cancelado",
-                                "intent_id": intent_id,
-                                "mensagem": "Cobrança cancelada na maquininha.",
-                            }
-                        )
-                        return {"aprovado": False, "cancelado": True, "intent_id": intent_id, "mensagem": "Cobrança cancelada na maquininha."}
+                        out = _reconciliar_apos_cancelamento(intent_id, "Cobrança cancelada na maquininha.")
+                        ctx.emit_progress({"checkout_id": ch["checkout_id"], "estado": "cancelado", "intent_id": intent_id, "mensagem": out["mensagem"]})
+                        return out
             finally:
                 with self._lock:
                     tef_state["done"] = True
@@ -850,18 +1095,21 @@ class PdvBridge:
         tx_id: str,
         erro_banco: str,
         user_id: int,
+        loja_id: Optional[int] = None,
     ) -> str:
         db = self._root._db
         mp_srv = self._mp_service()
         estornados = []
         pendencias = []
+        pend_evento: list[dict[str, Any]] = []
 
-        for pg in tef_aprovados:
+        for idx, pg in enumerate(tef_aprovados):
             pid = str(pg.get("payment_id") or "").strip()
-            nsu = str(pg.get("nsu") or pid or pg.get("point_intent_id") or "SEM_NSU").strip()
+            intent_id = str(pg.get("point_intent_id") or pg.get("intent_id") or "").strip()
+            nsu = str(pg.get("nsu") or pid or intent_id or "SEM_NSU").strip()
             valor_f = float(pg.get("valor") or 0.0)
-            intent_id = str(pg.get("point_intent_id") or "").strip()
             device_id = str(pg.get("device_id") or "").strip()
+            mp_key = pid or intent_id or f"sem_id:{tx_id}:{idx}"
 
             res_est = {"sucesso": False, "erro": "payment_id ausente para estorno."}
             if pid and mp_srv is not None and hasattr(mp_srv, "estornar_pagamento"):
@@ -876,10 +1124,10 @@ class PdvBridge:
 
             if res_est.get("sucesso"):
                 estornados.append(f"NSU {nsu} (R$ {valor_f:.2f})")
-                if pid and hasattr(db, "registrar_pagamento_mp"):
+                if hasattr(db, "registrar_pagamento_mp"):
                     try:
                         db.registrar_pagamento_mp(
-                            payment_id=pid,
+                            payment_id=mp_key,
                             tipo="point",
                             external_reference=tx_id,
                             status="refunded",
@@ -887,37 +1135,41 @@ class PdvBridge:
                             valor=valor_f,
                             point_intent_id=intent_id,
                             device_id=device_id,
-                            payload={"refund": res_est, "erro_banco": erro_banco},
+                            payload={"refund": res_est, "erro_banco": erro_banco, "loja_id": loja_id, "nsu": nsu},
                         )
                     except Exception:
-                        logger.warning("Falha ao atualizar pagamentos_mp após estorno %s.", pid)
+                        logger.warning("Falha ao atualizar pagamentos_mp após estorno %s.", mp_key, exc_info=True)
                 try:
                     db.registrar_alteracao(
                         "Estorno TEF Automático",
                         f"Venda #{tx_id} não gravada ({erro_banco}). TEF estornado: NSU {nsu} | R$ {valor_f:.2f}",
                         usuario_id=user_id,
                         entidade="pagamentos_mp",
-                        entidade_id=pid or tx_id,
-                        depois={"nsu": nsu, "payment_id": pid, "valor": valor_f, "estornado": True},
+                        entidade_id=mp_key or tx_id,
+                        depois={"nsu": nsu, "payment_id": pid, "intent_id": intent_id, "valor": valor_f, "estornado": True},
                     )
                 except Exception:
-                    pass
+                    logger.warning("Falha ao registrar auditoria de estorno TEF automático %s.", tx_id, exc_info=True)
             else:
                 erro_est = str(res_est.get("erro") or "Falha no gateway")
                 pendencias.append(f"NSU {nsu} (R$ {valor_f:.2f}): {erro_est}")
+                pend_evento.append(
+                    {"nsu": nsu, "valor": f"{valor_f:.2f}", "payment_id": pid, "intent_id": intent_id, "erro": erro_est}
+                )
                 logger.critical(
-                    "PENDÊNCIA DE ESTORNO TEF MANUAL — venda=%s | payment_id=%s | NSU=%s | R$ %.2f | erro_banco=%s | erro_estorno=%s",
+                    "PENDÊNCIA DE ESTORNO TEF MANUAL — venda=%s | payment_id=%s | intent_id=%s | NSU=%s | R$ %.2f | erro_banco=%s | erro_estorno=%s",
                     tx_id,
                     pid,
+                    intent_id,
                     nsu,
                     valor_f,
                     erro_banco,
                     erro_est,
                 )
-                if pid and hasattr(db, "registrar_pagamento_mp"):
+                if hasattr(db, "registrar_pagamento_mp"):
                     try:
                         db.registrar_pagamento_mp(
-                            payment_id=pid,
+                            payment_id=mp_key,
                             tipo="point",
                             external_reference=tx_id,
                             status="estorno_pendente",
@@ -925,23 +1177,57 @@ class PdvBridge:
                             valor=valor_f,
                             point_intent_id=intent_id,
                             device_id=device_id,
-                            payload={"erro_banco": erro_banco, "erro_estorno": erro_est},
+                            payload={
+                                "erro_banco": erro_banco,
+                                "erro_estorno": erro_est,
+                                "loja_id": loja_id,
+                                "nsu": nsu,
+                                "payment_id": pid,
+                                "intent_id": intent_id,
+                            },
                         )
                     except Exception:
-                        pass
+                        logger.error("Falha ao gravar estorno_pendente em pagamentos_mp (%s).", mp_key, exc_info=True)
+                try:
+                    outbox = self._outbox_service()
+                    outbox.enfileirar(
+                        "mp_estorno_pendente",
+                        {
+                            "transacao_id": tx_id,
+                            "payment_id": pid,
+                            "intent_id": intent_id,
+                            "mp_key": mp_key,
+                            "nsu": nsu,
+                            "valor": valor_f,
+                            "loja_id": loja_id,
+                        },
+                        chave_idempotencia=f"mp_estorno:{mp_key}",
+                        max_tentativas=8,
+                    )
+                except Exception:
+                    logger.error("Falha ao enfileirar mp_estorno_pendente na Outbox (%s).", mp_key, exc_info=True)
                 try:
                     db.registrar_alteracao(
                         "Pendência Estorno TEF",
                         f"ESTORNO MANUAL OBRIGATÓRIO: Venda #{tx_id} falhou e estorno falhou. NSU {nsu} | R$ {valor_f:.2f}",
                         usuario_id=user_id,
                         entidade="pagamentos_mp",
-                        entidade_id=pid or tx_id,
-                        depois={"nsu": nsu, "payment_id": pid, "valor": valor_f, "erro_estorno": erro_est},
+                        entidade_id=mp_key or tx_id,
+                        depois={"nsu": nsu, "payment_id": pid, "intent_id": intent_id, "valor": valor_f, "erro_estorno": erro_est},
                     )
                 except Exception:
-                    pass
+                    logger.error("Falha ao registrar auditoria de Pendência Estorno TEF %s.", tx_id, exc_info=True)
 
         if pendencias:
+            self._root._events.emit(
+                "tef_estorno_pendente",
+                {
+                    "transacao_id": tx_id,
+                    "loja_id": loja_id,
+                    "pendencias": pend_evento,
+                    "mensagem": "Estorno pendente — não refaça a cobrança; acompanhe em Alertas",
+                },
+            )
             return f"Erro ao gravar venda e falha no estorno TEF (estorno manual necessário): {'; '.join(pendencias)}"
         return f"Erro ao gravar venda ({erro_banco}). Cobrança TEF estornada automaticamente: {', '.join(estornados)}"
 
@@ -956,8 +1242,10 @@ class PdvBridge:
 
         checkout_id = payload.get("checkout_id")
         ch = self._obter_checkout_valido(checkout_id, user, loja_id)
+        if ch.get("invalidado"):
+            raise ValueError("Checkout invalidado após estorno. Inicie um novo checkout.")
 
-        # Idempotência por checkout_id (e por banco caso transacao_id já gravada)
+        # Idempotência por checkout_id
         if ch.get("finalizado") and ch.get("resultado") is not None:
             res_idem = dict(ch["resultado"])
             res_idem["idempotente"] = True
@@ -968,152 +1256,57 @@ class PdvBridge:
                 not t.get("done") and t.get("checkout_id") == ch["checkout_id"]
                 for t in self._tef_ativos.values()
             )
-        if tef_no_checkout:
-            raise BridgeError("TEF_ACTIVE", TEF_ACTIVE_MSG)
-
-        if not self._caixa_aberto_da_loja(user, loja_id):
-            raise ValueError("Abra o caixa para vender.")
-
-        itens_norm = self._normalizar_itens(payload.get("itens"))
-        resumo = self._calcular_resumo_itens(
-            itens_norm,
-            desconto_raw=payload.get("desconto", "0.00"),
-            tipo_desconto=payload.get("tipo_desconto", "R$"),
-            limite_desc_pct=self._limite_desconto_pct(),
-        )
-        total_d = resumo["total_d"]
-
-        pagamentos_raw = payload.get("pagamentos")
-        if not isinstance(pagamentos_raw, list) or not pagamentos_raw:
-            raise ValueError("Informe ao menos uma forma de pagamento.")
-
-        formas_usadas: list[dict[str, Any]] = []
-        soma_pgtos_d = decimal.Decimal("0.00")
-        for idx, p in enumerate(pagamentos_raw):
-            if not isinstance(p, dict):
-                raise ValueError(f"Pagamento #{idx + 1} inválido.")
-            forma = str(p.get("forma") or "").strip()
-            if forma not in FORMAS_PAGAMENTO_PDV:
-                raise ValueError(f"Forma de pagamento inválida: {forma}")
-            v_raw = p.get("valor")
-            if (v_raw is None or str(v_raw).strip() == "") and len(pagamentos_raw) == 1:
-                v_d = total_d
-            else:
-                v_d = _parse_decimal(v_raw, f"pagamento({forma})", permitir_zero=False)
-            formas_usadas.append({"forma": forma, "valor": float(v_d), "valor_d": v_d})
-            soma_pgtos_d += v_d
-
-        if soma_pgtos_d < total_d:
-            raise ValueError(
-                f"O valor total pago (R$ {soma_pgtos_d:.2f}) é insuficiente para cobrir R$ {total_d:.2f}."
-            )
-
-        has_din = any(f["forma"] == "Dinheiro" for f in formas_usadas)
-        outros_d = sum((f["valor_d"] for f in formas_usadas if f["forma"] != "Dinheiro"), decimal.Decimal("0.00"))
-        esperado_din_d = max(decimal.Decimal("0.00"), total_d - outros_d)
-        troco_d = decimal.Decimal("0.00")
-        vr_raw = payload.get("valor_recebido_dinheiro")
-        if has_din and vr_raw is not None and str(vr_raw).strip() != "":
-            recebido_d = _parse_decimal(vr_raw, "valor_recebido_dinheiro", permitir_zero=True)
-            if recebido_d < esperado_din_d:
-                raise ValueError("Valor recebido em dinheiro menor que o total a pagar em dinheiro.")
-            troco_d = (recebido_d - esperado_din_d).quantize(_Q2, rounding=decimal.ROUND_HALF_UP)
-
-        cliente_nome = str(payload.get("cliente") or "Consumidor Final").strip() or "Consumidor Final"
-        if any(f["forma"] == "Fiado" for f in formas_usadas) and cliente_nome == "Consumidor Final":
-            raise ValueError("Cliente obrigatório para venda fiado.")
-
-        # Desconto acima do limite -> grant amarrado ao hash do carrinho + subtotal + desconto
-        if resumo["exige_supervisor_desconto"]:
-            session.consumir_grant(
-                "desconto",
-                grant_id=payload.get("grant_desconto_id"),
-                contexto={
-                    "hash_carrinho": resumo["hash_carrinho"],
-                    "subtotal": resumo["subtotal"],
-                    "desconto": resumo["desconto_total"],
-                },
-            )
-
-        itens_venda = [
-            {
-                "id": it["id"],
-                "nome": it["nome"],
-                "qtd": it["qtd"],
-                "preco": it["preco"],
-                "preco_compra": it["preco_compra"],
-                "type": it["type"],
-            }
-            for it in itens_norm
-        ]
-        itens_nota = [
-            {
-                "nome": it["nome"],
-                "qtd": it["qtd"],
-                "preco": it["preco"],
-                "preco_original": it["preco_original"],
-                "desconto_item": it["desconto_item"],
-            }
-            for it in itens_norm
-        ]
-        formas_db = [{"forma": f["forma"], "valor": f["valor"]} for f in formas_usadas]
-        forma_pgto_str = (
-            " + ".join(f"{f['forma']} R${f['valor']:.2f}" for f in formas_db)
-            if len(formas_db) > 1
-            else formas_db[0]["forma"]
-        )
-
-        # Pré-validação antes de gravar
-        ok_pre, pre_res = db.validar_pre_venda(
-            itens_venda,
-            desconto=float(resumo["desconto_geral_d"]),
-            usuario_id=uid,
-            loja_id=loja_id,
-            cliente=cliente_nome,
-            formas_usadas=formas_db,
-        )
-        if not ok_pre:
-            raise ValueError(str(pre_res))
-
-        fiado_info = None
-        if any(f["forma"] == "Fiado" for f in formas_db):
-            row_c = db.conn.execute("SELECT id FROM clientes WHERE nome = ? LIMIT 1", (cliente_nome,)).fetchone()
-            if not row_c:
-                raise ValueError(f"Cliente '{cliente_nome}' não encontrado para venda fiado.")
-            valor_fiado_d = sum((f["valor_d"] for f in formas_usadas if f["forma"] == "Fiado"), decimal.Decimal("0.00"))
-            fiado_info = {
-                "cliente_id": int(row_c[0]),
-                "valor": float(valor_fiado_d),
-                "descricao": str(payload.get("observacao") or "").strip() or f"Venda PDV ({len(itens_venda)} itens)",
-            }
-
-        tx_id = ch["transacao_id"]
-        tef_aprovados = list(ch.get("tef_aprovados") or [])
+            if tef_no_checkout:
+                raise BridgeError("TEF_ACTIVE", TEF_ACTIVE_MSG)
+            tx_id = ch["transacao_id"]
+            tef_aprovados = list(ch.get("tef_aprovados") or [])
 
         try:
+            prep = self._preparar_e_validar_venda(
+                ch,
+                payload,
+                user,
+                loja_id,
+                exigir_pagamentos=True,
+                vincular_grant_ao_checkout=False,
+            )
             res_venda = db.registrar_venda_detalhada(
-                itens_venda,
-                float(resumo["subtotal_d"]),
-                float(resumo["desconto_geral_d"]),
-                cliente_nome,
-                forma_pgto_str,
+                prep["itens_venda"],
+                float(prep["resumo"]["subtotal_d"]),
+                float(prep["resumo"]["desconto_geral_d"]),
+                prep["cliente_nome"],
+                prep["forma_pgto_str"],
                 vendedor=str(payload.get("vendedor") or "").strip(),
-                formas_usadas=formas_db,
+                formas_usadas=prep["formas_db"],
                 usuario_id=uid,
                 loja_id=loja_id,
                 registrar_entrada=True,
                 transacao_id=tx_id,
-                fiado_info=fiado_info,
+                fiado_info=prep["fiado_info"],
                 pagamentos_mp_registros=tef_aprovados or None,
             )
-        except Exception as exc_db:
-            res_venda = (False, str(exc_db))
-
-        if isinstance(res_venda, tuple) and not res_venda[0]:
-            err_msg = str(res_venda[1])
+            if isinstance(res_venda, tuple) and not res_venda[0]:
+                raise ValueError(str(res_venda[1]))
+        except Exception as exc_falha:
             if tef_aprovados:
-                err_msg = self._estornar_tef_aprovados(tef_aprovados, tx_id, err_msg, uid)
-            raise ValueError(err_msg)
+                with self._lock:
+                    ch["tef_aprovados"] = []
+                    ch["invalidado"] = True
+                err_msg = self._estornar_tef_aprovados(
+                    tef_aprovados, tx_id, str(exc_falha), uid, loja_id=loja_id
+                )
+                raise ValueError(err_msg) from None
+            raise
+
+        with self._lock:
+            ch["tef_aprovados"] = []
+
+        resumo = prep["resumo"]
+        total_d = prep["total_d"]
+        troco_d = prep["troco_d"]
+        cliente_nome = prep["cliente_nome"]
+        itens_nota = prep["itens_nota"]
+        forma_pgto_str = prep["forma_pgto_str"]
 
         venda_ids = res_venda[1] if isinstance(res_venda, tuple) else []
         venda_id = int(venda_ids[0]) if venda_ids else None

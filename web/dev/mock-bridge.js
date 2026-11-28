@@ -517,7 +517,7 @@ window.pywebview = {
     async pdv_iniciar_checkout() {
       const err = guardarSimulado("vender"); if (err) return err;
       const cid = `chk-dev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      checkoutsPdv.set(cid, { checkout_id: cid, finalized: null, tefAprovados: [] });
+      checkoutsPdv.set(cid, { checkout_id: cid, finalized: null, invalidado: false, tefAprovados: [] });
       return ok({ checkout_id: cid, expira_em_segundos: 900 });
     },
     async pdv_gerar_pix_pdv(checkoutId, valor) {
@@ -535,11 +535,23 @@ window.pywebview = {
         aviso: offline ? "Mercado Pago offline — QR PIX estático com valor gerado." : "",
       });
     },
-    async pdv_iniciar_tef_point(checkoutId, valor) {
+    async pdv_iniciar_tef_point(checkoutId, valor, tipoCartao = "credit_card", parcelas = 1, _poll = 1.0, _to = null, dadosVenda = null) {
       const err = guardarSimulado("vender"); if (err) return err;
-      const jobId = `tef-job-${Date.now()}`;
+      if (!caixaAtual) return fail("INVALID_INPUT", "Abra o caixa para vender.");
       const ch = checkoutsPdv.get(checkoutId);
-      const valStr = Number(String(valor || "0").replace(",", ".")).toFixed(2);
+      if (!ch || ch.invalidado) return fail("INVALID_INPUT", "Checkout inválido ou expirado.");
+      if (typeof valor === "number" && !Number.isInteger(valor)) return fail("INVALID_INPUT", "'valor' deve ser enviado como texto decimal.");
+      const valNum = Number(String(valor || "").replace(",", "."));
+      if (!Number.isFinite(valNum) || valNum <= 0) return fail("INVALID_INPUT", "'valor' deve ser maior que zero.");
+      if (dadosVenda && typeof dadosVenda === "object") {
+        if (!Array.isArray(dadosVenda.itens) || !dadosVenda.itens.length) return fail("INVALID_INPUT", "Carrinho vazio.");
+        const totRes = calcularTotaisMock(dadosVenda.itens, dadosVenda.desconto, dadosVenda.tipo_desconto);
+        if (totRes.exige_supervisor_desconto && !temChave("ver_config") && !dadosVenda.grant_desconto_id) {
+          return fail("PERMISSION_DENIED", "Autorização de supervisor obrigatória para esta operação.");
+        }
+      }
+      const jobId = `tef-job-${Date.now()}`;
+      const valStr = valNum.toFixed(2);
       const tefEntry = { cancelled: false, timers: [] };
       tefTimersPdv.set(jobId, tefEntry);
 
@@ -575,17 +587,76 @@ window.pywebview = {
     async pdv_finalizar_venda(payload) {
       const err = guardarSimulado("vender"); if (err) return err;
       if (!caixaAtual) return fail("INVALID_INPUT", "Abra o caixa para vender.");
+      if (!payload || typeof payload !== "object") return fail("INVALID_INPUT", "Payload da venda inválido.");
       const ch = checkoutsPdv.get(payload.checkout_id);
       if (!ch) return fail("INVALID_INPUT", "Checkout inválido ou expirado.");
+      if (ch.invalidado) return fail("INVALID_INPUT", "Checkout invalidado após estorno. Inicie um novo checkout.");
       if (ch.finalized) return ok({ ...ch.finalized, idempotente: true });
+      if (!Array.isArray(payload.itens) || !payload.itens.length) return fail("INVALID_INPUT", "Carrinho vazio.");
+      for (const it of payload.itens) {
+        if (!it || !it.id || !it.nome) return fail("INVALID_INPUT", "Item inválido no carrinho.");
+        if (typeof it.qtd === "number" && !Number.isInteger(it.qtd)) return fail("INVALID_INPUT", "'qtd' deve ser texto decimal.");
+        if (typeof it.preco === "number" && !Number.isInteger(it.preco)) return fail("INVALID_INPUT", "'preco' deve ser texto decimal.");
+        if (!(Number(String(it.qtd).replace(",", ".")) > 0) || !(Number(String(it.preco).replace(",", ".")) > 0)) {
+          return fail("INVALID_INPUT", "Quantidade e preço devem ser maiores que zero.");
+        }
+      }
 
       const totRes = calcularTotaisMock(payload.itens, payload.desconto, payload.tipo_desconto);
       if (totRes.exige_supervisor_desconto && !temChave("ver_config") && !payload.grant_desconto_id) {
         return fail("PERMISSION_DENIED", "Autorização de supervisor obrigatória para desconto.");
       }
+      if (!Array.isArray(payload.pagamentos) || !payload.pagamentos.length) {
+        return fail("INVALID_INPUT", "Informe ao menos uma forma de pagamento.");
+      }
       const totalCents = Math.round(Number(totRes.total) * 100);
-      const recCents = payload.valor_recebido_dinheiro ? Math.round(Number(String(payload.valor_recebido_dinheiro).replace(",", ".")) * 100) : totalCents;
-      const trocoStr = (Math.max(0, recCents - totalCents) / 100).toFixed(2);
+      let somaCents = 0;
+      let outrosCents = 0;
+      let hasDin = false;
+      for (const p of payload.pagamentos) {
+        if (!p || !p.forma) return fail("INVALID_INPUT", "Forma de pagamento inválida.");
+        const vC = (p.valor === null || p.valor === undefined || String(p.valor).trim() === "") && payload.pagamentos.length === 1
+          ? totalCents
+          : Math.round(Number(String(p.valor).replace(",", ".")) * 100);
+        if (!Number.isFinite(vC) || vC <= 0) return fail("INVALID_INPUT", `Valor inválido em pagamento(${p.forma}).`);
+        somaCents += vC;
+        if (p.forma === "Dinheiro") hasDin = true;
+        else outrosCents += vC;
+      }
+      if (somaCents < totalCents) {
+        const falta = ((totalCents - somaCents) / 100).toFixed(2);
+        return fail("INVALID_INPUT", `Valor pago insuficiente. Faltam R$ ${falta}.`);
+      }
+      const clienteNome = String(payload.cliente || "Consumidor Final").trim() || "Consumidor Final";
+      if (payload.pagamentos.some((p) => p.forma === "Fiado") && clienteNome === "Consumidor Final") {
+        return fail("INVALID_INPUT", "Cliente obrigatório para venda fiado.");
+      }
+      const esperadoDinCents = Math.max(0, totalCents - outrosCents);
+      let trocoCents = 0;
+      if (hasDin && payload.valor_recebido_dinheiro !== null && payload.valor_recebido_dinheiro !== undefined) {
+        if (typeof payload.valor_recebido_dinheiro === "number" && !Number.isInteger(payload.valor_recebido_dinheiro)) {
+          return fail("INVALID_INPUT", "'valor_recebido_dinheiro' deve ser texto decimal.");
+        }
+        const vrStr = String(payload.valor_recebido_dinheiro).trim();
+        if (vrStr === "") return fail("INVALID_INPUT", "Informe um valor recebido em dinheiro válido ou envie null.");
+        const recCents = Math.round(Number(vrStr.replace(",", ".")) * 100);
+        if (!Number.isFinite(recCents) || recCents < 0) return fail("INVALID_INPUT", "Valor recebido em dinheiro inválido.");
+        if (recCents < esperadoDinCents) {
+          return fail("INVALID_INPUT", "Valor recebido em dinheiro menor que o total a pagar em dinheiro.");
+        }
+        trocoCents = Math.max(0, recCents - esperadoDinCents);
+      }
+      if (ch.tefAprovados.length && previewCfg.tefMode === "estorno_pendente") {
+        ch.invalidado = true;
+        ch.tefAprovados = [];
+        emitMock("tef_estorno_pendente", {
+          transacao_id: "tx-est-pend",
+          pendencias: [{ nsu: "NSU-DEV", valor: (totalCents / 100).toFixed(2) }],
+          mensagem: "Estorno pendente — não refaça a cobrança; acompanhe em Alertas",
+        });
+        return fail("INVALID_INPUT", "Erro ao gravar venda e falha no estorno TEF (estorno manual necessário): NSU-DEV");
+      }
+      const trocoStr = (trocoCents / 100).toFixed(2);
       const vid = proximoVendaId++;
       const txId = `txdev${vid}`;
       const pendente = Boolean(payload.emitir_nfce && previewCfg.nfceMode === "pendente");
