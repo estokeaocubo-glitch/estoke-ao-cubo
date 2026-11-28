@@ -407,6 +407,7 @@ class EstokeBridge:
         from bridge.app_bridge import AppBridge
         from bridge.auth_bridge import AuthBridge
         from bridge.dashboard_bridge import DashboardBridge
+        from bridge.jobs import JobRunner
 
         if db is None:
             import database
@@ -418,6 +419,7 @@ class EstokeBridge:
         self._config = config_module
         self._session = BridgeSession()
         self._events = EventDispatcher()
+        self._jobs = JobRunner(self._events, self._session, max_workers=4)
         self._window = None
         self._update_fetcher = update_fetcher
         self._on_session_started_externo = on_session_started
@@ -441,6 +443,7 @@ class EstokeBridge:
         self._events.bind_window(window)
 
     def _shutdown(self) -> None:
+        self._jobs.parar(timeout=5.0, reiniciar=False)
         self._dash._shutdown()
         self._events.close()
 

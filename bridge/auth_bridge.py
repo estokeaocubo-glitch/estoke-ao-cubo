@@ -106,6 +106,7 @@ class AuthBridge:
         return sessao
 
     def logout(self) -> dict:
+        self._root._jobs.parar(timeout=5.0, reiniciar=True)
         self._root._db.set_current_user(None)
         self._root._session.clear()
         self._root._events.emit("session_changed", {"autenticado": False})

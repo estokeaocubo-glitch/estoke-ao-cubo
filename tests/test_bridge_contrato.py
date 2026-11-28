@@ -253,3 +253,114 @@ class TestGrantsSupervisor:
         assert auth_ger["approved"] is True
         assert auth_ger["isento"] is True
         assert auth_ger["supervisor_perfil"] == "gerente"
+
+
+class TestJobRunner:
+    def test_iniciar_retorna_imediato_emite_job_done_e_herda_sessao(self, bridge, isolated_db):
+        import threading
+        import time
+        from bridge.jobs import get_current_job
+
+        loja2 = isolated_db.adicionar_loja("Loja Job")
+        _ok(bridge.login(ADMIN_LOGIN, ADMIN_SENHA))
+        _ok(bridge.set_loja_ativa(loja2))
+
+        liberado = threading.Event()
+        capturado = {}
+
+        def tarefa_lenta(arg_x):
+            ctx = get_current_job()
+            capturado["usuario"] = dict(ctx.usuario) if ctx and ctx.usuario else None
+            capturado["loja_ativa_id"] = ctx.loja_ativa_id if ctx else None
+            ctx.emit_progress({"etapa": 1})
+            liberado.wait(timeout=2.0)
+            return {"resultado": arg_x * 2}
+
+        t0 = time.perf_counter()
+        job_id = bridge._jobs.iniciar("tarefa_teste", tarefa_lenta, 21)
+        duracao_ms = (time.perf_counter() - t0) * 1000.0
+        assert isinstance(job_id, str) and len(job_id) >= 8
+        assert duracao_ms < 50.0, f"iniciar() bloqueou por {duracao_ms:.1f} ms"
+
+        liberado.set()
+        prazo = time.monotonic() + 2.0
+        while not any(ev == "job_done" for ev, _ in bridge._events.history) and time.monotonic() < prazo:
+            time.sleep(0.01)
+
+        eventos = list(bridge._events.history)
+        progs = [p for ev, p in eventos if ev == "job_progress" and p["job_id"] == job_id]
+        dones = [p for ev, p in eventos if ev == "job_done" and p["job_id"] == job_id]
+        assert len(progs) == 1 and progs[0]["data"] == {"etapa": 1}
+        assert len(dones) == 1
+        assert dones[0]["ok"] is True
+        assert dones[0]["data"] == {"resultado": 42}
+        assert dones[0]["error"] is None
+        assert capturado["loja_ativa_id"] == loja2
+        assert capturado["usuario"]["perfil"] == "admin"
+
+    def test_excecao_no_job_emite_job_failed_sem_stacktrace(self, bridge):
+        import time
+
+        def tarefa_que_quebra():
+            raise RuntimeError("C:\\segredo\\token_super_privado.txt falha interna")
+
+        job_id = bridge._jobs.iniciar("tarefa_erro", tarefa_que_quebra)
+        prazo = time.monotonic() + 2.0
+        while not any(ev == "job_failed" for ev, _ in bridge._events.history) and time.monotonic() < prazo:
+            time.sleep(0.01)
+
+        falhas = [p for ev, p in bridge._events.history if ev == "job_failed" and p["job_id"] == job_id]
+        assert len(falhas) == 1
+        assert falhas[0]["ok"] is False
+        assert falhas[0]["error"]["code"] == "INTERNAL_ERROR"
+        assert falhas[0]["error"]["message"] == "Erro interno. Consulte o log."
+        assert "Traceback" not in str(falhas[0])
+        assert "token_super_privado" not in str(falhas[0])
+
+    def test_logout_e_shutdown_drenam_jobs_antes_de_fechar_banco(self, isolated_db):
+        import threading
+        import time
+
+        b = EstokeBridge(db=isolated_db, update_fetcher=_fetcher_offline)
+        _ok(b.login(ADMIN_LOGIN, ADMIN_SENHA))
+
+        iniciado = threading.Event()
+        escritas = []
+
+        def job_que_escreve_no_banco():
+            from bridge.jobs import get_current_job
+
+            ctx = get_current_job()
+            iniciado.set()
+            # Simula trabalho cooperativo antes de escrever no banco
+            ctx.cancel_event.wait(timeout=0.15)
+            # Se DB já tivesse sido fechado antes da drenagem, esta escrita falharia
+            b._db.adicionar_meta("Meta Do Job", "", "Pendente", None)
+            escritas.append("ok")
+            return True
+
+        b._jobs.iniciar("job_logout", job_que_escreve_no_banco)
+        assert iniciado.wait(timeout=1.0)
+        _ok(b.logout())
+        assert escritas == ["ok"]
+        assert b._jobs.ativos_count() == 0
+
+        # Novo login após logout reutiliza pool reiniciado; _shutdown drena antes de db.close()
+        _ok(b.login(ADMIN_LOGIN, ADMIN_SENHA))
+        iniciado2 = threading.Event()
+        apos_close = []
+
+        def job_shutdown():
+            iniciado2.set()
+            time.sleep(0.08)
+            apos_close.append("escrito_antes_close")
+            b._db.adicionar_meta("Meta Pre Shutdown", "", "Pendente", None)
+
+        b._jobs.iniciar("job_shutdown", job_shutdown)
+        assert iniciado2.wait(timeout=1.0)
+        b._shutdown()
+        isolated_db.close()
+        assert apos_close == ["escrito_antes_close"]
+        # Após _shutdown, novos jobs são recusados
+        with pytest.raises(Exception):
+            b._jobs.iniciar("pos_shutdown", lambda: None)
