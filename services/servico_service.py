@@ -179,6 +179,7 @@ class ServicoService:
         desconto: float = 0.0,
         observacao: str = "",
         loja_id: int | None = None,
+        pagamentos: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Delega fechamento de comanda para RestauranteService (compatibilidade L2)."""
         from services.restaurante_service import RestauranteService
@@ -190,6 +191,7 @@ class ServicoService:
             desconto=desconto,
             observacao=observacao,
             loja_id=loja_id,
+            pagamentos=pagamentos,
         )
 
     def dividir_conta(self, comanda_id: int, num_pessoas: int) -> dict[str, Any]:
