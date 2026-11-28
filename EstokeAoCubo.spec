@@ -28,6 +28,7 @@ except Exception:
 datas = [
     ("icon", "icon"),
 ]
+# Harness de desenvolvimento (web/dev) nunca deve ser incluído nos builds de produção (datas).
 for _doc_file in ("GUIA_DO_USUARIO.txt", "PLANILHA_PADRAO_ITENS.csv", "TERMOS_DE_USO.txt", ".env.exemplo", "README.md"):
     _doc_path = os.path.join("dist_package", _doc_file)
     if os.path.exists(_doc_path):

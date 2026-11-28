@@ -14,7 +14,7 @@ import urllib.request
 
 import pytest
 
-from bridge import EstokeBridge, publico, requer_permissao, safe_call
+from bridge import EstokeBridge, publico, requer_login, requer_permissao, safe_call
 from database import Database
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
@@ -85,11 +85,11 @@ class TestIntrospeccaoEContratoDecoradores:
             modo = getattr(attr, "_bridge_access", None)
             if modo is None:
                 sem_decorador.append(nome)
-            elif modo not in {"publico", "protegido"}:
+            elif modo not in {"publico", "autenticado", "protegido"}:
                 invalidos.append((nome, modo))
             elif modo == "protegido" and not getattr(attr, "_bridge_permissao", None):
                 invalidos.append((nome, "sem chave"))
-        assert not sem_decorador, f"Métodos sem @publico/@requer_permissao: {sem_decorador}"
+        assert not sem_decorador, f"Métodos sem @publico/@requer_login/@requer_permissao: {sem_decorador}"
         assert not invalidos, f"Metadados de permissão inválidos: {invalidos}"
 
     def test_metodo_novo_sem_decorador_falha_checagem(self):
@@ -99,7 +99,7 @@ class TestIntrospeccaoEContratoDecoradores:
                 return {"ok": 1}
 
         fn = getattr(BridgeSemDecorador, "endpoint_esquecido")
-        assert getattr(fn, "_bridge_access", None) not in {"publico", "protegido"}
+        assert getattr(fn, "_bridge_access", None) not in {"publico", "autenticado", "protegido"}
 
     def test_chave_desconhecida_em_requer_permissao_falha(self):
         with pytest.raises(ValueError):
@@ -164,6 +164,75 @@ class TestPermissoesPorMetodo:
         bridge._session._user["perfil"] = "sem_papel"
         _fail(bridge.get_resumo("hoje"), "PERMISSION_DENIED")
         _fail(bridge.list_lojas(), "PERMISSION_DENIED")
+
+    def test_get_sidebar_menu_exige_login_e_complete_first_access_nao_reconfigura(self, bridge, isolated_db):
+        _fail(bridge.get_sidebar_menu(), "NOT_AUTHENTICATED")
+        assert _ok(bridge.complete_first_access("variados", True)) == {"nicho": "variados"}
+        _fail(bridge.complete_first_access("oficina_mecanica", True), "PERMISSION_DENIED")
+
+        assert isolated_db.adicionar_usuario("Caixa Menu", "caixa_menu", SENHA_FORTE, perfil="caixa", loja_id=1)[0]
+        _ok(bridge.login("caixa_menu", SENHA_FORTE))
+        menu = _ok(bridge.get_sidebar_menu())
+        assert menu["nicho"] == "variados"
+
+    def test_rate_limit_supervisor_bloqueia_5_minutos_e_registra_sem_senha(self, bridge, isolated_db):
+        assert isolated_db.adicionar_usuario("Caixa RL", "caixa_rl", SENHA_FORTE, perfil="caixa", loja_id=1)[0]
+        assert isolated_db.adicionar_usuario("Gerente RL", "gerente_rl", SENHA_FORTE, perfil="gerente", loja_id=1)[0]
+
+        relogio = [5000.0]
+        bridge._session._clock = lambda: relogio[0]
+        _ok(bridge.login("caixa_rl", SENHA_FORTE))
+
+        senha_errada = "SenhaErrada@999"
+        for i in range(4):
+            err = _fail(bridge.autorizar_supervisor("gerente_rl", senha_errada, "sangria"), "PERMISSION_DENIED")
+            assert "Credenciais" in err["message"], f"Tentativa {i + 1}: {err}"
+
+        # 5ª falha aciona bloqueio imediatamente
+        err5 = _fail(bridge.autorizar_supervisor("gerente_rl", senha_errada, "sangria"), "PERMISSION_DENIED")
+        assert err5["message"] == "Muitas tentativas. Aguarde alguns minutos."
+
+        # 6ª tentativa mesmo com senha CERTA segue bloqueada dentro dos 5 min
+        err6 = _fail(bridge.autorizar_supervisor("gerente_rl", SENHA_FORTE, "sangria"), "PERMISSION_DENIED")
+        assert err6["message"] == "Muitas tentativas. Aguarde alguns minutos."
+
+        # Auditoria registrou as 5 falhas sem expor a senha
+        falhas = isolated_db.conn.execute(
+            "SELECT detalhe, depois_json FROM historico WHERE acao = 'Falha Autorização Supervisor' ORDER BY id ASC"
+        ).fetchall()
+        assert len(falhas) == 5
+        assert all(senha_errada not in f"{row[0]} {row[1]}" for row in falhas)
+
+        # Após 5 minutos (+301s), desbloqueia e aceita senha correta
+        relogio[0] += 301.0
+        res_ok = _ok(bridge.autorizar_supervisor("gerente_rl", SENHA_FORTE, "sangria", {"valor": "50.00"}))
+        assert set(res_ok) == {"grant_id"}
+
+    def test_sanitizacao_recursiva_em_dicts_e_listas_aninhados(self, bridge, isolated_db, caplog):
+        loja2 = isolated_db.adicionar_loja("Filial Aninhada")
+        _ok(bridge.login(ADMIN_LOGIN, ADMIN_SENHA))
+        payload_aninhado = {
+            "itens": [{"id": 1, "usuario_id": 999, "loja_id": loja2}, [{"operador": "invasor", "qtd": 2}]],
+            "meta": {"operador_id": 888, "user_id": 777, "valor": "15.00"},
+        }
+        with caplog.at_level(logging.WARNING, logger="EstokeAoCubo.bridge"):
+            res = bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, "sangria", payload_aninhado)
+        gid = _ok(res)["grant_id"]
+        ctx_salvo = bridge._session._grants[gid]["contexto"]
+        assert "usuario_id" not in str(ctx_salvo)
+        assert "loja_id" not in str(ctx_salvo)
+        assert "operador" not in str(ctx_salvo)
+        assert "user_id" not in str(ctx_salvo)
+        assert ctx_salvo["itens"][0] == {"id": 1}
+        assert ctx_salvo["itens"][1][0] == {"qtd": 2}
+        assert any("ignorado(s)" in rec.message for rec in caplog.records)
+
+    def test_harness_dev_fora_do_spec(self):
+        spec = (RAIZ / "EstokeAoCubo.spec").read_text(encoding="utf-8")
+        # Nenhuma tupla em datas deve incluir web/dev
+        assert '(\"web/dev\"' not in spec and "('web/dev'" not in spec
+        assert (RAIZ / "web" / "dev" / "preview.html").is_file()
+        assert (RAIZ / "web" / "dev" / "mock-bridge.js").is_file()
 
     def test_campos_de_sessao_no_payload_sao_ignorados(self, bridge, isolated_db, caplog):
         loja2 = isolated_db.adicionar_loja("Filial Secundária")

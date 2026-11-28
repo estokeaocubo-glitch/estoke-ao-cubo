@@ -247,7 +247,7 @@ class TestAsyncDrawer:
 
             def abrir_gaveta(self):
                 thread_execucao["name"] = threading.current_thread().name
-                time.sleep(0.35)
+                time.sleep(2.0)
                 executado.set()
                 return True
 
@@ -257,6 +257,8 @@ class TestAsyncDrawer:
         duracao = time.monotonic() - inicio
 
         assert retorno is True
-        assert duracao < 0.2, f"abrir_gaveta bloqueou a thread chamadora por {duracao:.3f}s"
-        assert executado.wait(timeout=3.0), "Worker do PrintQueueManager não executou abrir_gaveta"
+        # Retorno assíncrono não espera os 2s do hardware (folga ampla contra carga de CPU)
+        assert duracao < 1.0, f"abrir_gaveta bloqueou a thread chamadora por {duracao:.3f}s"
+        assert not executado.is_set(), "abrir_gaveta executou de forma síncrona"
+        assert executado.wait(timeout=4.0), "Worker do PrintQueueManager não executou abrir_gaveta"
         assert thread_execucao.get("name") == "PrintQueueManagerThread"

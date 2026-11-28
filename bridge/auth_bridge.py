@@ -76,7 +76,7 @@ class AuthBridge:
             raise ValueError("É preciso aceitar os Termos de Uso para continuar.")
         cfg_mod = self._root._config
         if cfg_mod.get_business_type() is not None:
-            raise BridgeError("ALREADY_CONFIGURED", "O primeiro acesso já foi concluído.")
+            raise PermissionError("O primeiro acesso já foi concluído.")
         chave = str(nicho or "").strip()
         validos = {n["key"] for n in self._nicho_service().listar_nichos()}
         if chave not in validos:
@@ -131,7 +131,10 @@ class AuthBridge:
         motivo: str = "",
         exigir_motivo: Any = False,
     ) -> dict:
-        self._root._session.require_user()
+        session = self._root._session
+        user = session.require_user()
+        session.verificar_bloqueio_supervisor()
+
         acao_limpa = str(acao or "").strip()
         if not acao_limpa:
             raise ValueError("Ação não informada.")
@@ -151,8 +154,27 @@ class AuthBridge:
         elif contexto is not None:
             raise ValueError("Contexto da autorização deve ser um objeto JSON.")
 
-        resultado = self._auth_service().autorizar_supervisor(
-            login, senha, acao_limpa, motivo=motivo_eff, exigir_motivo=exigir_eff
-        )
-        grant_id = self._root._session.criar_grant(acao_limpa, resultado, contexto=ctx_dict)
+        try:
+            resultado = self._auth_service().autorizar_supervisor(
+                login, senha, acao_limpa, motivo=motivo_eff, exigir_motivo=exigir_eff
+            )
+        except PermissionError:
+            falhas, bloqueado = session.registrar_falha_supervisor()
+            login_limpo = str(login or "").strip()
+            try:
+                self._root._db.registrar_alteracao(
+                    "Falha Autorização Supervisor",
+                    f"Ação '{acao_limpa}' | Login '{login_limpo}' | Tentativa {falhas}",
+                    usuario_id=user.get("id"),
+                    entidade="autorizacao",
+                    depois={"acao": acao_limpa, "login_informado": login_limpo, "tentativas": falhas, "bloqueado": bloqueado},
+                )
+            except Exception:
+                logger.warning("Falha ao registrar auditoria de tentativa de supervisor.")
+            if bloqueado:
+                raise PermissionError("Muitas tentativas. Aguarde alguns minutos.") from None
+            raise
+
+        session.limpar_falhas_supervisor()
+        grant_id = session.criar_grant(acao_limpa, resultado, contexto=ctx_dict)
         return {"grant_id": grant_id}

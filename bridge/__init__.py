@@ -33,6 +33,7 @@ __all__ = [
     "envelope_fail",
     "envelope_ok",
     "publico",
+    "requer_login",
     "requer_permissao",
     "safe_call",
     "to_jsonable",
@@ -40,6 +41,8 @@ __all__ = [
 
 PERFIS_MULTI_LOJA = frozenset({"admin", "gerente"})
 GRANT_TTL_SEGUNDOS = 60.0
+SUPERVISOR_MAX_FALHAS = 5
+SUPERVISOR_BLOQUEIO_SEGUNDOS = 300.0
 _CAMPOS_SESSAO_PROIBIDOS = frozenset({"usuario_id", "loja_id", "operador", "operador_id", "user_id"})
 _CHAVES_TETO_GRANT = frozenset({"valor", "desconto", "desconto_pct", "limite", "total"})
 
@@ -180,6 +183,19 @@ def publico(func: Callable[..., Any]) -> Callable[..., Any]:
     return func
 
 
+def requer_login(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Exige apenas sessão autenticada (sem chave RBAC específica)."""
+
+    @functools.wraps(func)
+    def _wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        self._session.require_user()
+        return func(self, *args, **kwargs)
+
+    _wrapper._bridge_access = "autenticado"
+    _wrapper._bridge_permissao = None
+    return _wrapper
+
+
 def requer_permissao(chave: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Exige sessão autenticada e permissão ``chave`` via ``AuthService.tem_permissao``."""
     from services.auth_service import AuthService, CHAVES_PERMISSAO_VALIDAS
@@ -255,18 +271,53 @@ class BridgeSession:
         self._fullscreen = False
         self._clock = clock
         self._grants: dict[str, dict[str, Any]] = {}
+        self._sup_falhas = 0
+        self._sup_bloqueado_ate = 0.0
 
     def start(self, user: dict) -> None:
         with self._lock:
             self._user = dict(user)
             self._loja_ativa_id = int(user.get("loja_id") or 1)
             self._grants.clear()
+            self._sup_falhas = 0
+            self._sup_bloqueado_ate = 0.0
 
     def clear(self) -> None:
         with self._lock:
             self._user = None
             self._loja_ativa_id = None
             self._grants.clear()
+            self._sup_falhas = 0
+            self._sup_bloqueado_ate = 0.0
+
+    def verificar_bloqueio_supervisor(self) -> None:
+        """Bloqueia novas tentativas por 5 minutos após 5 falhas na sessão."""
+        with self._lock:
+            agora = float(self._clock())
+            if self._sup_bloqueado_ate > 0.0:
+                if agora < self._sup_bloqueado_ate:
+                    raise PermissionError("Muitas tentativas. Aguarde alguns minutos.")
+                # Desbloqueia automaticamente após janela de 5 min
+                self._sup_falhas = 0
+                self._sup_bloqueado_ate = 0.0
+
+    def registrar_falha_supervisor(self) -> tuple[int, bool]:
+        """Incrementa falhas de supervisor na sessão e ativa bloqueio na 5ª falha."""
+        with self._lock:
+            agora = float(self._clock())
+            if self._sup_bloqueado_ate > 0.0 and agora >= self._sup_bloqueado_ate:
+                self._sup_falhas = 0
+                self._sup_bloqueado_ate = 0.0
+            self._sup_falhas += 1
+            bloqueado = self._sup_falhas >= SUPERVISOR_MAX_FALHAS
+            if bloqueado:
+                self._sup_bloqueado_ate = agora + SUPERVISOR_BLOQUEIO_SEGUNDOS
+            return self._sup_falhas, bloqueado
+
+    def limpar_falhas_supervisor(self) -> None:
+        with self._lock:
+            self._sup_falhas = 0
+            self._sup_bloqueado_ate = 0.0
 
     def criar_grant(
         self,
@@ -485,7 +536,7 @@ class EstokeBridge:
         return self._app.toggle_fullscreen()
 
     @safe_call
-    @publico
+    @requer_login
     def get_sidebar_menu(self) -> dict:
         return self._app.get_sidebar_menu()
 

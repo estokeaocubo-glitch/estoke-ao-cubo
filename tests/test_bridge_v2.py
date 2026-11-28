@@ -298,7 +298,7 @@ class TestNichos:
         boot = _ok(bridge.get_bootstrap())
         assert boot["first_access_required"] is False
         assert boot["nicho_info"]["key"] == "pet_shop_agro"
-        _fail(bridge.complete_first_access("varejo", True), "ALREADY_CONFIGURED")
+        _fail(bridge.complete_first_access("varejo", True), "PERMISSION_DENIED")
 
     @pytest.mark.parametrize("nicho", [n["key"] for n in NichoService().listar_nichos()])
     def test_menu_por_nicho(self, bridge, nicho):
@@ -325,10 +325,8 @@ class TestNichos:
         assert [t["texto"] for t in menu["topbar"]] == list(TOPBAR_BOTOES)
         assert [t["id"] for t in menu["topbar"]] == ["adicionar", "vender", "servico", "lista", "relatorio", "dre"]
 
-    def test_menu_sem_login_nao_permite_nada(self, bridge):
-        menu = _ok(bridge.get_sidebar_menu())
-        assert not any(i["permitido"] for s in menu["secoes"] for i in s["itens"])
-        assert not any(t["permitido"] for t in menu["topbar"])
+    def test_menu_sem_login_exige_autenticacao(self, bridge):
+        _fail(bridge.get_sidebar_menu(), "NOT_AUTHENTICATED")
 
     def test_menu_vendedor_respeita_rbac(self, bridge, isolated_db):
         ok, msg = isolated_db.adicionar_usuario("Vend", "vend2", SENHA_FORTE, perfil="vendedor", loja_id=1)

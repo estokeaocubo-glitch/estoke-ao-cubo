@@ -32,36 +32,6 @@ from services.relatorio_service import RelatorioService
 from views.pdv_view import PDVDialog
 
 
-class _DummyApp(ctk.CTk):
-    """App headless mínimo para instanciar o PDVDialog em testes."""
-
-    def __init__(self, db=None):
-        super().__init__()
-        self.withdraw()
-        self.db = db
-        self.current_user = {"id": 1, "nome": "Operador PDV", "perfil": "admin", "loja_id": 1}
-        self.business_type = "variados"
-        self._pdv_dialog = None
-        self.carrinho = []
-        self._ultimo_cupom = None
-        self.notifier = None
-        self.fiscal_service = None
-        self.outbox_service = None
-        self.dashboard_refreshed = False
-
-    def check_trial_limits(self, *_args, **_kwargs):
-        return False
-
-    def refresh_dashboard(self):
-        self.dashboard_refreshed = True
-
-    def _exigir_supervisor(self, *_args, **_kwargs):
-        return True
-
-    def reimprimir_ultimo_cupom(self, **_kwargs):
-        return True
-
-
 class _FakeEntry:
     def __init__(self, value: str = ""):
         self._val = value
@@ -101,15 +71,9 @@ def _make_pgto_item(forma: str, valor: str = "") -> dict:
 
 
 @pytest.fixture(scope="module")
-def shared_app():
-    app = _DummyApp(None)
-    try:
-        yield app
-    finally:
-        try:
-            app.destroy()
-        except Exception:
-            pass
+def shared_app(tk_session_root):
+    tk_session_root.reset_state(user_name="Operador PDV")
+    return tk_session_root
 
 
 @pytest.fixture

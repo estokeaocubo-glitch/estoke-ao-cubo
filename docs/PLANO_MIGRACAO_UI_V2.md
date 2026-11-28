@@ -71,6 +71,11 @@ app_desktop.py (janela PyWebView + workers em background)
 
 - `bridge/pdv_bridge.py` delegando ao fluxo de venda existente (`finalizar_venda`, TEF simulado nos
   testes, NFC-e via `FiscalService`, antifraude e autorização de supervisor).
+- Ajustes aprovados para a parte 2 (PDV): `pdv_iniciar_checkout()` → `checkout_id` de uso único
+  exigido por TEF e `finalizar`; grant de desconto amarrado ao hash do carrinho e ao subtotal;
+  logout/fechamento bloqueado com TEF ativo até cancelar a intenção; QR PIX em SVG gerado no Python
+  (`qrcode`) e inserido como markup; scanner por câmera enviando frames reduzidos (≤ 4 fps) para
+  `HardwareService.decodificar_frame`; avaliar diário de checkout para reconciliação de TEF órfão.
 - Teclas: F2 (buscar produto), F4 (quantidade), F6 (desconto item), Shift+F6 (desconto total),
   F8 (cliente), F9 (forma de pagamento), F10 (finalizar), F11 (tela cheia), F12 (cancelar/supervisor).
 - Leitor de código de barras (keyboard wedge) e balança via serviços existentes.
