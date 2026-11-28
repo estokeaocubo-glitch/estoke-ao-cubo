@@ -9,6 +9,7 @@ import threading
 import functools
 import types
 import uuid
+import secrets
 import getpass
 import subprocess
 import hashlib
@@ -1523,13 +1524,15 @@ class Database:
         v_deb = valor_total if forma_pagamento == "Cartão Débito" else 0.0
         v_cred = valor_total if forma_pagamento == "Cartão Crédito" else 0.0
         v_fia = valor_total if forma_pagamento == "Fiado" else 0.0
+        token_recibo = secrets.token_urlsafe(16)
+        self.ultimo_token_recibo = token_recibo
         cursor.execute(
             """INSERT INTO vendas (
                 produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, caixa_id,
-                valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Concluída', 0.0, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Concluída', 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, caixa_id,
-             v_din, v_pix, v_deb, v_cred, v_fia, forma_pagamento, uuid.uuid4().hex[:12])
+             v_din, v_pix, v_deb, v_cred, v_fia, forma_pagamento, uuid.uuid4().hex[:12], token_recibo)
         )
         venda_id = cursor.lastrowid
         cursor.execute(
@@ -2881,11 +2884,13 @@ class Database:
                     (qtd_item, prod_id),
                 )
 
+            token_recibo = secrets.token_urlsafe(16)
+            self.ultimo_token_recibo = token_recibo
             cursor.execute(
                 """INSERT INTO vendas (
                     quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, vendedor, caixa_id,
-                    valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, loja_id
-                ) VALUES (?, ?, ?, ?, ?, ?, 'Concluída', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo, loja_id
+                ) VALUES (?, ?, ?, ?, ?, ?, 'Concluída', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     len(itens_lidos),
                     total_bruto_f,
@@ -2903,6 +2908,7 @@ class Database:
                     v_fia,
                     forma_pagamento,
                     uuid.uuid4().hex[:12],
+                    token_recibo,
                     loja_efetiva,
                 ),
             )
@@ -3641,10 +3647,17 @@ class Database:
 
             # Idempotência por transacao_id: reenvio não duplica venda, estoque nem caixa
             if tx_clean:
-                cursor.execute("SELECT id FROM vendas WHERE transacao_id = ? ORDER BY id ASC", (tx_clean,))
-                existing = [int(r[0]) for r in cursor.fetchall()]
-                if existing:
+                cursor.execute("SELECT id, token_recibo FROM vendas WHERE transacao_id = ? ORDER BY id ASC", (tx_clean,))
+                rows_ex = cursor.fetchall()
+                if rows_ex:
+                    existing = [int(r[0]) for r in rows_ex]
+                    tok_ex = next((r[1] for r in rows_ex if r[1]), None)
+                    if not tok_ex:
+                        tok_ex = secrets.token_urlsafe(16)
+                        cursor.execute("UPDATE vendas SET token_recibo = ? WHERE transacao_id = ?", (tok_ex, tx_clean))
+                        self.conn.commit()
                     self.ultima_transacao_id = tx_clean
+                    self.ultimo_token_recibo = tok_ex
                     return True, existing
 
             # Verificar se o caixa está aberto na loja ativa (priorizando o operador informado)
@@ -3800,7 +3813,9 @@ class Database:
             restante_desconto_d = desconto_d
             venda_ids = []
             transacao_id = tx_clean if tx_clean else uuid.uuid4().hex[:12]
+            token_recibo = secrets.token_urlsafe(16)
             self.ultima_transacao_id = transacao_id
+            self.ultimo_token_recibo = token_recibo
 
             cursor.execute("SAVEPOINT sp_registrar_venda")
             try:
@@ -3836,14 +3851,14 @@ class Database:
                     cursor.execute(
                         """INSERT INTO vendas (
                             produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, vendedor, caixa_id,
-                            valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, loja_id
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo, loja_id
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             produto_id_db, qtd, float(valor_item_d), data_venda, float(lucro_d), forma_pagamento, cliente, 'Concluída',
                             float(desconto_item_d), vendedor, caixa_id,
                             item_pagos['valor_dinheiro'], item_pagos['valor_pix'], item_pagos['valor_cartao_debito'],
                             item_pagos['valor_cartao_credito'], item_pagos['valor_fiado'],
-                            forma_pagamento, transacao_id, loja_id,
+                            forma_pagamento, transacao_id, token_recibo, loja_id,
                         )
                     )
                     v_id = cursor.lastrowid

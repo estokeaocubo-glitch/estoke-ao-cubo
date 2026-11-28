@@ -33,13 +33,6 @@ for _doc_file in ("GUIA_DO_USUARIO.txt", "PLANILHA_PADRAO_ITENS.csv", "TERMOS_DE
     if os.path.exists(_doc_path):
         datas.append((_doc_path, "."))
 
-# Templates/páginas HTML servidas pela API Flask local
-for _web_file in ("index.html", "live_scanner.html"):
-    for _cand in (_web_file, os.path.join("..", _web_file)):
-        if os.path.exists(_cand):
-            datas.append((_cand, "."))
-            break
-
 # Bundle raiz SSL CA (certifi) para HTTPS confiável em máquinas zeradas
 try:
     datas += collect_data_files("certifi")

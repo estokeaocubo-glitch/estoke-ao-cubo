@@ -83,22 +83,6 @@ class TestMercadoPagoIntegration(unittest.TestCase):
             self.assertTrue(len(res.get("qr_code", "")) > 10, "Deve retornar código Pix Copia e Cola válido.")
             self.assertTrue(len(res.get("payment_id", "")) > 0, "Deve retornar ID do pagamento.")
 
-    def test_04_validacao_site_html(self):
-        """Valida que o site index.html e live_scanner.html existem e contêm os componentes de pagamento."""
-        site_path = os.path.join(BASE_DIR, "..", "index.html")
-        scanner_path = os.path.join(BASE_DIR, "..", "live_scanner.html")
-        
-        self.assertTrue(os.path.exists(site_path), "index.html deve existir.")
-        self.assertTrue(os.path.exists(scanner_path), "live_scanner.html deve existir.")
-        
-        with open(site_path, "r", encoding="utf-8") as f:
-            conteudo_site = f.read()
-            self.assertIn("ESTOKE AO CUBO", conteudo_site)
-            self.assertIn("Mercado Pago", conteudo_site)
-            self.assertIn("thermal-paper", conteudo_site)
-            self.assertIn("barcode-svg", conteudo_site)
-            self.assertIn("/api/pagamento/pix", conteudo_site)
-
 
 if __name__ == "__main__":
     unittest.main()

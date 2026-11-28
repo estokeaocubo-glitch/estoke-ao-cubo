@@ -178,3 +178,232 @@ def test_migracao_v10_para_v11_backfill_e_idempotencia(db):
         [conn.execute(f"SELECT id, loja_id FROM {t} ORDER BY id").fetchall() for t in TABELAS_OPERACIONAIS_L6 + TABELAS_COMPARTILHADAS_L6],
     )
     assert snap_antes == snap_depois
+
+
+# ---------------------------------------------------------------------------
+# Commit 2: token_recibo, /recibo, pagamentos autenticados, rotas, CadastroService
+# ---------------------------------------------------------------------------
+
+
+def _criar_api_e_token(db):
+    from api_server import EstokeAPI
+
+    db.adicionar_usuario("Admin Teste", "adm_api", "SenhaSegura123!", "admin")
+    api = EstokeAPI(db, port=0)
+    api.app.config["TESTING"] = True
+    client = api.app.test_client()
+    resp = client.post("/api/login", json={"login": "adm_api", "senha": "SenhaSegura123!"})
+    assert resp.status_code == 200
+    token = resp.get_json()["token"]
+    return client, {"Authorization": f"Bearer {token}"}
+
+
+def _add_prod(db, nome, qtd, preco, preco_compra=0.0):
+    db.adicionar_produto(nome, qtd, preco, preco_compra=preco_compra)
+    row = db.conn.execute("SELECT id FROM produtos WHERE nome=? ORDER BY id DESC LIMIT 1", (nome,)).fetchone()
+    return int(row[0])
+
+
+def test_token_recibo_geracao_e_retry_idempotente(db):
+    p1 = _add_prod(db, "Café", 20, 15.0, preco_compra=7.0)
+    p2 = _add_prod(db, "Pão", 20, 8.5, preco_compra=3.0)
+    ok_cx, _ = db.abrir_caixa(100.0, "Teste", usuario_id=1, loja_id=1)
+    assert ok_cx
+
+    # 1) registrar_venda simples
+    db.registrar_venda(p1, 1, 15.0)
+    tok_simples = db.ultimo_token_recibo
+    assert _TOKEN_RE.fullmatch(tok_simples)
+    row_s = db.conn.execute("SELECT token_recibo FROM vendas WHERE produto_id=? ORDER BY id DESC LIMIT 1", (p1,)).fetchone()
+    assert row_s[0] == tok_simples
+
+    # 2) registrar_venda_detalhada multi-item + retry idempotente
+    itens = [
+        {"id": p1, "nome": "Café", "qtd": 2, "preco": 15.0},
+        {"id": p2, "nome": "Pão", "qtd": 1, "preco": 8.5},
+    ]
+    ok1, ids1 = db.registrar_venda_detalhada(itens, 38.5, 0.0, "Maria", "PIX", "", transacao_id="tx_idemp_8b")
+    assert ok1 and len(ids1) == 2
+    tok_det = db.ultimo_token_recibo
+    assert _TOKEN_RE.fullmatch(tok_det)
+    toks_db = {r[0] for r in db.conn.execute("SELECT token_recibo FROM vendas WHERE transacao_id='tx_idemp_8b'").fetchall()}
+    assert toks_db == {tok_det}
+
+    # Retry idempotente reutiliza exatamente o mesmo token sem duplicar linhas
+    ok2, ids2 = db.registrar_venda_detalhada(itens, 38.5, 0.0, "Maria", "PIX", "", transacao_id="tx_idemp_8b")
+    assert ok2 and ids2 == ids1
+    assert db.ultimo_token_recibo == tok_det
+
+    # 3) fechar_comanda também gera token_recibo
+    mesa_id = db.conn.execute("INSERT INTO mesas (numero, capacidade, status, area) VALUES (801, 4, 'livre', 'Salão')").lastrowid
+    com_id = db.abrir_comanda(mesa_id=mesa_id, cliente="João")
+    db.adicionar_item_comanda(com_id, p2, "Pão", 2, 8.5)
+    ok_f, _ = db.fechar_comanda(com_id, "Dinheiro")
+    assert ok_f
+    tok_com = db.ultimo_token_recibo
+    assert _TOKEN_RE.fullmatch(tok_com)
+    assert tok_com not in (tok_simples, tok_det)
+
+
+def test_recibo_token_e_bloqueio_enumeracao(db):
+    p1 = _add_prod(db, "Bolo", 10, 32.5, preco_compra=12.0)
+    db.abrir_caixa(50.0, "Cx", usuario_id=1, loja_id=1)
+    ok, ids = db.registrar_venda_detalhada(
+        [{"id": p1, "nome": "Bolo", "qtd": 2, "preco": 32.5}],
+        65.0,
+        0.0,
+        "Ana Recibo",
+        "PIX",
+        "",
+    )
+    assert ok
+    tok = db.ultimo_token_recibo
+    venda_id = ids[0]
+
+    client, _ = _criar_api_e_token(db)
+
+    r_ok = client.get(f"/recibo/{tok}")
+    assert r_ok.status_code == 200
+    body = r_ok.get_data(as_text=True)
+    assert "Bolo" in body
+    assert "Ana Recibo" in body
+
+    # ID numérico, formato inválido e token 22 chars inexistente -> 404 (sem fallback R$ 100)
+    assert client.get(f"/recibo/{venda_id}").status_code == 404
+    assert client.get("/recibo/1").status_code == 404
+    assert client.get("/recibo/token_curto").status_code == 404
+    assert client.get("/recibo/AAAAAAAAAAAAAAAAAAAAAA").status_code == 404
+
+
+def test_pagamentos_exigem_auth_decimal_e_parcelas(db, monkeypatch):
+    client, headers = _criar_api_e_token(db)
+
+    # Sem token -> 401
+    assert client.post("/api/pagamento/pix", json={"valor": 10.0}).status_code == 401
+    assert client.post("/api/pagamento/cartao", json={"token": "tok_card", "valor": 10.0}).status_code == 401
+
+    # Mock do serviço MercadoPago
+    chamadas = []
+
+    class FakeMP:
+        def criar_cobranca_pix(self, valor, **kwargs):
+            chamadas.append(("pix", valor, kwargs))
+            return {"sucesso": True, "payment_id": "123", "qr_code": "000201..."}
+
+        def processar_pagamento_cartao(self, token, valor, parcelas=1, **kwargs):
+            chamadas.append(("cartao", token, valor, parcelas, kwargs))
+            return {"sucesso": True, "status": "approved"}
+
+    import services.mercadopago_service as mp_mod
+    monkeypatch.setattr(mp_mod, "get_mercadopago_service", lambda: FakeMP())
+
+    # Valores inválidos -> 400
+    for invalido in (0, -5, "abc", "NaN", "Infinity", True, ""):
+        assert client.post("/api/pagamento/pix", headers=headers, json={"valor": invalido}).status_code == 400
+        assert (
+            client.post("/api/pagamento/cartao", headers=headers, json={"token": "t", "valor": invalido}).status_code
+            == 400
+        )
+
+    # Parcelas inválidas -> 400
+    for parc_inv in (0, -1, 13, 1.5, True, "abc"):
+        r = client.post(
+            "/api/pagamento/cartao",
+            headers=headers,
+            json={"token": "tok_card", "valor": "50.00", "parcelas": parc_inv},
+        )
+        assert r.status_code == 400
+
+    # Válidos com arredondamento ROUND_HALF_UP
+    r_pix = client.post("/api/pagamento/pix", headers=headers, json={"valor": "10.005"})
+    assert r_pix.status_code == 200
+    assert chamadas[0][0] == "pix" and chamadas[0][1] == pytest.approx(10.01)
+
+    r_card = client.post(
+        "/api/pagamento/cartao",
+        headers=headers,
+        json={"token": "tok_card", "valor": "120,345", "parcelas": 12},
+    )
+    assert r_card.status_code == 200
+    assert chamadas[1][0] == "cartao" and chamadas[1][2] == pytest.approx(120.35) and chamadas[1][3] == 12
+
+
+def test_rotas_mortas_removidas_e_raiz_minimalista(db):
+    client, _ = _criar_api_e_token(db)
+
+    r_root = client.get("/")
+    assert r_root.status_code == 200
+    assert r_root.get_json() == {"status": "ok"}
+
+    for rota in ("/loja", "/scanner", "/pdv-web"):
+        assert client.get(rota).status_code == 404
+
+    spec_path = os.path.join(os.path.dirname(__file__), "..", "EstokeAoCubo.spec")
+    with open(spec_path, "r", encoding="utf-8") as f:
+        spec_txt = f.read()
+    assert "index.html" not in spec_txt
+    assert "live_scanner.html" not in spec_txt
+
+
+def test_cadastro_service_protecoes_usuario(db):
+    from services.cadastro_service import CadastroService
+
+    svc = CadastroService(db)
+    # Banco nasce com o admin padrão 'admincentral' (único admin ativo inicial)
+    usuarios_ini = {u["login"]: u for u in svc.listar_usuarios()}
+    adm_padrao_id = int(usuarios_ini["admincentral"]["id"])
+
+    ok2, _ = svc.adicionar_usuario("Vendedor Um", "vend1", "Senha123!", perfil="vendedor")
+    assert ok2
+    vend1_id = int({u["login"]: u for u in svc.listar_usuarios()}["vend1"]["id"])
+
+    # (c) Perfil inválido -> ValueError
+    with pytest.raises(ValueError):
+        svc.adicionar_usuario("Invalido", "inv1", "Senha123!", perfil="superusuario")
+    with pytest.raises(ValueError):
+        svc.atualizar_usuario(vend1_id, "Vendedor Um", "root", True)
+
+    # (a) Último admin ativo não pode ser removido, desativado ou rebaixado
+    with pytest.raises(PermissionError):
+        svc.remover_usuario(adm_padrao_id)
+    with pytest.raises(PermissionError):
+        svc.atualizar_usuario(adm_padrao_id, "Administrador", "admin", False)
+    with pytest.raises(PermissionError):
+        svc.atualizar_usuario(adm_padrao_id, "Administrador", "gerente", True)
+
+    # Criando um segundo admin, torna possível remover/rebaixar outro, mas NÃO a si mesmo (b)
+    ok3, _ = svc.adicionar_usuario("Admin Dois", "adm2", "Senha123!", perfil="admin")
+    assert ok3
+    adm2_id = int({u["login"]: u for u in svc.listar_usuarios()}["adm2"]["id"])
+
+    with pytest.raises(PermissionError):
+        svc.remover_usuario(adm_padrao_id, operador_id=adm_padrao_id)
+    with pytest.raises(PermissionError):
+        svc.atualizar_usuario(adm_padrao_id, "Administrador", "admin", False, operador_id=adm_padrao_id)
+    with pytest.raises(PermissionError):
+        svc.atualizar_usuario(adm_padrao_id, "Administrador", "gerente", True, operador_id=adm_padrao_id)
+
+    # Admin padrão pode desativar Admin 2
+    svc.remover_usuario(adm2_id, operador_id=adm_padrao_id)
+    usuarios_pos = {u["login"]: u for u in svc.listar_usuarios()}
+    assert int(usuarios_pos["adm2"]["ativo"]) == 0
+
+
+def test_api_cadastros_via_service(db):
+    client, headers = _criar_api_e_token(db)
+
+    assert client.post("/api/clientes", headers=headers, json={"nome": "Cliente API", "contato": "11999"}).status_code == 201
+    clientes = client.get("/api/clientes", headers=headers).get_json()
+    cid = next(c["id"] for c in clientes if c["nome"] == "Cliente API")
+    assert client.put(f"/api/clientes/{cid}", headers=headers, json={"nome": "Cliente Editado"}).status_code == 200
+    assert client.delete(f"/api/clientes/{cid}", headers=headers).status_code == 200
+
+    assert client.get("/api/lojas", headers=headers).status_code == 200
+    assert client.get("/api/categorias", headers=headers).status_code == 200
+
+    assert client.post("/api/tarefas", headers=headers, json={"tarefa": "Conferir estoque"}).status_code == 201
+    tarefas = client.get("/api/tarefas", headers=headers).get_json()
+    tid = next(t["id"] for t in tarefas if t["tarefa"] == "Conferir estoque")
+    assert client.put(f"/api/tarefas/{tid}", headers=headers, json={"status": "Concluído"}).status_code == 200
+    assert client.delete(f"/api/tarefas/{tid}", headers=headers).status_code == 200
+

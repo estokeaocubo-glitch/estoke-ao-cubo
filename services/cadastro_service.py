@@ -352,6 +352,37 @@ class CadastroService:
     # Usuários (hash de senha permanece em db; nunca logar senha)
     # ------------------------------------------------------------------
 
+    _PESO_PERFIL = {"admin": 3, "gerente": 2, "vendedor": 1, "caixa": 1}
+
+    def _perfis_permitidos(self) -> set[str]:
+        perfis = getattr(self.db, "PERFIS_PERMISSOES", None)
+        if perfis:
+            return {str(k).strip().lower() for k in perfis.keys()}
+        return {"admin", "gerente", "vendedor", "caixa"}
+
+    def _validar_perfil(self, perfil: Any) -> str:
+        perfil_limpo = str(perfil or "").strip().lower()
+        permitidos = self._perfis_permitidos()
+        if perfil_limpo not in permitidos:
+            raise ValueError(
+                f"Perfil inválido: '{perfil}'. Permitidos: {', '.join(sorted(permitidos))}."
+            )
+        return perfil_limpo
+
+    def _obter_usuario(self, user_id: int) -> dict[str, Any] | None:
+        uid = int(user_id)
+        for row in self.listar_usuarios():
+            if int(row.get("id") or 0) == uid:
+                return row
+        return None
+
+    def _contar_admins_ativos(self) -> int:
+        return sum(
+            1
+            for row in self.listar_usuarios()
+            if str(row.get("perfil") or "").strip().lower() == "admin" and int(row.get("ativo") or 0) == 1
+        )
+
     def listar_usuarios(self) -> list[dict[str, Any]]:
         return _df_to_records(self.db.listar_usuarios())
 
@@ -370,11 +401,12 @@ class CadastroService:
             raise ValueError("Preencha todos os campos.")
         if len(senha_val) < 4:
             raise ValueError("Senha deve ter 4+ caracteres.")
+        perfil_ok = self._validar_perfil(perfil or "vendedor")
         return self.db.adicionar_usuario(
             nome_limpo,
             login_limpo,
             senha_val,
-            perfil=str(perfil or "vendedor").strip(),
+            perfil=perfil_ok,
             loja_id=loja_id,
         )
 
@@ -385,15 +417,38 @@ class CadastroService:
         perfil: str,
         ativo: int | bool,
         loja_id: int | None = None,
+        operador_id: int | None = None,
     ) -> None:
         nome_limpo = str(nome or "").strip()
         if not nome_limpo:
             raise ValueError("Nome é obrigatório.")
+        perfil_ok = self._validar_perfil(perfil)
+        uid = int(user_id)
+        alvo = self._obter_usuario(uid)
+        ativo_flag = bool(ativo)
+
+        if operador_id is not None and uid == int(operador_id):
+            if not ativo_flag:
+                raise PermissionError("Você não pode desativar o próprio usuário.")
+            if alvo:
+                perfil_atual = str(alvo.get("perfil") or "").strip().lower()
+                if self._PESO_PERFIL.get(perfil_ok, 0) < self._PESO_PERFIL.get(perfil_atual, 0):
+                    raise PermissionError("Você não pode rebaixar o próprio perfil.")
+
+        if alvo:
+            eh_admin_ativo = (
+                str(alvo.get("perfil") or "").strip().lower() == "admin"
+                and int(alvo.get("ativo") or 0) == 1
+            )
+            if eh_admin_ativo and (not ativo_flag or perfil_ok != "admin"):
+                if self._contar_admins_ativos() <= 1:
+                    raise PermissionError("Não é possível remover ou rebaixar o último administrador ativo.")
+
         self.db.atualizar_usuario(
-            int(user_id),
+            uid,
             nome_limpo,
-            str(perfil or "vendedor").strip(),
-            1 if ativo else 0,
+            perfil_ok,
+            1 if ativo_flag else 0,
             loja_id=loja_id,
         )
 
@@ -403,5 +458,16 @@ class CadastroService:
             raise ValueError("Senha deve ter 4+ caracteres.")
         self.db.alterar_senha_usuario(int(user_id), senha_val)
 
-    def remover_usuario(self, user_id: int) -> None:
-        self.db.remover_usuario(int(user_id))
+    def remover_usuario(self, user_id: int, operador_id: int | None = None) -> None:
+        uid = int(user_id)
+        if operador_id is not None and uid == int(operador_id):
+            raise PermissionError("Você não pode remover o próprio usuário.")
+        alvo = self._obter_usuario(uid)
+        if alvo:
+            eh_admin_ativo = (
+                str(alvo.get("perfil") or "").strip().lower() == "admin"
+                and int(alvo.get("ativo") or 0) == 1
+            )
+            if eh_admin_ativo and self._contar_admins_ativos() <= 1:
+                raise PermissionError("Não é possível remover o último administrador ativo.")
+        self.db.remover_usuario(uid)
