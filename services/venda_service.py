@@ -169,7 +169,13 @@ class VendaService:
                 if not sucesso:
                     return {'venda_id': None, 'sucesso': False, 'mensagem': str(payload)}
                 venda_id = payload[0] if isinstance(payload, list) and payload else None
-                return {'venda_id': venda_id, 'sucesso': True, 'mensagem': 'Venda registrada com sucesso.'}
+                return {
+                    'venda_id': venda_id,
+                    'transacao_id': getattr(resultado, 'transacao_id', ''),
+                    'token_recibo': getattr(resultado, 'token_recibo', ''),
+                    'sucesso': True,
+                    'mensagem': 'Venda registrada com sucesso.',
+                }
 
             if resultado:
                 return {'venda_id': None, 'sucesso': True, 'mensagem': 'Venda registrada com sucesso.'}

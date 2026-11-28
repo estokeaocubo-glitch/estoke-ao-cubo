@@ -23,6 +23,43 @@ from services.updater import APP_VERSION as __version__  # noqa: E402
 logger = logging.getLogger('EstokeAoCubo.database')
 
 
+class ResultadoVenda(tuple):
+    """Retorno compatível com tupla (ok, payload) carregando metadados da transação."""
+
+    def __new__(
+        cls,
+        ok: bool,
+        payload,
+        *,
+        transacao_id: str = "",
+        token_recibo: str = "",
+        venda_ids=None,
+    ):
+        obj = super().__new__(cls, (bool(ok), payload))
+        obj.ok = bool(ok)
+        obj.payload = payload
+        obj.transacao_id = str(transacao_id or "")
+        obj.token_recibo = str(token_recibo or "")
+        obj.venda_ids = (
+            list(venda_ids)
+            if venda_ids is not None
+            else (list(payload) if ok and isinstance(payload, list) else [])
+        )
+        return obj
+
+    def get(self, key: str, default=None):
+        if key in ("ok", "payload", "transacao_id", "token_recibo", "venda_ids"):
+            return getattr(self, key)
+        return default
+
+    def __getitem__(self, item):
+        if isinstance(item, str):
+            if item in ("ok", "payload", "transacao_id", "token_recibo", "venda_ids"):
+                return getattr(self, item)
+            raise KeyError(item)
+        return super().__getitem__(item)
+
+
 def _restrict_file_acl_windows(filepath: str) -> bool:
     """
     Proteção Fase 1 (Windows): restringe permissões NTFS do arquivo (ex: .db em uso ou .db_key)
@@ -1538,15 +1575,15 @@ class Database:
         v_deb = valor_total if forma_pagamento == "Cartão Débito" else 0.0
         v_cred = valor_total if forma_pagamento == "Cartão Crédito" else 0.0
         v_fia = valor_total if forma_pagamento == "Fiado" else 0.0
+        transacao_id = uuid.uuid4().hex[:12]
         token_recibo = secrets.token_urlsafe(16)
-        self.ultimo_token_recibo = token_recibo
         cursor.execute(
             """INSERT INTO vendas (
                 produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, caixa_id,
                 valor_dinheiro, valor_pix, valor_cartao_debito, valor_cartao_credito, valor_fiado, formas_pagamento, transacao_id, token_recibo
             ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Concluída', 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, caixa_id,
-             v_din, v_pix, v_deb, v_cred, v_fia, forma_pagamento, uuid.uuid4().hex[:12], token_recibo)
+             v_din, v_pix, v_deb, v_cred, v_fia, forma_pagamento, transacao_id, token_recibo)
         )
         venda_id = cursor.lastrowid
         cursor.execute(
@@ -1580,6 +1617,7 @@ class Database:
                     self.registrar_alteracao("Alerta Estoque", f"Gerada tarefa de reposição para {nome}")
 
         self.conn.commit()
+        return {"venda_id": venda_id, "transacao_id": transacao_id, "token_recibo": token_recibo}
 
     def listar_gastos(self, loja_id=None):
         if loja_id is not None:
@@ -2964,8 +3002,8 @@ class Database:
                     (qtd_item, prod_id),
                 )
 
+            transacao_id = uuid.uuid4().hex[:12]
             token_recibo = secrets.token_urlsafe(16)
-            self.ultimo_token_recibo = token_recibo
             cursor.execute(
                 """INSERT INTO vendas (
                     quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, vendedor, caixa_id,
@@ -2987,7 +3025,7 @@ class Database:
                     v_cred,
                     v_fia,
                     forma_pagamento,
-                    uuid.uuid4().hex[:12],
+                    transacao_id,
                     token_recibo,
                     loja_efetiva,
                 ),
@@ -3016,7 +3054,13 @@ class Database:
             "Fechar Comanda",
             f"Comanda #{comanda_id} | Total: R$ {total_final_f:.2f} | Pgto: {forma_pagamento}",
         )
-        return True, f"Comanda #{comanda_id} fechada. Total: R$ {total_final_f:.2f}"
+        return ResultadoVenda(
+            True,
+            f"Comanda #{comanda_id} fechada. Total: R$ {total_final_f:.2f}",
+            transacao_id=transacao_id,
+            token_recibo=token_recibo,
+            venda_ids=[venda_id],
+        )
 
     def listar_comandas_abertas(self, loja_id=None):
         where = "c.status = 'aberta'"
@@ -3760,8 +3804,13 @@ class Database:
                         cursor.execute("UPDATE vendas SET token_recibo = ? WHERE transacao_id = ?", (tok_ex, tx_clean))
                         self.conn.commit()
                     self.ultima_transacao_id = tx_clean
-                    self.ultimo_token_recibo = tok_ex
-                    return True, existing
+                    return ResultadoVenda(
+                        True,
+                        existing,
+                        transacao_id=tx_clean,
+                        token_recibo=tok_ex,
+                        venda_ids=existing,
+                    )
 
             # Verificar se o caixa está aberto na loja ativa (priorizando o operador informado)
             caixa_aberto = (
@@ -3918,7 +3967,6 @@ class Database:
             transacao_id = tx_clean if tx_clean else uuid.uuid4().hex[:12]
             token_recibo = secrets.token_urlsafe(16)
             self.ultima_transacao_id = transacao_id
-            self.ultimo_token_recibo = token_recibo
 
             cursor.execute("SAVEPOINT sp_registrar_venda")
             try:
@@ -4114,7 +4162,13 @@ class Database:
                     f"Fiado R$ {fiado_val_f:.2f} p/ cliente ID {fiado_info['cliente_id']}. Venc: {fiado_venc}",
                     usuario_id=usuario_id,
                 )
-            return True, ids_apenas
+            return ResultadoVenda(
+                True,
+                ids_apenas,
+                transacao_id=transacao_id,
+                token_recibo=token_recibo,
+                venda_ids=ids_apenas,
+            )
         except Exception as e:
             try:
                 self.conn.rollback()

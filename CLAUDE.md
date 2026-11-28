@@ -130,6 +130,12 @@ lotes H1 e H2+H3 = migração v10) → F1b Lote 7 (estoque/kits/produção/troca
   avaliar alerta ou bloqueio em lote futuro.
 - **Flake de teste pendente:** `TclError .../msgs/pt.msg` em `tests/test_pdv_finalizar_venda.py` — investigar o isolamento
   do Tk nos testes (não marcar como skip).
+- **Multi-loja pendente (`mesas.numero`):** `mesas.numero` com `UNIQUE` global conflita com multi-loja;
+  corrigir exige rebuild da tabela para `UNIQUE(loja_id, numero)` numa migração futura.
+- **Configuração fiscal global com multi-loja:** `config_nota` (CNPJ, CSC, token Focus) ainda é global (1 linha,
+  sem `loja_id`) — afeta PDV e fechamento de comanda em operações multi-loja.
+- **Taxa de serviço 10% na NFC-e (`"vOutro"`):** `config_nota.taxa_servico_nfce` aceita `"fora"` (padrão) ou
+  `"vOutro"`. O modo `"vOutro"` aguarda confirmação do contador e é rejeitado com `ValueError` até ser implementado.
 - **Decisões do Brian para próximos passos:**
   - **L9 (Lote 8B):** `transacao_id` tem apenas 48 bits; migração v11 adiciona `vendas.token_recibo`
     (`secrets.token_urlsafe(16)`), `/recibo/<token_recibo>` responde só por esse token (id numérico → 404),

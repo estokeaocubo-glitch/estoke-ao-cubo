@@ -191,7 +191,7 @@ class RestauranteService:
         )
 
         obs_limpa = str(observacao or "").strip()
-        ok, msg = self.db.fechar_comanda(
+        res_db = self.db.fechar_comanda(
             comanda_id,
             forma_pagamento,
             float(taxa_dec),
@@ -199,6 +199,7 @@ class RestauranteService:
             obs_limpa,
             loja_id=loja_id,
         )
+        ok, msg = res_db
         if not ok:
             raise RuntimeError(str(msg))
 
@@ -209,6 +210,9 @@ class RestauranteService:
             "desconto": float(desc_dec),
             "total_final": float(total_final_dec),
             "forma_pagamento": forma_pagamento,
+            "transacao_id": getattr(res_db, "transacao_id", ""),
+            "token_recibo": getattr(res_db, "token_recibo", ""),
+            "venda_ids": list(getattr(res_db, "venda_ids", []) or []),
             "mensagem": msg,
         }
 
