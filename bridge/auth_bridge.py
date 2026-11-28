@@ -133,7 +133,8 @@ class AuthBridge:
     ) -> dict:
         session = self._root._session
         user = session.require_user()
-        session.verificar_bloqueio_supervisor()
+        limiter = self._root._sup_limiter
+        limiter.verificar_bloqueio(login, user.get("id"))
 
         acao_limpa = str(acao or "").strip()
         if not acao_limpa:
@@ -159,7 +160,7 @@ class AuthBridge:
                 login, senha, acao_limpa, motivo=motivo_eff, exigir_motivo=exigir_eff
             )
         except PermissionError:
-            falhas, bloqueado = session.registrar_falha_supervisor()
+            falhas, bloqueado = limiter.registrar_falha(login, user.get("id"))
             login_limpo = str(login or "").strip()
             try:
                 self._root._db.registrar_alteracao(
@@ -175,6 +176,6 @@ class AuthBridge:
                 raise PermissionError("Muitas tentativas. Aguarde alguns minutos.") from None
             raise
 
-        session.limpar_falhas_supervisor()
+        limiter.limpar_falhas(login, user.get("id"))
         grant_id = session.criar_grant(acao_limpa, resultado, contexto=ctx_dict)
         return {"grant_id": grant_id}

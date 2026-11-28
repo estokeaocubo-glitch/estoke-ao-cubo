@@ -21,6 +21,12 @@ if TYPE_CHECKING:  # pragma: no cover
 logger = logging.getLogger("EstokeAoCubo.bridge.servico")
 
 FORMAS_PAGAMENTO_OS = ("Dinheiro", "PIX", "Cartão Débito", "Cartão Crédito", "Transferência", "Fiado")
+_TITULOS_LIMPOS_OS = {
+    "restaurante": "Pedidos",
+    "padaria_acougue": "Encomendas",
+    "loja_roupa": "Ajustes e Costuras",
+    "artesanato": "Encomendas",
+}
 
 
 class ServicoBridge:
@@ -84,7 +90,9 @@ class ServicoBridge:
         user = session.require_user()
         loja_id = int(session.loja_ativa_id or user.get("loja_id") or 1)
         nicho = self._nicho_atual()
-        os_config = self._nicho_service().get_os_config(nicho)
+        os_config = dict(self._nicho_service().get_os_config(nicho))
+        os_config["titulo_limpo"] = _TITULOS_LIMPOS_OS.get(nicho, "Ordens de Serviço")
+        os_config["status_inicial_padrao"] = "Concluído"  # Paridade com main.py:7263 e 7388
 
         db = self._root._db
         clientes = [{"nome": "Consumidor Final", "contato": ""}]

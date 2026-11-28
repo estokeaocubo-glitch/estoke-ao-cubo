@@ -1,19 +1,12 @@
 // Shell autenticado: sidebar colapsável + topbar + área de conteúdo (home em bento grid).
 import { h, mount, clear, glyph, toast } from "../dom.js";
 import { call } from "../bridge-client.js";
+import { svgIcon } from "../icons.js";
 import { getState, setState, setSidebarCollapsed } from "../state.js";
 import { navigate } from "../router.js";
 import { themeToggleButton, marcoDe } from "./common.js";
 import { renderDashboard, refreshDashboard, isDashboardMounted } from "./dashboard.js";
 
-const TOPBAR_CLASSE = {
-  adicionar: "tb-adicionar",
-  vender: "tb-vender",
-  servico: "tb-servico",
-  lista: "tb-lista",
-  relatorio: "tb-relatorio",
-  dre: "tb-dre",
-};
 const TOPBAR_ATALHO = { adicionar: "Ctrl+N", vender: "Ctrl+Shift+V", lista: "Ctrl+E", relatorio: "Ctrl+R" };
 const TOPBAR_ROTULO = { servico: "SERVIÇO", relatorio: "RELATÓRIO" };
 
@@ -103,7 +96,7 @@ function buildSidebar(shell) {
     h(
       "div",
       { class: "sidebar-foot" },
-      h("span", {}, nicho ? `${nicho.icon || ""} ${nicho.title}` : "Variados"),
+      h("span", {}, nicho?.title || "Comércio Geral"),
       h("span", { class: "mono" }, `v${bootstrap?.version || ""}`)
     )
   );
@@ -129,7 +122,7 @@ function navItem(item, href, icone) {
     },
     h("span", { class: "nav-glyph", "aria-hidden": "true" }, icone || glyph(item.texto)),
     h("span", { class: "nav-label" }, item.texto),
-    bloqueado ? h("span", { class: "nav-lock", "aria-hidden": "true" }, "🔒") : null
+    bloqueado ? h("span", { class: "nav-lock", "aria-hidden": "true" }, svgIcon("lock", { size: 13 })) : null
   );
 }
 
@@ -138,21 +131,34 @@ function buildTopbar(onLogout) {
   const botoes = (menu?.topbar || []).map((item) => {
     const bloqueado = !item.permitido;
     const atalho = TOPBAR_ATALHO[item.id];
+    const variante = item.id === "vender" ? "tb-btn-primary" : "tb-btn-secondary";
     return h(
       "button",
       {
-        class: `tb-btn ${TOPBAR_CLASSE[item.id] || ""}`,
+        class: `tb-btn ${variante}`,
         type: "button",
+        dataset: { href: `#/t/${item.id}` },
         "aria-disabled": bloqueado ? "true" : null,
         title: bloqueado ? "Sem permissão" : atalho ? `${item.texto} (${atalho})` : item.texto,
         onClick: () => (bloqueado ? toast(`Seu perfil não tem acesso a ${item.texto}.`, "danger") : navigate(`/t/${item.id}`)),
       },
       TOPBAR_ROTULO[item.id] || item.texto,
-      atalho ? h("kbd", {}, atalho) : null
+      atalho ? h("kbd", {}, atalho) : null,
+      bloqueado ? h("span", { class: "tb-lock", "aria-hidden": "true" }, svgIcon("lock", { size: 13 })) : null
     );
   });
   botoes.push(
-    h("button", { class: "tb-btn tb-f11", type: "button", title: "Tela cheia (F11)", onClick: toggleFullscreen }, "F11")
+    h(
+      "button",
+      {
+        class: "tb-btn tb-btn-secondary tb-btn-icon",
+        type: "button",
+        "aria-label": "Tela cheia (F11)",
+        title: "Tela cheia (F11)",
+        onClick: toggleFullscreen,
+      },
+      svgIcon("fullscreen", { size: 18 })
+    )
   );
 
   const seletor = lojaSelector(lojas);
@@ -208,9 +214,9 @@ export async function toggleFullscreen() {
   return res.data.fullscreen;
 }
 
-function marcarAtivo(href) {
+export function marcarAtivo(href) {
   if (!refs) return;
-  refs.sidebar.querySelectorAll(".nav-item").forEach((el) => {
+  refs.shell.querySelectorAll(".nav-item, .tb-btn[data-href]").forEach((el) => {
     if (el.dataset.href === href) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });

@@ -2,6 +2,7 @@
 // avanço de status na trilha e nota/WhatsApp sem custo interno.
 import { h, clear, toast } from "../dom.js";
 import { call, on } from "../bridge-client.js";
+import { svgIcon } from "../icons.js";
 import { formatBRL, normalizarParaDecimalString, applyMoneyInput } from "../money.js";
 
 let estadoUI = null; // { root, aba, cfg, lista, filtroStatus, filtroBusca }
@@ -110,6 +111,7 @@ function desenhar() {
   const { root, cfg, aba } = estadoUI;
   clear(root);
   const osCfg = cfg.os_config;
+  const titulo = osCfg.titulo_limpo || String(osCfg.title || "Ordens de Serviço").replace(/^[^\p{L}\p{N}]+/u, "").trim();
   root.append(
     h(
       "header",
@@ -117,7 +119,12 @@ function desenhar() {
       h(
         "div",
         {},
-        h("h1", {}, osCfg.title || "Ordens de Serviço"),
+        h(
+          "div",
+          { class: "page-title-row" },
+          h("span", { class: "page-icon", "aria-hidden": "true" }, svgIcon("wrench", { size: 20 })),
+          h("h1", {}, titulo)
+        ),
         h("p", { class: "page-sub" }, "Fluxo configurado pelo perfil do negócio. O custo interno nunca aparece na nota ao cliente.")
       ),
       construirAbas()
@@ -262,7 +269,7 @@ function renderAbaNova() {
     h(
       "div",
       { class: "cost-box" },
-      h("div", { class: "cost-hint" }, "🔒 Custo Interno (visível apenas no sistema — não aparece na nota ao cliente)"),
+      h("div", { class: "cost-hint" }, svgIcon("lock", { size: 14 }), " Custo Interno (visível apenas no sistema — não aparece na nota ao cliente)"),
       h("div", { class: "grid-2" }, h("div", { class: "field" }, h("label", { for: "os-custo" }, "Custo de peças / material (R$)"), inpCusto), h("div", { class: "stack", style: { "justify-content": "center" } }, lblLucro))
     ),
     h("div", { class: "field" }, h("label", { for: "os-obs" }, "Observação"), inpObs),

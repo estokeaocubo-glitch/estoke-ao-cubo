@@ -135,7 +135,7 @@ class TestPermissoesPorMetodo:
             "autorizar_supervisor": lambda: bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, "sangria"),
             "caixa_obter_estado": lambda: bridge.caixa_obter_estado(),
             "caixa_abrir": lambda: bridge.caixa_abrir("100.00"),
-            "caixa_fechar": lambda: bridge.caixa_fechar("100.00"),
+            "caixa_fechar": lambda: bridge.caixa_fechar("100.00", "0.00", "0.00"),
             "caixa_registrar_suprimento": lambda: bridge.caixa_registrar_suprimento("20.00"),
             "caixa_registrar_sangria": lambda: bridge.caixa_registrar_sangria("10.00", "Retirada"),
             "caixa_abrir_gaveta": lambda: bridge.caixa_abrir_gaveta(),
@@ -191,6 +191,7 @@ class TestPermissoesPorMetodo:
 
     def test_rate_limit_supervisor_bloqueia_5_minutos_e_registra_sem_senha(self, bridge, isolated_db):
         assert isolated_db.adicionar_usuario("Caixa RL", "caixa_rl", SENHA_FORTE, perfil="caixa", loja_id=1)[0]
+        assert isolated_db.adicionar_usuario("Caixa RL2", "caixa_rl2", SENHA_FORTE, perfil="caixa", loja_id=1)[0]
         assert isolated_db.adicionar_usuario("Gerente RL", "gerente_rl", SENHA_FORTE, perfil="gerente", loja_id=1)[0]
 
         relogio = [5000.0]
@@ -206,9 +207,20 @@ class TestPermissoesPorMetodo:
         err5 = _fail(bridge.autorizar_supervisor("gerente_rl", senha_errada, "sangria"), "PERMISSION_DENIED")
         assert err5["message"] == "Muitas tentativas. Aguarde alguns minutos."
 
-        # 6ª tentativa mesmo com senha CERTA segue bloqueada dentro dos 5 min
+        # Logout -> Login não zera o bloqueio (nível de app: por conta do supervisor e por operador)
+        _ok(bridge.logout())
+        _ok(bridge.login("caixa_rl", SENHA_FORTE))
+
+        # 6ª tentativa mesmo após relogar e com senha CERTA continua bloqueada
         err6 = _fail(bridge.autorizar_supervisor("gerente_rl", SENHA_FORTE, "sangria"), "PERMISSION_DENIED")
         assert err6["message"] == "Muitas tentativas. Aguarde alguns minutos."
+
+        # Conta do supervisor bloqueada mesmo se outro operador tentar; e operador caixa_rl bloqueado mesmo em outro login
+        _ok(bridge.autorizar_supervisor(ADMIN_LOGIN, ADMIN_SENHA, "sangria")) if False else None
+        _fail(bridge.autorizar_supervisor(ADMIN_LOGIN, SENHA_FORTE, "sangria"), "PERMISSION_DENIED")
+        _ok(bridge.login("caixa_rl2", SENHA_FORTE))
+        err_outro = _fail(bridge.autorizar_supervisor("gerente_rl", SENHA_FORTE, "sangria"), "PERMISSION_DENIED")
+        assert err_outro["message"] == "Muitas tentativas. Aguarde alguns minutos."
 
         # Auditoria registrou as 5 falhas sem expor a senha
         falhas = isolated_db.conn.execute(
@@ -219,6 +231,7 @@ class TestPermissoesPorMetodo:
 
         # Após 5 minutos (+301s), desbloqueia e aceita senha correta
         relogio[0] += 301.0
+        _ok(bridge.login("caixa_rl", SENHA_FORTE))
         res_ok = _ok(bridge.autorizar_supervisor("gerente_rl", SENHA_FORTE, "sangria", {"valor": "50.00"}))
         assert set(res_ok) == {"grant_id"}
 

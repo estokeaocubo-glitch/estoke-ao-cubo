@@ -101,12 +101,19 @@ def test_campos_e_trilha_variam_por_nicho(bridge):
     config.set_business_type("restaurante")
     cfg_rest = _ok(bridge.servico_carregar_config_e_auxiliares())
     assert cfg_rest["nicho"] == "restaurante"
+    assert cfg_rest["os_config"]["titulo_limpo"] == "Pedidos"
+    assert cfg_rest["os_config"]["status_inicial_padrao"] == "Concluído"
     assert "Prato" in cfg_rest["os_config"]["equip_label"]
     assert "Preparando" in cfg_rest["os_config"]["statuses"]
+
+    # Na UI antiga (main.py:7262-7263 e 7388), nova OS nasce "Concluído" quando status_os não é sobrescrito
+    reg_padrao = _ok(bridge.servico_registrar({"descricao": "Serviço padrão legado", "valor": "90.00"}))
+    assert reg_padrao["status_os"] == "Concluído"
 
     config.set_business_type("loja_roupa")
     cfg_roupa = _ok(bridge.servico_carregar_config_e_auxiliares())
     assert cfg_roupa["nicho"] == "loja_roupa"
+    assert cfg_roupa["os_config"]["titulo_limpo"] == "Ajustes e Costuras"
     assert "Peça" in cfg_roupa["os_config"]["equip_label"]
     assert "Em Ajuste" in cfg_roupa["os_config"]["statuses"]
 

@@ -164,9 +164,9 @@ class CaixaBridge:
 
     def caixa_fechar(
         self,
-        valor_dinheiro: Any,
-        valor_pix: Any = "0.00",
-        valor_cartao: Any = "0.00",
+        valor_dinheiro: Any = None,
+        valor_pix: Any = None,
+        valor_cartao: Any = None,
         observacao: str = "",
     ) -> dict:
         session = self._root._session
@@ -174,9 +174,11 @@ class CaixaBridge:
         uid = int(user.get("id") or 1)
         loja_id = int(session.loja_ativa_id or user.get("loja_id") or 1)
 
-        din_d = _parse_decimal(valor_dinheiro, "valor_dinheiro", permitir_zero=False if str(valor_dinheiro or "").strip() == "" else True)
-        if str(valor_dinheiro if valor_dinheiro is not None else "").strip() == "":
-            raise ValueError("Informe o valor contado em dinheiro.")
+        for bruto in (valor_dinheiro, valor_pix, valor_cartao):
+            if bruto is None or (isinstance(bruto, str) and bruto.strip() == ""):
+                raise ValueError("Informe o valor contado (digite 0 se não houver)")
+
+        din_d = _parse_decimal(valor_dinheiro, "valor_dinheiro", permitir_zero=True)
         pix_d = _parse_decimal(valor_pix, "valor_pix", permitir_zero=True)
         cart_d = _parse_decimal(valor_cartao, "valor_cartao", permitir_zero=True)
         obs = str(observacao or "").strip()

@@ -50,46 +50,64 @@ const PERMISSOES = {
   caixa: new Set(["vender", "caixa", "clientes"]),
 };
 
+const NICHO_TITLES = {
+  variados: "Comércio Geral",
+  restaurante: "Restaurante & Bar",
+  padaria_acougue: "Padaria & Açougue",
+  loja_roupa: "Loja de Roupas Geral",
+  artesanato: "Artesanato & Handmade",
+};
+
 const NICHOS_OS = {
   restaurante: {
-    title: "🍽️ PEDIDOS",
+    title: "Pedidos",
+    titulo_limpo: "Pedidos",
+    status_inicial_padrao: "Concluído",
     equip_label: "Prato / Pedido:",
     equip_placeholder: "Ex: X-Burguer, Pizza Calabresa, Combo 1...",
     statuses: ["Recebido", "Preparando", "Pronto", "Entregue", "Concluído"],
     colors: { "Recebido": "#3498DB", "Preparando": "#F39C12", "Pronto": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
-    icons: { "Recebido": "📥", "Preparando": "🍳", "Pronto": "✅", "Entregue": "🍽️", "Concluído": "🏁" },
+    icons: { "Recebido": "", "Preparando": "", "Pronto": "", "Entregue": "", "Concluído": "" },
   },
   padaria_acougue: {
-    title: "🥩 ENCOMENDAS",
+    title: "Encomendas",
+    titulo_limpo: "Encomendas",
+    status_inicial_padrao: "Concluído",
     equip_label: "Produto / Encomenda:",
     equip_placeholder: "Ex: Bolo de Aniversário, 5kg Picanha, Pão Encomenda...",
     statuses: ["Recebido", "Em Preparo", "Pronto p/ Retirada", "Entregue", "Concluído"],
     colors: { "Recebido": "#3498DB", "Em Preparo": "#F39C12", "Pronto p/ Retirada": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
-    icons: { "Recebido": "📥", "Em Preparo": "🥩", "Pronto p/ Retirada": "✅", "Entregue": "📦", "Concluído": "🏁" },
+    icons: { "Recebido": "", "Em Preparo": "", "Pronto p/ Retirada": "", "Entregue": "", "Concluído": "" },
   },
   loja_roupa: {
-    title: "✂️ AJUSTES / COSTURAS",
+    title: "Ajustes e Costuras",
+    titulo_limpo: "Ajustes e Costuras",
+    status_inicial_padrao: "Concluído",
     equip_label: "Peça / Item:",
     equip_placeholder: "Ex: Vestido Longo, Calça Jeans (barra), Terno...",
     statuses: ["Recebido", "Em Ajuste", "Pronto p/ Retirada", "Entregue", "Concluído"],
     colors: { "Recebido": "#3498DB", "Em Ajuste": "#9B59B6", "Pronto p/ Retirada": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
-    icons: { "Recebido": "📥", "Em Ajuste": "✂️", "Pronto p/ Retirada": "✅", "Entregue": "👗", "Concluído": "🏁" },
+    icons: { "Recebido": "", "Em Ajuste": "", "Pronto p/ Retirada": "", "Entregue": "", "Concluído": "" },
   },
   artesanato: {
-    title: "🎨 ENCOMENDAS",
+    title: "Encomendas",
+    titulo_limpo: "Encomendas",
+    status_inicial_padrao: "Concluído",
     equip_label: "Peça / Encomenda:",
     equip_placeholder: "Ex: Quadro Personalizado, Vaso Cerâmica, Kit Presente...",
     statuses: ["Recebido", "Em Produção", "Acabamento", "Pronto", "Entregue", "Concluído"],
     colors: { "Recebido": "#3498DB", "Em Produção": "#F39C12", "Acabamento": "#9B59B6", "Pronto": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
-    icons: { "Recebido": "📥", "Em Produção": "🎨", "Acabamento": "✨", "Pronto": "✅", "Entregue": "📦", "Concluído": "🏁" },
+    icons: { "Recebido": "", "Em Produção": "", "Acabamento": "", "Pronto": "", "Entregue": "", "Concluído": "" },
   },
   variados: {
-    title: "🔧 SERVIÇOS (OS)",
+    title: "Ordens de Serviço",
+    titulo_limpo: "Ordens de Serviço",
+    status_inicial_padrao: "Concluído",
     equip_label: "Equipamento / Item:",
     equip_placeholder: "Ex: iPhone 14, Notebook Dell, Motor X...",
     statuses: ["Recebido", "Em Análise", "Aguardando Peça", "Em Execução", "Pronto", "Entregue", "Concluído"],
     colors: { "Recebido": "#3498DB", "Em Análise": "#F39C12", "Aguardando Peça": "#E67E22", "Em Execução": "#9B59B6", "Pronto": "#27AE60", "Entregue": "#2ECC71", "Concluído": "#28a745" },
-    icons: { "Recebido": "📥", "Em Análise": "🔍", "Aguardando Peça": "⏳", "Em Execução": "🔧", "Pronto": "✅", "Entregue": "📦", "Concluído": "🏁" },
+    icons: { "Recebido": "", "Em Análise": "", "Aguardando Peça": "", "Em Execução": "", "Pronto": "", "Entregue": "", "Concluído": "" },
   },
 };
 
@@ -173,7 +191,12 @@ window.pywebview = {
         ui: "web",
         theme: previewCfg.theme,
         nicho: previewCfg.nicho,
-        nicho_info: { key: previewCfg.nicho, title: previewCfg.nicho, icon: "🏪", color: "#0A4174" },
+        nicho_info: {
+          key: previewCfg.nicho,
+          title: NICHO_TITLES[previewCfg.nicho] || "Comércio Geral",
+          icon: "",
+          color: "#0A4174",
+        },
         first_access_required: false,
         senha_padrao_ativa: false,
         trial: false,
@@ -181,7 +204,12 @@ window.pywebview = {
       });
     },
     async get_theme() { return ok(previewCfg.theme); },
-    async set_theme(t) { savePreviewCfg({ theme: t }); return ok(t); },
+    async set_theme(t) {
+      savePreviewCfg({ theme: t });
+      const selTema = document.getElementById("pv-tema");
+      if (selTema) selTema.value = t;
+      return ok(t);
+    },
     async toggle_fullscreen() { return ok({ fullscreen: false }); },
     async check_updates_status() { return ok({ available: false, current_version: "4.6.1" }); },
     async get_first_access_catalog() { return ok({ nichos: [], termos: "Preview local.", ja_configurado: true }); },
@@ -294,11 +322,16 @@ window.pywebview = {
       if (!temChave("ver_config") && !grantId) return fail("PERMISSION_DENIED", "Autorização de supervisor obrigatória.");
       return ok({ enviado: true, supervisor_nome: "Gerente Preview" });
     },
-    async caixa_fechar(dinheiro, pix = "0", cartao = "0") {
+    async caixa_fechar(dinheiro = null, pix = null, cartao = null) {
       const err = guardarSimulado("caixa"); if (err) return err;
-      const d = Number(String(dinheiro || "0").replace(",", "."));
-      const p = Number(String(pix || "0").replace(",", "."));
-      const c = Number(String(cartao || "0").replace(",", "."));
+      for (const v of [dinheiro, pix, cartao]) {
+        if (v === null || v === undefined || String(v).trim() === "") {
+          return fail("INVALID_INPUT", "Informe o valor contado (digite 0 se não houver)");
+        }
+      }
+      const d = Number(String(dinheiro).replace(",", "."));
+      const p = Number(String(pix).replace(",", "."));
+      const c = Number(String(cartao).replace(",", "."));
       const abertura = Number(caixaAtual?.valor_abertura || 0);
       const espDin = abertura + 150.0;
       const dif = d - espDin;

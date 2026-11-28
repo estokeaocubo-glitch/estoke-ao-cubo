@@ -10,7 +10,7 @@ import { refreshDashboard, isDashboardMounted, initDashboardEvents } from "./pag
 import { renderCaixa } from "./pages/caixa.js";
 import { renderServico } from "./pages/servico.js";
 import {
-  mountShell, isShellMounted, unmountShell, renderHome, renderPlaceholder, toggleFullscreen,
+  mountShell, isShellMounted, unmountShell, renderHome, renderPlaceholder, toggleFullscreen, marcarAtivo,
 } from "./pages/shell.js";
 
 const app = document.getElementById("app");
@@ -34,7 +34,11 @@ function autenticado() {
 }
 
 async function logout() {
-  await call("logout");
+  const res = await call("logout");
+  if (!res.ok) {
+    toast(res.error?.message || "Não foi possível sair.", "warning");
+    return;
+  }
   unmountShell();
   setState({ session: { autenticado: false, usuario: null, loja_ativa_id: null }, menu: null, lojas: null });
   await carregarBootstrap(); // reavalia dica de senha padrão
@@ -81,11 +85,21 @@ route("/login", () => {
 
 route("/inicio", () => comShell(renderHome));
 route("/m/:slug", ({ slug }) => {
-  if (slug === "caixa") return comShell(() => renderCaixa(document.getElementById("content")));
+  if (slug === "caixa") {
+    return comShell(() => {
+      marcarAtivo("#/m/caixa");
+      renderCaixa(document.getElementById("content"));
+    });
+  }
   return comShell(() => renderPlaceholder("m", slug));
 });
 route("/t/:slug", ({ slug }) => {
-  if (slug === "servico") return comShell(() => renderServico(document.getElementById("content")));
+  if (slug === "servico") {
+    return comShell(() => {
+      marcarAtivo("#/t/servico");
+      renderServico(document.getElementById("content"));
+    });
+  }
   return comShell(() => renderPlaceholder("t", slug));
 });
 

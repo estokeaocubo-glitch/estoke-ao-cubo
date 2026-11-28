@@ -2,6 +2,7 @@
 // abertura manual de gaveta (grant de supervisor) e histórico de 60 dias.
 import { h, clear, toast } from "../dom.js";
 import { call, on } from "../bridge-client.js";
+import { svgIcon } from "../icons.js";
 import { formatBRL, normalizarParaDecimalString, applyMoneyInput } from "../money.js";
 import { solicitarSupervisor } from "../components/supervisor-modal.js";
 
@@ -104,7 +105,12 @@ function desenhar() {
     h(
       "div",
       {},
-      h("h1", {}, "Controle de Caixa"),
+      h(
+        "div",
+        { class: "page-title-row" },
+        h("span", { class: "page-icon", "aria-hidden": "true" }, svgIcon("cash-register", { size: 20 })),
+        h("h1", {}, "Controle de Caixa")
+      ),
       h("p", { class: "page-sub" }, "Abertura, conferência cega no fechamento, sangria/suprimento e gaveta com auditoria.")
     ),
     construirAbas()
@@ -208,11 +214,11 @@ function renderAbaCaixa(estado) {
     )
   );
 
-  // Fechamento CEGO: nunca exibe esperado antes de confirmar
+  // Fechamento CEGO: nunca exibe esperado antes de confirmar; os 3 campos começam vazios e são obrigatórios
   const errF = h("div", { class: "alert alert-danger", role: "alert", hidden: true });
-  const inpDin = applyMoneyInput(h("input", { class: "input", id: "cx-fechar-din", placeholder: "0,00", required: true }));
-  const inpPix = applyMoneyInput(h("input", { class: "input", id: "cx-fechar-pix", placeholder: "0,00" }), "0,00");
-  const inpCart = applyMoneyInput(h("input", { class: "input", id: "cx-fechar-cart", placeholder: "0,00" }), "0,00");
+  const inpDin = applyMoneyInput(h("input", { class: "input", id: "cx-fechar-din", placeholder: "0,00" }));
+  const inpPix = applyMoneyInput(h("input", { class: "input", id: "cx-fechar-pix", placeholder: "0,00" }));
+  const inpCart = applyMoneyInput(h("input", { class: "input", id: "cx-fechar-cart", placeholder: "0,00" }));
   const inpObsF = h("input", { class: "input", id: "cx-fechar-obs", type: "text", placeholder: "Opcional" });
   const btnFechar = h("button", { class: "btn btn-primary", type: "submit" }, "Confirmar Fechamento Cego");
 
@@ -220,25 +226,28 @@ function renderAbaCaixa(estado) {
     "form",
     {
       class: "card glass stack",
+      novalidate: true,
       onsubmit: async (ev) => {
         ev.preventDefault();
         errF.hidden = true;
-        const din = normalizarParaDecimalString(inpDin.value);
-        const pix = normalizarParaDecimalString(inpPix.value || "0");
-        const cart = normalizarParaDecimalString(inpCart.value || "0");
-        if (!din || din === "" || Number(din) < 0) {
-          errF.textContent = "Informe o valor contado em dinheiro.";
-          errF.hidden = false;
-          inpDin.focus();
-          return;
+        for (const campo of [inpDin, inpPix, inpCart]) {
+          if (!campo.value.trim()) {
+            errF.textContent = "Informe o valor contado (digite 0 se não houver)";
+            errF.hidden = false;
+            campo.focus();
+            return;
+          }
         }
-        if (pix === null || cart === null) {
-          errF.textContent = "Valores de PIX ou Cartão inválidos.";
+        const din = normalizarParaDecimalString(inpDin.value);
+        const pix = normalizarParaDecimalString(inpPix.value);
+        const cart = normalizarParaDecimalString(inpCart.value);
+        if (din === null || Number(din) < 0 || pix === null || Number(pix) < 0 || cart === null || Number(cart) < 0) {
+          errF.textContent = "Informe valores numéricos maiores ou iguais a zero.";
           errF.hidden = false;
           return;
         }
         btnFechar.disabled = true;
-        const res = await call("caixa_fechar", din, pix || "0.00", cart || "0.00", inpObsF.value.trim());
+        const res = await call("caixa_fechar", din, pix, cart, inpObsF.value.trim());
         btnFechar.disabled = false;
         if (!res.ok) {
           errF.textContent = res.error?.message || "Falha ao fechar o caixa.";

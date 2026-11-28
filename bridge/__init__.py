@@ -261,6 +261,71 @@ def _normalizar_contexto_grant(contexto: Any) -> dict[str, Any]:
     return norm
 
 
+class SupervisorRateLimiter:
+    """Controle de falhas de autorização de supervisor em nível de app (por supervisor e por operador)."""
+
+    def __init__(self, clock_provider: Callable[[], float]) -> None:
+        self._lock = threading.Lock()
+        self._clock_provider = clock_provider
+        self._registros: dict[str, dict[str, Any]] = {}
+
+    @staticmethod
+    def _chaves(supervisor_login: str, operador_id: Any) -> list[str]:
+        chaves: list[str] = []
+        sup_norm = str(supervisor_login or "").strip().lower()
+        if sup_norm:
+            chaves.append(f"sup:{sup_norm}")
+        if operador_id is not None:
+            chaves.append(f"op:{operador_id}")
+        return chaves
+
+    def _limpar_se_expirado(self, chave: str, agora: float) -> None:
+        rec = self._registros.get(chave)
+        if not rec:
+            return
+        bloqueado_ate = float(rec.get("bloqueado_ate") or 0.0)
+        if bloqueado_ate > 0.0:
+            if agora >= bloqueado_ate:
+                self._registros.pop(chave, None)
+        elif agora - float(rec.get("primeira_em") or agora) >= SUPERVISOR_BLOQUEIO_SEGUNDOS:
+            self._registros.pop(chave, None)
+
+    def verificar_bloqueio(self, supervisor_login: str, operador_id: Any) -> None:
+        """Bloqueia por 5 min se conta do supervisor ou operador atingiu 5 falhas nos últimos 5 min."""
+        agora = float(self._clock_provider())
+        with self._lock:
+            for chave in self._chaves(supervisor_login, operador_id):
+                self._limpar_se_expirado(chave, agora)
+                rec = self._registros.get(chave)
+                if rec and float(rec.get("bloqueado_ate") or 0.0) > agora:
+                    raise PermissionError("Muitas tentativas. Aguarde alguns minutos.")
+
+    def registrar_falha(self, supervisor_login: str, operador_id: Any) -> tuple[int, bool]:
+        """Registra falha por conta de supervisor e por operador; bloqueia na 5ª falha na janela de 5 min."""
+        agora = float(self._clock_provider())
+        max_falhas = 0
+        bloqueado = False
+        with self._lock:
+            for chave in self._chaves(supervisor_login, operador_id):
+                self._limpar_se_expirado(chave, agora)
+                rec = self._registros.get(chave)
+                if rec is None:
+                    rec = {"contagem": 0, "primeira_em": agora, "bloqueado_ate": 0.0}
+                    self._registros[chave] = rec
+                rec["contagem"] += 1
+                if rec["contagem"] >= SUPERVISOR_MAX_FALHAS:
+                    rec["bloqueado_ate"] = agora + SUPERVISOR_BLOQUEIO_SEGUNDOS
+                    bloqueado = True
+                if rec["contagem"] > max_falhas:
+                    max_falhas = rec["contagem"]
+        return max_falhas, bloqueado
+
+    def limpar_falhas(self, supervisor_login: str, operador_id: Any) -> None:
+        with self._lock:
+            for chave in self._chaves(supervisor_login, operador_id):
+                self._registros.pop(chave, None)
+
+
 class BridgeSession:
     """Usuário autenticado, loja ativa e grants temporários de supervisor da janela web."""
 
@@ -271,53 +336,18 @@ class BridgeSession:
         self._fullscreen = False
         self._clock = clock
         self._grants: dict[str, dict[str, Any]] = {}
-        self._sup_falhas = 0
-        self._sup_bloqueado_ate = 0.0
 
     def start(self, user: dict) -> None:
         with self._lock:
             self._user = dict(user)
             self._loja_ativa_id = int(user.get("loja_id") or 1)
             self._grants.clear()
-            self._sup_falhas = 0
-            self._sup_bloqueado_ate = 0.0
 
     def clear(self) -> None:
         with self._lock:
             self._user = None
             self._loja_ativa_id = None
             self._grants.clear()
-            self._sup_falhas = 0
-            self._sup_bloqueado_ate = 0.0
-
-    def verificar_bloqueio_supervisor(self) -> None:
-        """Bloqueia novas tentativas por 5 minutos após 5 falhas na sessão."""
-        with self._lock:
-            agora = float(self._clock())
-            if self._sup_bloqueado_ate > 0.0:
-                if agora < self._sup_bloqueado_ate:
-                    raise PermissionError("Muitas tentativas. Aguarde alguns minutos.")
-                # Desbloqueia automaticamente após janela de 5 min
-                self._sup_falhas = 0
-                self._sup_bloqueado_ate = 0.0
-
-    def registrar_falha_supervisor(self) -> tuple[int, bool]:
-        """Incrementa falhas de supervisor na sessão e ativa bloqueio na 5ª falha."""
-        with self._lock:
-            agora = float(self._clock())
-            if self._sup_bloqueado_ate > 0.0 and agora >= self._sup_bloqueado_ate:
-                self._sup_falhas = 0
-                self._sup_bloqueado_ate = 0.0
-            self._sup_falhas += 1
-            bloqueado = self._sup_falhas >= SUPERVISOR_MAX_FALHAS
-            if bloqueado:
-                self._sup_bloqueado_ate = agora + SUPERVISOR_BLOQUEIO_SEGUNDOS
-            return self._sup_falhas, bloqueado
-
-    def limpar_falhas_supervisor(self) -> None:
-        with self._lock:
-            self._sup_falhas = 0
-            self._sup_bloqueado_ate = 0.0
 
     def criar_grant(
         self,
@@ -471,6 +501,7 @@ class EstokeBridge:
         self._db = db
         self._config = config_module
         self._session = BridgeSession()
+        self._sup_limiter = SupervisorRateLimiter(lambda: self._session._clock())
         self._events = EventDispatcher()
         self._jobs = JobRunner(self._events, self._session, max_workers=4)
         self._window = None
@@ -639,9 +670,9 @@ class EstokeBridge:
     @requer_permissao("caixa")
     def caixa_fechar(
         self,
-        valor_dinheiro: Any,
-        valor_pix: Any = "0.00",
-        valor_cartao: Any = "0.00",
+        valor_dinheiro: Any = None,
+        valor_pix: Any = None,
+        valor_cartao: Any = None,
         observacao: str = "",
     ) -> dict:
         return self._caixa.caixa_fechar(valor_dinheiro, valor_pix, valor_cartao, observacao)

@@ -95,6 +95,12 @@ def test_fechamento_cego_e_rejeicao_float(bridge, isolated_db):
         assert proibido not in cx
         assert proibido not in estado
 
+    # Fechamento cego exige os 3 campos (vazio ou omitido -> INVALID_INPUT)
+    _fail(bridge.caixa_fechar("125.00"), "INVALID_INPUT")
+    _fail(bridge.caixa_fechar("125.00", "", "0.00"), "INVALID_INPUT")
+    err_vazio = _fail(bridge.caixa_fechar("125.00", "0.00", None), "INVALID_INPUT")
+    assert "digite 0 se não houver" in err_vazio["message"]
+
     # Suprimento + fechamento cego -> esperado/diferença só aparecem após fechar
     _ok(bridge.caixa_registrar_suprimento("30.00", "Troco", "Notas de 2"))
     res_fecha = _ok(bridge.caixa_fechar("125.00", "0.00", "0.00", "Conferido"))
