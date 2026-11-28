@@ -22,6 +22,8 @@ logger = logging.getLogger("EstokeAoCubo.bridge.app")
 
 TEMAS_VALIDOS = ("light", "dark")
 CHAVE_TEMA = "ui_theme"
+EFEITOS_VALIDOS = ("completo", "leve", "desligado")
+CHAVE_EFEITOS = "efeitos_visuais"
 
 TOPBAR_BOTOES = ("ADICIONAR", "VENDER", "SERVIÇO", "LISTA", "RELATORIO", "DRE")
 
@@ -110,6 +112,7 @@ class AppBridge:
             "senha_padrao_ativa": senha_padrao,
             "trial": trial,
             "debug": os.environ.get("ESTOKE_WEB_DEBUG") == "1",
+            "efeitos_visuais": self._efeito_salvo(),
             "session": self._root._auth.get_current_session(),
         }
 
@@ -129,6 +132,27 @@ class AppBridge:
         cfg_mod.save_config(cfg)
         self._root._events.emit("theme_changed", {"theme": tema})
         return tema
+
+    def _efeito_salvo(self) -> str | None:
+        cfg = self._root._config.load_config() or {}
+        nivel = cfg.get(CHAVE_EFEITOS)
+        return nivel if nivel in EFEITOS_VALIDOS else None
+
+    def get_efeitos_visuais(self) -> dict:
+        self._root._session.require_user()
+        return {"efeitos_visuais": self._efeito_salvo()}
+
+    def set_efeitos_visuais(self, nivel: Any) -> dict:
+        self._root._session.require_user()
+        alvo = str(nivel or "").strip().lower()
+        if alvo not in EFEITOS_VALIDOS:
+            raise ValueError("Nível de efeitos visuais inválido. Use 'completo', 'leve' ou 'desligado'.")
+        cfg_mod = self._root._config
+        cfg = cfg_mod.load_config() or {}
+        cfg[CHAVE_EFEITOS] = alvo
+        cfg_mod.save_config(cfg)
+        self._root._events.emit("efeitos_changed", {"efeitos_visuais": alvo})
+        return {"efeitos_visuais": alvo}
 
     # ------------------------------------------------------------------
     def _lojas_visiveis(self, user: dict) -> list[dict]:

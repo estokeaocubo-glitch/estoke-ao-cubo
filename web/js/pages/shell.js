@@ -3,6 +3,7 @@ import { h, mount, clear, glyph, toast } from "../dom.js";
 import { call } from "../bridge-client.js";
 import { svgIcon } from "../icons.js";
 import { getState, setState, setSidebarCollapsed } from "../state.js";
+import { alterarEfeitosVisuais } from "../effects.js";
 import { navigate } from "../router.js";
 import { themeToggleButton, marcoDe } from "./common.js";
 import { renderDashboard, refreshDashboard, isDashboardMounted } from "./dashboard.js";
@@ -163,19 +164,80 @@ function buildTopbar(onLogout) {
 
   const seletor = lojaSelector(lojas);
   const u = session?.usuario || {};
+  const OPCOES_EFEITO = [
+    ["completo", "Completo (vidro e fundo)"],
+    ["leve", "Leve (menos blur)"],
+    ["desligado", "Desligado (sólido)"],
+  ];
   const chip = h(
-    "div",
-    { class: "user-chip", title: `${u.nome || ""} (${u.perfil || ""})` },
+    "button",
+    {
+      class: "user-chip",
+      type: "button",
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      title: `${u.nome || ""} (${u.perfil || ""}) — Efeitos visuais`,
+    },
     h("span", { class: "avatar", "aria-hidden": "true" }, u.emoji || "👤"),
     h("span", { class: "user-text" }, h("span", { class: "user-name" }, u.nome || "Usuário"), h("span", { class: "user-role" }, u.perfil || ""))
   );
+  const menuUser = h("div", { class: "user-menu glass-modal", role: "menu", hidden: true, "aria-label": "Preferências visuais" });
+  const renderMenuUser = () => {
+    const atual = getState().efeitos || "completo";
+    menuUser.innerHTML = "";
+    menuUser.append(
+      h("div", { class: "user-menu-title" }, "Efeitos visuais"),
+      ...OPCOES_EFEITO.map(([id, rotulo]) =>
+        h(
+          "button",
+          {
+            class: "user-menu-opt",
+            type: "button",
+            role: "menuitemradio",
+            "aria-checked": atual === id ? "true" : "false",
+            dataset: { efeitoOpcao: id },
+            onClick: async () => {
+              const r = await alterarEfeitosVisuais(id, Boolean(getState().session?.autenticado));
+              if (!r.ok) toast(r.error?.message || "Não foi possível salvar os efeitos.", "warning");
+              else toast(`Efeitos visuais: ${id}.`, "success", 1800);
+              fecharMenu();
+            },
+          },
+          h("span", {}, rotulo),
+          atual === id ? h("span", { "aria-hidden": "true" }, "✓") : h("span", {})
+        )
+      )
+    );
+  };
+  const fecharMenu = () => {
+    menuUser.hidden = true;
+    chip.setAttribute("aria-expanded", "false");
+  };
+  chip.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const abrir = menuUser.hidden;
+    if (abrir) {
+      renderMenuUser();
+      menuUser.hidden = false;
+      chip.setAttribute("aria-expanded", "true");
+    } else {
+      fecharMenu();
+    }
+  });
+  document.addEventListener("click", (ev) => {
+    if (!menuUser.hidden && !menuWrap.contains(ev.target)) fecharMenu();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !menuUser.hidden) fecharMenu();
+  });
+  const menuWrap = h("div", { class: "user-menu-wrap" }, chip, menuUser);
   const sair = h("button", { class: "btn", type: "button", onClick: onLogout, title: "Sair do sistema" }, "Sair");
 
   return h(
     "header",
     { class: "topbar glass-chrome" },
     h("div", { class: "topbar-actions", role: "toolbar", "aria-label": "Ações rápidas" }, botoes),
-    h("div", { class: "topbar-right" }, seletor, themeToggleButton(), chip, sair)
+    h("div", { class: "topbar-right" }, seletor, themeToggleButton(), menuWrap, sair)
   );
 }
 

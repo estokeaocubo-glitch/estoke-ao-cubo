@@ -35,7 +35,8 @@ ADMIN_SENHA = "admin9438"
 SENHA_FORTE = "Senha@Forte2026"
 
 METODOS_PUBLICOS = {
-    "ping", "get_bootstrap", "get_theme", "set_theme", "list_lojas", "set_loja_ativa",
+    "ping", "get_bootstrap", "get_theme", "set_theme", "get_efeitos_visuais", "set_efeitos_visuais",
+    "list_lojas", "set_loja_ativa",
     "toggle_fullscreen", "get_sidebar_menu", "check_updates_status",
     "get_first_access_catalog", "complete_first_access", "login", "logout",
     "get_current_session", "autorizar_supervisor",
@@ -196,6 +197,19 @@ class TestInicializacao:
         assert boot["nicho"] is None
         assert boot["session"] == {"autenticado": False, "usuario": None, "loja_ativa_id": None}
         assert isinstance(boot["version"], str) and boot["version"]
+
+    def test_efeitos_visuais_persistencia_validacao_e_auth(self, bridge):
+        boot0 = _ok(bridge.get_bootstrap())
+        assert boot0["efeitos_visuais"] is None
+        _fail(bridge.get_efeitos_visuais(), "NOT_AUTHENTICATED")
+        _fail(bridge.set_efeitos_visuais("leve"), "NOT_AUTHENTICATED")
+
+        _logar_admin(bridge)
+        assert _ok(bridge.get_efeitos_visuais()) == {"efeitos_visuais": None}
+        assert _ok(bridge.set_efeitos_visuais("leve")) == {"efeitos_visuais": "leve"}
+        assert _ok(bridge.get_efeitos_visuais()) == {"efeitos_visuais": "leve"}
+        assert _ok(bridge.get_bootstrap())["efeitos_visuais"] == "leve"
+        _fail(bridge.set_efeitos_visuais("turbo"), "INVALID_INPUT")
 
     def test_app_desktop_importa_sem_abrir_janela(self):
         import app_desktop

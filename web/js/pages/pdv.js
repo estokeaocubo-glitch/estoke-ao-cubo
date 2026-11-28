@@ -13,6 +13,19 @@ const CEDULAS_RAPIDAS = ["10.00", "20.00", "50.00", "100.00", "200.00"];
 let estadoPdv = null;
 let eventosPdvLigados = false;
 let cameraAtiva = null;
+let pdvBusyModal = false;
+let pdvBusyTyping = false;
+let pdvTypingTimer = null;
+
+function atualizarDatasetPdvBusy() {
+  const bg = document.getElementById("bg-scene");
+  if (!bg) return;
+  if (pdvBusyModal || pdvBusyTyping) {
+    bg.dataset.pdvBusy = "true";
+  } else {
+    delete bg.dataset.pdvBusy;
+  }
+}
 
 export function isPdvMounted() {
   return Boolean(estadoPdv && estadoPdv.root.isConnected);
@@ -22,14 +35,29 @@ export function unmountPdv() {
   pararCamera();
   if (estadoPdv?.buscaTimer) clearTimeout(estadoPdv.buscaTimer);
   if (estadoPdv?.rascunhoTimer) clearTimeout(estadoPdv.rascunhoTimer);
-  setPdvBusy(false);
+  clearTimeout(pdvTypingTimer);
+  pdvTypingTimer = null;
+  pdvBusyModal = false;
+  pdvBusyTyping = false;
+  atualizarDatasetPdvBusy();
   setScope(null);
   estadoPdv = null;
 }
 
 function setPdvBusy(busy) {
-  if (busy) document.documentElement.dataset.pdvBusy = "true";
-  else delete document.documentElement.dataset.pdvBusy;
+  pdvBusyModal = Boolean(busy);
+  atualizarDatasetPdvBusy();
+}
+
+function notificarDigitacaoPdv() {
+  pdvBusyTyping = true;
+  atualizarDatasetPdvBusy();
+  clearTimeout(pdvTypingTimer);
+  pdvTypingTimer = setTimeout(() => {
+    pdvBusyTyping = false;
+    pdvTypingTimer = null;
+    atualizarDatasetPdvBusy();
+  }, 450);
 }
 
 function focarBusca() {
@@ -474,6 +502,7 @@ function montarEsquerda(pane) {
     "aria-label": "Buscar produto ou ler código de barras",
   });
   inpBusca.addEventListener("input", () => {
+    notificarDigitacaoPdv();
     estadoPdv.termo = inpBusca.value;
     clearTimeout(estadoPdv.buscaTimer);
     estadoPdv.buscaTimer = setTimeout(() => executarBusca(inpBusca.value), 150);

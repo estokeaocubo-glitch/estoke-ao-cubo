@@ -68,14 +68,14 @@
   --grain-opacity: 0.025;
 
   /* Glass (camada visual — níveis chrome, conteúdo e modal) */
-  --blur: 12px;
+  --blur: 8px;
   --glass-bg-chrome: rgba(255, 255, 255, 0.56);
   --glass-bg-content: rgba(255, 255, 255, 0.84);
   --glass-bg-modal: rgba(255, 255, 255, 0.92);
   --glass-border: rgba(10, 65, 116, 0.14);
   --glass-highlight: rgba(255, 255, 255, 0.82);
-  --glass-blur-chrome: 16px;
-  --glass-blur-modal: 24px;
+  --glass-blur-chrome: 8px;
+  --glass-blur-modal: 14px;
   --glass-shadow: 0 10px 30px -10px rgba(6, 47, 86, 0.14), 0 2px 6px rgba(6, 47, 86, 0.05);
 
   /* Tipografia (sistema; Segoe UI Variable no Windows 11) */

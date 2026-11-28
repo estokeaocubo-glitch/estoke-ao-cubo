@@ -2,6 +2,7 @@
 import { h, mount, toast } from "./dom.js";
 import { call, on } from "./bridge-client.js";
 import { getState, setState, applyTheme } from "./state.js";
+import { inicializarEfeitos, persistirEfeitosPendentes } from "./effects.js";
 import { route, setGuard, start, navigate } from "./router.js";
 import { bind, getScope, setScope, isEditable } from "./hotkeys.js";
 import { renderLogin } from "./pages/login.js";
@@ -27,6 +28,7 @@ async function carregarBootstrap() {
   }
   applyTheme(res.data.theme);
   setState({ bootstrap: res.data, session: res.data.session, theme: res.data.theme });
+  await inicializarEfeitos(res.data.efeitos_visuais, Boolean(res.data.session?.autenticado));
   return true;
 }
 
@@ -83,6 +85,7 @@ route("/login", () => {
   renderLogin(app, {
     onLogged: (data) => {
       setState({ session: { autenticado: true, usuario: data.usuario, loja_ativa_id: data.loja_ativa_id } });
+      persistirEfeitosPendentes();
       navigate("/inicio");
     },
   });

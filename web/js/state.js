@@ -6,6 +6,7 @@ const state = {
   menu: null, // {nicho, secoes, topbar}
   lojas: null, // {lojas, loja_ativa_id, pode_trocar}
   theme: "light",
+  efeitos: "completo",
   fullscreen: false,
   sidebarCollapsed: localStorage.getItem("estoke.sidebar") === "collapsed",
 };

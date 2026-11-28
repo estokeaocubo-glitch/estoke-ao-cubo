@@ -1,6 +1,7 @@
 /*
- * Fundo animado da SPA (Marco Visual): gradiente azul, 3 orbes suaves em transform
- * e textura de ruído local contra banding. Zero animação de cor, filter ou background-position.
+ * Fundo animado da SPA (Marco Visual): gradiente azul com halos estáticos de profundidade,
+ * 1 orbe compacto animado exclusivamente por translate3d e textura de ruído local contra banding.
+ * Zero animação de cor, filter, scale ou background-position para manter 60 fps em GPU modesta.
  */
 .bg-scene {
   position: fixed;
@@ -9,31 +10,37 @@
   pointer-events: none;
   overflow: hidden;
   contain: strict;
-  background: linear-gradient(135deg, #E5FFF5 0%, #CDF5FD 52%, #A0E9FF 100%);
-  --orb-1: #20BCED;
-  --orb-2: #116AF8;
+  background:
+    radial-gradient(62% 58% at 14% 12%, rgba(32, 188, 237, 0.24) 0%, transparent 68%),
+    radial-gradient(52% 52% at 86% 24%, rgba(17, 106, 248, 0.16) 0%, transparent 70%),
+    linear-gradient(135deg, #E5FFF5 0%, #CDF5FD 52%, #A0E9FF 100%);
+  --orb-1: #116AF8;
+  --orb-2: #20BCED;
   --orb-3: #20BCED;
-  --orb-1-opacity: 0.30;
-  --orb-2-opacity: 0.24;
-  --orb-3-opacity: 0.22;
+  --orb-1-opacity: 0.40;
+  --orb-2-opacity: 0.22;
+  --orb-3-opacity: 0.18;
 }
 
 .bg-scene::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(135deg, #020D33 0%, #071A3D 100%);
+  background:
+    radial-gradient(58% 54% at 16% 18%, rgba(23, 78, 166, 0.34) 0%, transparent 68%),
+    radial-gradient(48% 48% at 82% 20%, rgba(22, 166, 182, 0.22) 0%, transparent 70%),
+    linear-gradient(135deg, #020D33 0%, #071A3D 100%);
   opacity: 0;
   transition: opacity 260ms ease;
 }
 
 [data-theme="dark"] .bg-scene {
-  --orb-1: #174EA6;
-  --orb-2: #16A6B6;
+  --orb-1: #16A6B6;
+  --orb-2: #174EA6;
   --orb-3: #174EA6;
-  --orb-1-opacity: 0.38;
-  --orb-2-opacity: 0.32;
-  --orb-3-opacity: 0.28;
+  --orb-1-opacity: 0.46;
+  --orb-2-opacity: 0.26;
+  --orb-3-opacity: 0.22;
 }
 
 [data-theme="dark"] .bg-scene::before {
@@ -43,46 +50,43 @@
 .bg-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(32px);
-  will-change: transform;
-  backface-visibility: hidden;
   pointer-events: none;
 }
 
+/* Orbe animado compacto posicionado fora da moldura fixa (topbar/sidebar/rodapé) */
 .bg-orb-1 {
-  width: 58vw;
-  height: 58vw;
-  max-width: 780px;
-  max-height: 780px;
-  top: -18vh;
-  left: -12vw;
-  background: radial-gradient(circle, var(--orb-1) 0%, transparent 70%);
+  width: 200px;
+  height: 200px;
+  right: -36px;
+  bottom: 58px;
+  background: radial-gradient(circle at center, var(--orb-1) 0%, transparent 70%);
   opacity: var(--orb-1-opacity);
-  animation: orb-drift-1 66s ease-in-out infinite alternate;
+  will-change: transform;
+  backface-visibility: hidden;
+  animation: orb-drift-1 68s ease-in-out infinite alternate;
 }
 
+/* Halos estáticos complementares (profundidade visual sem recomposição contínua) */
 .bg-orb-2 {
-  width: 54vw;
-  height: 54vw;
-  max-width: 740px;
-  max-height: 740px;
-  right: -14vw;
-  bottom: -20vh;
-  background: radial-gradient(circle, var(--orb-2) 0%, transparent 70%);
+  width: 52vw;
+  height: 52vw;
+  max-width: 720px;
+  max-height: 720px;
+  top: -18vh;
+  left: -12vw;
+  background: radial-gradient(circle at center, var(--orb-2) 0%, transparent 68%);
   opacity: var(--orb-2-opacity);
-  animation: orb-drift-2 78s ease-in-out infinite alternate;
 }
 
 .bg-orb-3 {
-  width: 46vw;
-  height: 46vw;
-  max-width: 620px;
-  max-height: 620px;
-  top: 28vh;
+  width: 44vw;
+  height: 44vw;
+  max-width: 600px;
+  max-height: 600px;
+  top: 24vh;
   left: 34vw;
-  background: radial-gradient(circle, var(--orb-3) 0%, transparent 70%);
+  background: radial-gradient(circle at center, var(--orb-3) 0%, transparent 68%);
   opacity: var(--orb-3-opacity);
-  animation: orb-drift-3 88s ease-in-out infinite alternate;
 }
 
 .bg-noise {
@@ -97,44 +101,31 @@
 
 @keyframes orb-drift-1 {
   0% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
   50% {
-    transform: translate3d(7vw, 6vh, 0) scale(1.07);
+    transform: translate3d(-44px, -28px, 0);
   }
   100% {
-    transform: translate3d(13vw, 2vh, 0) scale(0.96);
+    transform: translate3d(-18px, -56px, 0);
   }
 }
 
-@keyframes orb-drift-2 {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(-8vw, -5vh, 0) scale(1.06);
-  }
-  100% {
-    transform: translate3d(-14vw, -9vh, 0) scale(0.95);
-  }
-}
-
-@keyframes orb-drift-3 {
-  0% {
-    transform: translate3d(0, 0, 0) scale(0.96);
-  }
-  50% {
-    transform: translate3d(-6vw, 7vh, 0) scale(1.05);
-  }
-  100% {
-    transform: translate3d(5vw, -6vh, 0) scale(1.02);
-  }
-}
-
-/* Pausa automática com aba/janela oculta ou durante cobrança/modal no PDV */
+/* Pausa automática com aba/janela oculta ou durante cobrança/modal/digitação no PDV */
 html[data-bg-paused="true"] .bg-orb,
-html[data-pdv-busy="true"] .bg-orb {
+#bg-scene[data-pdv-busy="true"] .bg-orb {
   animation-play-state: paused !important;
+}
+
+/* Nível 'leve': gradiente estático + noise sem animação de orbes */
+html[data-efeitos="leve"] .bg-orb {
+  display: none !important;
+  animation: none !important;
+}
+
+/* Nível 'desligado': fundo sólido do tema sem gradiente animado */
+html[data-efeitos="desligado"] .bg-scene {
+  display: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

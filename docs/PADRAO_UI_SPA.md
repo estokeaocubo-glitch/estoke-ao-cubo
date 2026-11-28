@@ -39,3 +39,15 @@ Todas as frentes do Marco 3 (parte 2) e do Marco 4 devem seguir estritamente est
 - Os seletores de controle (`perfil`, `tema`, `nicho`, `modo_erro` e parâmetros de simulação) devem refletir exatamente o estado real aplicado na sessão de preview.
 - **`web/dev/mock-bridge.js` deve aplicar as mesmas validações de entrada da ponte real** (valores decimais como string, obrigatórios, limites, restrições de caixa/cliente e grants de supervisor). Mock que aceita o que a ponte recusa invalida o smoke.
 - Excluído do bundle de produção em `EstokeAoCubo.spec`.
+
+## 8. Camada visual (fundo animado, vidro e níveis de efeito)
+- **Fundo animado (`web/styles/background.css` + `web/assets/noise.png`):** camada fixa única `.bg-scene` com gradiente base e halos radiais estáticos por tema, 1 orbe compacto animado (`.bg-orb-1`, `200px`, fora da moldura fixa) exclusivamente por `translate3d` (`68 s`) e textura local (`noise.png`, opacidade `0,032`). Pausa automática com janela oculta (`visibilitychange`), `prefers-reduced-motion: reduce`, digitação na busca e modal/TEF ativos no PDV (`#bg-scene[data-pdv-busy="true"]`).
+- **Hierarquia de vidro (`web/styles/tokens.css` + `web/styles/components.css`):**
+  - `.glass-chrome` (`--glass-bg-chrome`, `--glass-blur-chrome: 8px`): sidebar, barra superior, botões secundários fora de containers e chips; também aplicado em `.login-card` / `.setup`.
+  - `.glass-content` (`--glass-bg-content`): vidro fosco translúcido com borda `--glass-border`, brilho interno `--glass-highlight` e `--glass-shadow` nos cards, tabelas, formulários, `.pdv-hotkeys-bar` e painéis de busca/carrinho do PDV (evitando recompilar `backdrop-filter` sobre grades densas a cada quadro).
+  - `.glass-modal` (`--glass-bg-modal`, `--glass-blur-modal: 14px`): todos os modais e menus flutuantes, incluindo o modal bloqueante de `estorno_pendente`, pagamento, câmera, supervisor e `.user-menu`.
+  - Botões principais (`.btn-primary`, `.tb-btn-primary`) permanecem sólidos em `--cta` com brilho interno superior e glow `--accent-glow`.
+  - Campos (`input`, `select`, `textarea`) permanecem com opacidade ≥ 94% (`--input-bg`).
+- **Proibido vidro sobre vidro:** elementos internos dentro de `.glass-chrome`, `.glass-content` ou `.glass-modal` devem usar fundo sólido/quase sólido (`--surface-nested`) sem `backdrop-filter`.
+- **Contraste e fallback:** mínimo WCAG AA `>= 4,5:1` nos dois temas e fallback sólido automático via `@supports not (backdrop-filter: blur(1px))`.
+- **Níveis de efeito (`data-efeitos`):** `completo` | `leve` (gradiente estático sem orbes, blur apenas na topbar e nos modais) | `desligado` (fundo sólido sem blur), persistidos por máquina via ponte (`get_efeitos_visuais` / `set_efeitos_visuais`) com detecção automática na primeira abertura (`hardwareConcurrency <= 4` ou frame médio > 20 ms → `leve`).

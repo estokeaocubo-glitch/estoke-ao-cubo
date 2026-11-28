@@ -576,6 +576,16 @@ class EstokeBridge:
         return self._app.set_theme(theme)
 
     @safe_call
+    @requer_login
+    def get_efeitos_visuais(self) -> dict:
+        return self._app.get_efeitos_visuais()
+
+    @safe_call
+    @requer_login
+    def set_efeitos_visuais(self, nivel: Any) -> dict:
+        return self._app.set_efeitos_visuais(nivel)
+
+    @safe_call
     @requer_permissao("vender")
     def list_lojas(self) -> dict:
         return self._app.list_lojas()

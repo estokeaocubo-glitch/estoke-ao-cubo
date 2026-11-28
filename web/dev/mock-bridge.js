@@ -14,6 +14,7 @@ function readCfg() {
   return {
     perfil: params.get("perfil") || salvo.perfil || "admin",
     theme: params.get("theme") || salvo.theme || "light",
+    efeitos: params.get("efeitos") ?? salvo.efeitos ?? "",
     nicho: params.get("nicho") || salvo.nicho || "variados",
     modoErro: params.get("modo_erro") || salvo.modoErro || "normal",
     rotaInicial: params.get("route") || "",
@@ -135,7 +136,7 @@ const LOJAS = [
   { id: 2, nome: "Filial Zona Sul", cnpj: "12.345.678/0002-71", endereco: "Rua das Flores, 45" },
 ];
 let lojaAtiva = 1;
-let logado = true;
+let logado = params.get("route") !== "/login" && params.get("logado") !== "0";
 const metas = [
   { id: 1, titulo: "Fechar meta semanal de vendas", descricao: "", status: "Pendente", prazo: "2026-12-05", concluida: false },
 ];
@@ -297,6 +298,7 @@ window.pywebview = {
         senha_padrao_ativa: false,
         trial: false,
         debug: false,
+        efeitos_visuais: ["completo", "leve", "desligado"].includes(previewCfg.efeitos) ? previewCfg.efeitos : null,
         session: { autenticado: logado, usuario: logado ? u : null, loja_ativa_id: lojaAtiva },
       });
     },
@@ -306,6 +308,22 @@ window.pywebview = {
       const selTema = document.getElementById("pv-tema");
       if (selTema) selTema.value = t;
       return ok(t);
+    },
+    async get_efeitos_visuais() {
+      if (!logado) return fail("NOT_AUTHENTICATED", "Faça login para continuar.");
+      const ef = ["completo", "leve", "desligado"].includes(previewCfg.efeitos) ? previewCfg.efeitos : null;
+      return ok({ efeitos_visuais: ef });
+    },
+    async set_efeitos_visuais(nivel) {
+      if (!logado) return fail("NOT_AUTHENTICATED", "Faça login para continuar.");
+      const alvo = String(nivel || "").trim().toLowerCase();
+      if (!["completo", "leve", "desligado"].includes(alvo)) {
+        return fail("INVALID_INPUT", "Nível de efeitos visuais inválido.");
+      }
+      savePreviewCfg({ efeitos: alvo });
+      const selEf = document.getElementById("pv-efeitos");
+      if (selEf) selEf.value = alvo;
+      return ok({ efeitos_visuais: alvo });
     },
     async toggle_fullscreen() { return ok({ fullscreen: false }); },
     async check_updates_status() { return ok({ available: false, current_version: "4.6.1" }); },
@@ -849,15 +867,18 @@ window.addEventListener("DOMContentLoaded", () => {
   }
   const sPerfil = document.getElementById("pv-perfil");
   const sTema = document.getElementById("pv-tema");
+  const sEfeitos = document.getElementById("pv-efeitos");
   const sNicho = document.getElementById("pv-nicho");
   const sErro = document.getElementById("pv-erro");
   if (sPerfil) sPerfil.value = previewCfg.perfil;
   if (sTema) sTema.value = previewCfg.theme;
+  if (sEfeitos) sEfeitos.value = previewCfg.efeitos || "";
   if (sNicho) sNicho.value = previewCfg.nicho;
   if (sErro) sErro.value = previewCfg.modoErro;
   const recarregar = () => location.reload();
   sPerfil?.addEventListener("change", (e) => { savePreviewCfg({ perfil: e.target.value }); recarregar(); });
   sTema?.addEventListener("change", (e) => { savePreviewCfg({ theme: e.target.value }); recarregar(); });
+  sEfeitos?.addEventListener("change", (e) => { savePreviewCfg({ efeitos: e.target.value }); recarregar(); });
   sNicho?.addEventListener("change", (e) => { savePreviewCfg({ nicho: e.target.value }); recarregar(); });
   sErro?.addEventListener("change", (e) => { savePreviewCfg({ modoErro: e.target.value }); recarregar(); });
 });
