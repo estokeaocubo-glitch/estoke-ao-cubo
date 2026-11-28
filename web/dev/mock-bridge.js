@@ -185,10 +185,30 @@ function emitMock(evento, payload) {
   setTimeout(() => window.__estokeEmit && window.__estokeEmit(evento, payload), 0);
 }
 
-function calcularTotaisMock(itens, desconto = "0.00", tipoDesconto = "R$") {
+function hashHex64Mock(texto) {
+  const seeds = [0x811c9dc5, 0x9e3779b1, 0x85ebca6b, 0xc2b2ae35, 0x27d4eb2f, 0x165667b1, 0xd3a2646c, 0xfd7046c5];
+  for (let i = 0; i < texto.length; i += 1) {
+    const ch = texto.charCodeAt(i);
+    for (let j = 0; j < seeds.length; j += 1) {
+      seeds[j] = Math.imul(seeds[j] ^ ((ch + i + j) & 0xff), 0x01000193) >>> 0;
+    }
+  }
+  return seeds.map((s) => s.toString(16).padStart(8, "0")).join("");
+}
+
+function calcularTotaisMock(itens, desconto = "0.00", tipoDesconto = "R$", pagamentos = null) {
   let subCents = 0;
+  const itensHash = [];
   for (const it of (itens || [])) {
-    subCents += Math.round(Math.round(Number(it.preco || 0) * 100) * Number(it.qtd || 0));
+    const precoCents = Math.round(Number(String(it.preco || "0").replace(",", ".")) * 100);
+    const qtdNum = Number(String(it.qtd || "0").replace(",", "."));
+    subCents += Math.round(precoCents * qtdNum);
+    itensHash.push({
+      id: Number(it.id || 0),
+      nome: String(it.nome || "").trim(),
+      qtd: qtdNum.toFixed(3),
+      preco: (precoCents / 100).toFixed(2),
+    });
   }
   const dIn = Number(String(desconto || "0").replace(",", "."));
   let descCents = tipoDesconto === "%" ? Math.round(subCents * dIn / 100) : Math.round(dIn * 100);
@@ -197,7 +217,14 @@ function calcularTotaisMock(itens, desconto = "0.00", tipoDesconto = "R$") {
   const pct = subCents > 0 ? ((descCents / subCents) * 100) : 0;
   const subStr = (subCents / 100).toFixed(2);
   const descStr = (descCents / 100).toFixed(2);
-  return {
+  // Comparação exata em base 10.000 (equivalente a Decimal > 10.00%)
+  const exigeSup = subCents > 0 && (descCents * 10000) > (subCents * 1000);
+  const hashPayload = JSON.stringify({
+    itens: itensHash,
+    desconto: Number.isFinite(dIn) ? dIn.toFixed(2) : "0.00",
+    tipo_desconto: tipoDesconto === "%" ? "%" : "R$",
+  });
+  const res = {
     subtotal: subStr,
     desconto_itens: "0.00",
     desconto_geral: descStr,
@@ -205,9 +232,21 @@ function calcularTotaisMock(itens, desconto = "0.00", tipoDesconto = "R$") {
     desconto_pct: pct.toFixed(2),
     total: (totCents / 100).toFixed(2),
     limite_desc_pct: "10.00",
-    exige_supervisor_desconto: pct > 10.01,
-    hash_carrinho: `mockhash-${itens?.length || 0}-${subStr}`,
+    exige_supervisor_desconto: exigeSup,
+    hash_carrinho: hashHex64Mock(hashPayload),
   };
+  if (Array.isArray(pagamentos)) {
+    let somaCents = 0;
+    for (const p of pagamentos) {
+      const val = Number(String(p?.valor ?? "0").replace(",", "."));
+      if (Number.isFinite(val) && val > 0) somaCents += Math.round(val * 100);
+    }
+    const faltaCents = Math.max(0, totCents - somaCents);
+    res.soma_pagamentos = (somaCents / 100).toFixed(2);
+    res.falta_pagar = (faltaCents / 100).toFixed(2);
+    res.pagamentos_suficientes = somaCents >= totCents;
+  }
+  return res;
 }
 
 function qrSvgMock() {
@@ -276,7 +315,12 @@ window.pywebview = {
       const u = PERFIS_INFO[previewCfg.perfil] || PERFIS_INFO.admin;
       return ok({ autenticado: true, usuario: { ...u, nome: login || u.nome }, loja_ativa_id: lojaAtiva, trocar_senha: false });
     },
-    async logout() { logado = false; return ok({ autenticado: false }); },
+    async logout() {
+      logado = false;
+      checkoutsPdv.clear();
+      ultimoCupomPdv = null;
+      return ok({ autenticado: false });
+    },
     async get_current_session() {
       return ok({ autenticado: logado, usuario: logado ? PERFIS_INFO[previewCfg.perfil] : null, loja_ativa_id: lojaAtiva });
     },
@@ -287,7 +331,13 @@ window.pywebview = {
     },
     async set_loja_ativa(id) {
       const err = guardarSimulado("ver_config"); if (err) return err;
+      if (tefTimersPdv.size > 0) {
+        emitMock("tef_close_blocked", { mensagem: "Existe pagamento na maquininha em andamento." });
+        return fail("TEF_ACTIVE", "Existe pagamento na maquininha em andamento. Cancele antes de trocar a loja.");
+      }
       lojaAtiva = Number(id);
+      checkoutsPdv.clear();
+      ultimoCupomPdv = null;
       return ok({ loja_ativa_id: lojaAtiva });
     },
     async get_resumo(p = "30d") {
@@ -510,9 +560,9 @@ window.pywebview = {
       const lista = q ? CATALOGO_PDV.filter((p) => `${p.nome} ${p.codigo_barras} ${p.categoria}`.toLowerCase().includes(q)) : CATALOGO_PDV;
       return ok({ itens: lista.slice(0, lim), quantidade_detectada: qtdDet, multiplicador_explicito: mult, termo_busca: bruto, loja_id: lojaAtiva });
     },
-    async pdv_calcular_totais(itens, desconto = "0.00", tipoDesconto = "R$") {
+    async pdv_calcular_totais(itens, desconto = "0.00", tipoDesconto = "R$", pagamentos = null) {
       const err = guardarSimulado("vender"); if (err) return err;
-      return ok(calcularTotaisMock(itens, desconto, tipoDesconto));
+      return ok(calcularTotaisMock(itens, desconto, tipoDesconto, pagamentos));
     },
     async pdv_iniciar_checkout() {
       const err = guardarSimulado("vender"); if (err) return err;

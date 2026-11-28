@@ -685,8 +685,10 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
     parcelas: 1,
     usarTef: Boolean(estadoPdv.aux?.config_pdv?.tef_configurado),
     misto: [
-      { forma: "Dinheiro", valor: totalStr },
+      { forma: "Dinheiro", valor: "" },
+      { forma: "PIX", valor: "" },
     ],
+    mistoTotais: { soma_pagamentos: "0.00", falta_pagar: totalStr, pagamentos_suficientes: false },
     emitirNfce: Boolean(estadoPdv.aux?.config_pdv?.emitir_nfce_automatico),
     cpfNota: "",
     imprimir: Boolean(estadoPdv.aux?.config_pdv?.imprimir_direto),
@@ -836,19 +838,32 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
     } else if (stModal.forma === "Cartão") {
       pagamentos = [{ forma: stModal.tipoCartao, valor: totalStr }];
     } else if (stModal.forma === "Misto") {
-      const somaCents = stModal.misto.reduce((acc, p) => acc + Math.round(Number(p.valor || 0) * 100), 0);
-      const totalCents = Math.round(Number(totalStr) * 100);
-      if (somaCents < totalCents) {
-        stModal.erro = `A soma do pagamento misto (${formatBRL((somaCents / 100).toFixed(2))}) é menor que o total.`;
-        renderBox();
-        return;
-      }
-      if (stModal.misto.some((p) => p.forma === "Fiado") && estadoPdv.cliente === "Consumidor Final") {
+      if (stModal.misto.some((p) => p.forma === "Fiado" && String(p.valor || "").trim() && String(p.valor).trim() !== "0.00") && estadoPdv.cliente === "Consumidor Final") {
         stModal.erro = "Fiado exige cliente cadastrado selecionado no PDV.";
         renderBox();
         return;
       }
-      pagamentos = stModal.misto.filter((p) => Number(p.valor) > 0).map((p) => ({ forma: p.forma, valor: p.valor }));
+      const resMisto = await call(
+        "pdv_calcular_totais",
+        estadoPdv.carrinho,
+        estadoPdv.desconto || "0.00",
+        estadoPdv.tipoDesconto || "R$",
+        stModal.misto
+      );
+      if (!resMisto.ok) {
+        stModal.erro = resMisto.error?.message || "Erro ao validar pagamento misto.";
+        renderBox();
+        return;
+      }
+      stModal.mistoTotais = resMisto.data;
+      if (!resMisto.data.pagamentos_suficientes) {
+        stModal.erro = `A soma do pagamento misto (${formatBRL(resMisto.data.soma_pagamentos || "0.00")}) é menor que o total (faltam ${formatBRL(resMisto.data.falta_pagar || totalStr)}).`;
+        renderBox();
+        return;
+      }
+      pagamentos = stModal.misto
+        .filter((p) => String(p.valor || "").trim() !== "" && !/^0+(?:\.0+)?$/.test(String(p.valor).trim()))
+        .map((p) => ({ forma: p.forma, valor: p.valor }));
     } else if (stModal.forma === "Fiado") {
       pagamentos = [{ forma: "Fiado", valor: totalStr }];
     }
@@ -946,9 +961,13 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
             role: "tab",
             dataset: { formaTab: f },
             "aria-selected": stModal.forma === f ? "true" : "false",
-            onClick: () => {
+            onClick: async () => {
               stModal.forma = f;
               stModal.erro = "";
+              if (f === "Misto") {
+                const resM = await call("pdv_calcular_totais", estadoPdv.carrinho, estadoPdv.desconto || "0.00", estadoPdv.tipoDesconto || "R$", stModal.misto);
+                if (resM.ok) stModal.mistoTotais = resM.data;
+              }
               renderBox();
               if (f === "PIX" && !stModal.pixDados && !stModal.pixCarregando) carregarPix();
             },
@@ -1026,9 +1045,28 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
         h("label", { class: "checkbox" }, chkTef, h("span", {}, estadoPdv.aux?.config_pdv?.tef_configurado ? "Cobrar integrado na maquininha Point (TEF)" : "Registrar na maquininha avulsa (Point não configurada)"))
       );
     } else if (stModal.forma === "Misto") {
-      const totalCents = Math.round(Number(totalStr) * 100);
-      const somaCents = stModal.misto.reduce((acc, p) => acc + Math.round(Number(p.valor || 0) * 100), 0);
-      const restCents = Math.max(0, totalCents - somaCents);
+      const statusMisto = h("span", { class: "tabular-nums", id: "pdv-misto-status" });
+      const aplicarStatusMisto = (mt) => {
+        const falta = String(mt?.falta_pagar ?? totalStr);
+        const soma = String(mt?.soma_pagamentos ?? "0.00");
+        const okPgto = Boolean(mt?.pagamentos_suficientes);
+        statusMisto.className = `tabular-nums ${okPgto ? "val-pos" : "val-neg"}`;
+        statusMisto.textContent = okPgto ? `Soma conferida: ${formatBRL(soma)}` : `Faltam: ${formatBRL(falta)}`;
+      };
+      const atualizarResumoMisto = async () => {
+        const resM = await call(
+          "pdv_calcular_totais",
+          estadoPdv.carrinho,
+          estadoPdv.desconto || "0.00",
+          estadoPdv.tipoDesconto || "R$",
+          stModal.misto
+        );
+        if (resM.ok) {
+          stModal.mistoTotais = resM.data;
+          aplicarStatusMisto(resM.data);
+        }
+      };
+      aplicarStatusMisto(stModal.mistoTotais);
       stModal.misto.forEach((p, idx) => {
         const sF = h(
           "select",
@@ -1036,19 +1074,23 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
           ["Dinheiro", "PIX", "Cartão Débito", "Cartão Crédito", "Fiado"].map((opt) => h("option", { value: opt, selected: p.forma === opt }, opt))
         );
         sF.addEventListener("change", () => { p.forma = sF.value; });
-        const iV = applyMoneyInput(h("input", { class: "input", placeholder: "0,00", value: formatNumeroBR(p.valor) }));
-        iV.addEventListener("input", () => { p.valor = normalizarParaDecimalString(iV.value || "0") || "0.00"; });
-        iV.addEventListener("blur", renderBox);
+        const iV = applyMoneyInput(h("input", { class: "input", "aria-label": `Valor #${idx + 1}`, placeholder: "0,00", value: p.valor ? formatNumeroBR(p.valor) : "" }));
+        iV.addEventListener("input", () => {
+          const bruto = iV.value.trim();
+          p.valor = bruto ? (normalizarParaDecimalString(bruto) || "0.00") : "";
+          atualizarResumoMisto();
+        });
+        iV.addEventListener("blur", () => { atualizarResumoMisto(); });
         corpo.append(
-          h("div", { class: "pdv-misto-row" }, sF, iV, stModal.misto.length > 1 ? h("button", { class: "btn btn-icon", type: "button", onClick: () => { stModal.misto.splice(idx, 1); renderBox(); } }, svgIcon("x", { size: 14 })) : h("span", {}))
+          h("div", { class: "pdv-misto-row" }, sF, iV, stModal.misto.length > 1 ? h("button", { class: "btn btn-icon", type: "button", onClick: async () => { stModal.misto.splice(idx, 1); await atualizarResumoMisto(); renderBox(); } }, svgIcon("x", { size: 14 })) : h("span", {}))
         );
       });
       corpo.append(
         h(
           "div",
           { class: "row-between" },
-          h("button", { class: "btn", type: "button", id: "pdv-btn-add-misto", onClick: () => { stModal.misto.push({ forma: "PIX", valor: (restCents / 100).toFixed(2) }); renderBox(); } }, "+ Adicionar forma"),
-          h("span", { class: `tabular-nums ${restCents > 0 ? "val-neg" : "val-pos"}` }, restCents > 0 ? `Faltam: ${formatBRL((restCents / 100).toFixed(2))}` : `Soma conferida: ${formatBRL((somaCents / 100).toFixed(2))}`)
+          h("button", { class: "btn", type: "button", id: "pdv-btn-add-misto", onClick: async () => { stModal.misto.push({ forma: "PIX", valor: "" }); await atualizarResumoMisto(); renderBox(); } }, "+ Adicionar forma"),
+          statusMisto
         )
       );
     } else if (stModal.forma === "Fiado") {

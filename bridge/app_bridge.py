@@ -156,6 +156,8 @@ class AppBridge:
     def set_loja_ativa(self, loja_id: Any) -> dict:
         session = self._root._session
         user = session.require_user()
+        if self._root._pdv.tem_tef_ativo():
+            raise BridgeError("TEF_ACTIVE", "Há um pagamento em andamento na maquininha. Cancele ou aguarde.")
         try:
             alvo = int(loja_id)
         except (TypeError, ValueError):
@@ -167,6 +169,7 @@ class AppBridge:
         if alvo not in {l["id"] for l in self._lojas_visiveis(user)}:
             raise ValueError("Loja não encontrada ou inativa.")
         session.set_loja_ativa(alvo)
+        self._root._pdv.limpar_estado_sessao()
         self._root._events.emit("loja_changed", {"loja_ativa_id": alvo})
         return {"loja_ativa_id": alvo}
 

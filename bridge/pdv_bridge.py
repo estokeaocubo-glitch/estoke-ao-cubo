@@ -164,6 +164,12 @@ class PdvBridge:
                 return True
             return any(not bool(t.get("done")) for t in self._tef_ativos.values())
 
+    def limpar_estado_sessao(self) -> None:
+        """Limpa checkouts efêmeros e último cupom da memória ao sair ou trocar de loja."""
+        with self._lock:
+            self._checkouts.clear()
+            self._ultimo_cupom = None
+
     def _caixa_aberto_da_loja(self, user: dict, loja_id: int) -> dict | None:
         uid = int(user.get("id") or 1)
         db = self._root._db
@@ -183,7 +189,7 @@ class PdvBridge:
         expirados = [
             cid
             for cid, ch in self._checkouts.items()
-            if not ch.get("finalizado") and agora > float(ch.get("expira_em") or 0.0)
+            if not ch.get("processando") and agora > float(ch.get("expira_em") or 0.0)
         ]
         for cid in expirados:
             self._checkouts.pop(cid, None)
@@ -200,7 +206,7 @@ class PdvBridge:
                 raise ValueError("Checkout inválido ou expirado.")
             if int(ch["usuario_id"]) != int(user.get("id") or 1) or int(ch["loja_id"]) != int(loja_id):
                 raise PermissionError("Checkout pertence a outra sessão ou loja.")
-            if not ch.get("finalizado") and agora > float(ch.get("expira_em") or 0.0):
+            if not ch.get("processando") and agora > float(ch.get("expira_em") or 0.0):
                 self._checkouts.pop(cid, None)
                 raise ValueError("Checkout expirado. Inicie um novo checkout.")
             return ch
@@ -219,11 +225,15 @@ class PdvBridge:
             tipo = str(raw.get("type") or raw.get("tipo") or "produto").strip().lower()
             if tipo not in ("produto", "kit"):
                 raise ValueError(f"Tipo de item inválido: {tipo}")
-            item_id = raw.get("id") or raw.get("kit_id") or raw.get("produto_id")
+            item_id = raw.get("id") if raw.get("id") is not None else (raw.get("kit_id") or raw.get("produto_id"))
+            if isinstance(item_id, bool) or item_id is None:
+                raise ValueError(f"ID inválido no item '{nome}'.")
             try:
-                id_int = int(item_id) if item_id is not None else None
+                id_int = int(item_id)
             except (TypeError, ValueError):
                 raise ValueError(f"ID inválido no item '{nome}'.") from None
+            if id_int <= 0:
+                raise ValueError(f"ID inválido no item '{nome}'.")
             qtd_d = _parse_qtd_decimal(raw.get("qtd", raw.get("quantidade")))
             preco_d = _parse_decimal(raw.get("preco", raw.get("preco_unitario")), f"preco({nome})", permitir_zero=False)
             p_orig_raw = raw.get("preco_original")
@@ -260,7 +270,7 @@ class PdvBridge:
         itens_norm: list[dict[str, Any]],
         desconto_raw: Any = "0.00",
         tipo_desconto: str = "R$",
-        limite_desc_pct: float = 10.0,
+        limite_desc_pct: decimal.Decimal | float | str = decimal.Decimal("10.00"),
     ) -> dict[str, Any]:
         subtotal_d = decimal.Decimal("0.00")
         subtotal_orig_d = decimal.Decimal("0.00")
@@ -277,6 +287,7 @@ class PdvBridge:
                 {
                     "type": it["type"],
                     "id": it["id"],
+                    "nome": it["nome"],
                     "qtd": str(it["qtd_d"]),
                     "preco": str(it["preco_d"]),
                     "preco_original": str(it["preco_orig_d"]),
@@ -307,8 +318,9 @@ class PdvBridge:
             )
 
         canonical = json.dumps(hash_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        hash_carrinho = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
-        exige_sup = float(pct_efetivo_d) > (float(limite_desc_pct) + 0.01)
+        hash_carrinho = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        limite_d = decimal.Decimal(str(limite_desc_pct)).quantize(_Q2, rounding=decimal.ROUND_HALF_UP)
+        exige_sup = pct_efetivo_d > limite_d
 
         return {
             "subtotal_d": subtotal_d,
@@ -321,14 +333,21 @@ class PdvBridge:
             "desconto_pct": str(pct_efetivo_d),
             "total_d": total_d,
             "total": str(total_d),
-            "limite_desc_pct": str(decimal.Decimal(str(limite_desc_pct)).quantize(_Q2)),
+            "limite_desc_pct": str(limite_d),
             "exige_supervisor_desconto": exige_sup,
             "hash_carrinho": hash_carrinho,
         }
 
-    def _limite_desconto_pct(self) -> float:
+    def _limite_desconto_pct(self) -> decimal.Decimal:
         cfg = self._root._db.get_config_nota() or {}
-        return float(cfg.get("desconto_max_sem_senha", 10.0) or 10.0)
+        raw = cfg.get("desconto_max_sem_senha")
+        if raw is None or str(raw).strip() == "":
+            return decimal.Decimal("10.00")
+        try:
+            d = decimal.Decimal(str(raw)).quantize(_Q2, rounding=decimal.ROUND_HALF_UP)
+            return d if d.is_finite() and d >= decimal.Decimal("0.00") else decimal.Decimal("10.00")
+        except (decimal.InvalidOperation, ValueError):
+            return decimal.Decimal("10.00")
 
     def _isento_supervisor(self, user: dict) -> bool:
         from bridge import PERFIS_MULTI_LOJA
@@ -520,7 +539,11 @@ class PdvBridge:
         }
 
     def pdv_calcular_totais(
-        self, itens: Any, desconto: Any = "0.00", tipo_desconto: str = "R$"
+        self,
+        itens: Any,
+        desconto: Any = "0.00",
+        tipo_desconto: str = "R$",
+        pagamentos: Any = None,
     ) -> dict:
         session = self._root._session
         session.require_user()
@@ -528,7 +551,7 @@ class PdvBridge:
         res = self._calcular_resumo_itens(
             itens_norm, desconto_raw=desconto, tipo_desconto=tipo_desconto, limite_desc_pct=self._limite_desconto_pct()
         )
-        return {
+        out = {
             "subtotal": res["subtotal"],
             "desconto_itens": res["desconto_itens"],
             "desconto_geral": res["desconto_geral"],
@@ -539,6 +562,22 @@ class PdvBridge:
             "exige_supervisor_desconto": res["exige_supervisor_desconto"],
             "hash_carrinho": res["hash_carrinho"],
         }
+        if pagamentos is not None:
+            if not isinstance(pagamentos, list):
+                raise ValueError("Lista de pagamentos inválida.")
+            soma_d = decimal.Decimal("0.00")
+            for idx, p in enumerate(pagamentos):
+                if not isinstance(p, dict):
+                    raise ValueError(f"Pagamento #{idx + 1} inválido.")
+                v_raw = p.get("valor")
+                if v_raw is None or str(v_raw).strip() == "":
+                    continue
+                soma_d += _parse_decimal(v_raw, f"pagamento({p.get('forma') or idx + 1})", permitir_zero=True)
+            falta_d = max(decimal.Decimal("0.00"), res["total_d"] - soma_d).quantize(_Q2, rounding=decimal.ROUND_HALF_UP)
+            out["soma_pagamentos"] = str(soma_d.quantize(_Q2, rounding=decimal.ROUND_HALF_UP))
+            out["falta_pagar"] = str(falta_d)
+            out["pagamentos_suficientes"] = soma_d >= res["total_d"] and soma_d > decimal.Decimal("0.00")
+        return out
 
     # ------------------------------------------------------------------
     # Checkout idempotente, TEF Point em JobRunner e PIX SVG
@@ -1242,193 +1281,201 @@ class PdvBridge:
 
         checkout_id = payload.get("checkout_id")
         ch = self._obter_checkout_valido(checkout_id, user, loja_id)
-        if ch.get("invalidado"):
-            raise ValueError("Checkout invalidado após estorno. Inicie um novo checkout.")
-
-        # Idempotência por checkout_id
-        if ch.get("finalizado") and ch.get("resultado") is not None:
-            res_idem = dict(ch["resultado"])
-            res_idem["idempotente"] = True
-            return res_idem
 
         with self._lock:
+            if ch.get("invalidado"):
+                raise ValueError("Checkout invalidado após estorno. Inicie um novo checkout.")
+            if ch.get("finalizado") and ch.get("resultado") is not None:
+                res_idem = dict(ch["resultado"])
+                res_idem["idempotente"] = True
+                return res_idem
+            if ch.get("processando"):
+                raise BridgeError("CHECKOUT_INPROGRESS", "Este checkout já está em processamento.")
             tef_no_checkout = any(
                 not t.get("done") and t.get("checkout_id") == ch["checkout_id"]
                 for t in self._tef_ativos.values()
             )
             if tef_no_checkout:
                 raise BridgeError("TEF_ACTIVE", TEF_ACTIVE_MSG)
+            ch["processando"] = True
             tx_id = ch["transacao_id"]
             tef_aprovados = list(ch.get("tef_aprovados") or [])
 
         try:
-            prep = self._preparar_e_validar_venda(
-                ch,
-                payload,
-                user,
-                loja_id,
-                exigir_pagamentos=True,
-                vincular_grant_ao_checkout=False,
-            )
-            res_venda = db.registrar_venda_detalhada(
-                prep["itens_venda"],
-                float(prep["resumo"]["subtotal_d"]),
-                float(prep["resumo"]["desconto_geral_d"]),
-                prep["cliente_nome"],
-                prep["forma_pgto_str"],
-                vendedor=str(payload.get("vendedor") or "").strip(),
-                formas_usadas=prep["formas_db"],
-                usuario_id=uid,
-                loja_id=loja_id,
-                registrar_entrada=True,
-                transacao_id=tx_id,
-                fiado_info=prep["fiado_info"],
-                pagamentos_mp_registros=tef_aprovados or None,
-            )
-            if isinstance(res_venda, tuple) and not res_venda[0]:
-                raise ValueError(str(res_venda[1]))
-        except Exception as exc_falha:
-            if tef_aprovados:
-                with self._lock:
-                    ch["tef_aprovados"] = []
-                    ch["invalidado"] = True
-                err_msg = self._estornar_tef_aprovados(
-                    tef_aprovados, tx_id, str(exc_falha), uid, loja_id=loja_id
+            try:
+                prep = self._preparar_e_validar_venda(
+                    ch,
+                    payload,
+                    user,
+                    loja_id,
+                    exigir_pagamentos=True,
+                    vincular_grant_ao_checkout=False,
                 )
-                raise ValueError(err_msg) from None
-            raise
+                res_venda = db.registrar_venda_detalhada(
+                    prep["itens_venda"],
+                    float(prep["resumo"]["subtotal_d"]),
+                    float(prep["resumo"]["desconto_geral_d"]),
+                    prep["cliente_nome"],
+                    prep["forma_pgto_str"],
+                    vendedor=str(payload.get("vendedor") or "").strip(),
+                    formas_usadas=prep["formas_db"],
+                    usuario_id=uid,
+                    loja_id=loja_id,
+                    registrar_entrada=True,
+                    transacao_id=tx_id,
+                    fiado_info=prep["fiado_info"],
+                    pagamentos_mp_registros=tef_aprovados or None,
+                )
+                if isinstance(res_venda, tuple) and not res_venda[0]:
+                    raise ValueError(str(res_venda[1]))
+            except Exception as exc_falha:
+                if tef_aprovados:
+                    with self._lock:
+                        ch["tef_aprovados"] = []
+                        ch["invalidado"] = True
+                    err_msg = self._estornar_tef_aprovados(
+                        tef_aprovados, tx_id, str(exc_falha), uid, loja_id=loja_id
+                    )
+                    raise ValueError(err_msg) from None
+                raise
 
-        with self._lock:
-            ch["tef_aprovados"] = []
+            with self._lock:
+                ch["tef_aprovados"] = []
 
-        resumo = prep["resumo"]
-        total_d = prep["total_d"]
-        troco_d = prep["troco_d"]
-        cliente_nome = prep["cliente_nome"]
-        itens_nota = prep["itens_nota"]
-        forma_pgto_str = prep["forma_pgto_str"]
+            resumo = prep["resumo"]
+            total_d = prep["total_d"]
+            troco_d = prep["troco_d"]
+            cliente_nome = prep["cliente_nome"]
+            itens_nota = prep["itens_nota"]
+            forma_pgto_str = prep["forma_pgto_str"]
 
-        venda_ids = res_venda[1] if isinstance(res_venda, tuple) else []
-        venda_id = int(venda_ids[0]) if venda_ids else None
-        token_recibo = getattr(res_venda, "token_recibo", "") or ""
+            venda_ids = res_venda[1] if isinstance(res_venda, tuple) else []
+            venda_id = int(venda_ids[0]) if venda_ids else None
+            token_recibo = getattr(res_venda, "token_recibo", "") or ""
 
-        try:
-            db.limpar_rascunho_pdv(uid)
-        except Exception:
-            logger.debug("Falha ao limpar rascunho pós-venda.", exc_info=True)
+            try:
+                db.limpar_rascunho_pdv(uid)
+            except Exception:
+                logger.debug("Falha ao limpar rascunho pós-venda.", exc_info=True)
 
-        # NFC-e (Decisão b: erro fiscal nunca desfaz venda)
-        cfg_nota = db.get_config_nota() or {}
-        emitir_nfce = bool(payload.get("emitir_nfce", False))
-        nfce_dict = None
-        if emitir_nfce and (cfg_nota.get("token_api") or getattr(self._root, "_fiscal_service_custom", None) is not None):
-            fsrv = self._fiscal_service()
-            nfce_dict = fsrv.emitir_pos_venda(
-                tx_id,
-                emitir_habilitado=True,
-                consumidor_cpf_cnpj=str(payload.get("cpf_cnpj_nota") or "").strip(),
-                tef_integrado=bool(tef_aprovados),
-                troco=float(troco_d),
-                outbox_service=self._outbox_service(),
-            )
+            # NFC-e (Decisão b: erro fiscal nunca desfaz venda)
+            cfg_nota = db.get_config_nota() or {}
+            emitir_nfce = bool(payload.get("emitir_nfce", False))
+            nfce_dict = None
+            if emitir_nfce and (cfg_nota.get("token_api") or getattr(self._root, "_fiscal_service_custom", None) is not None):
+                fsrv = self._fiscal_service()
+                nfce_dict = fsrv.emitir_pos_venda(
+                    tx_id,
+                    emitir_habilitado=True,
+                    consumidor_cpf_cnpj=str(payload.get("cpf_cnpj_nota") or "").strip(),
+                    tef_integrado=bool(tef_aprovados),
+                    troco=float(troco_d),
+                    outbox_service=self._outbox_service(),
+                )
 
-        # Recibo e impressão (Decisão c: erro na impressora nunca desfaz venda)
-        import invoice_generator
+            # Recibo e impressão (Decisão c: erro na impressora nunca desfaz venda)
+            import invoice_generator
 
-        impressao_ok = True
-        impressao_erro = ""
-        reimpressao_disponivel = False
-        cupom_texto = ""
-        try:
-            dados_cli = {"nome": cliente_nome, "contato": str(payload.get("contato_cliente") or "").strip()}
-            file_path, text_content, _wpp = invoice_generator.gerar_nota_txt(
-                itens_nota,
-                dados_cli,
-                float(total_d),
-                desconto=float(resumo["desconto_geral_d"]),
-                abrir_arquivo=False,
-                config_nota=cfg_nota,
-            )
-            cupom_texto = text_content
-            logo_path = None
-            logo_file = cfg_nota.get("empresa_logo", "")
-            if logo_file:
-                cand_logo = os.path.join(db.data_dir, "product_images", logo_file)
-                if os.path.isfile(cand_logo):
-                    logo_path = cand_logo
+            impressao_ok = True
+            impressao_erro = ""
+            reimpressao_disponivel = False
+            cupom_texto = ""
+            try:
+                dados_cli = {"nome": cliente_nome, "contato": str(payload.get("contato_cliente") or "").strip()}
+                file_path, text_content, _wpp = invoice_generator.gerar_nota_txt(
+                    itens_nota,
+                    dados_cli,
+                    float(total_d),
+                    desconto=float(resumo["desconto_geral_d"]),
+                    abrir_arquivo=False,
+                    config_nota=cfg_nota,
+                )
+                cupom_texto = text_content
+                logo_path = None
+                logo_file = cfg_nota.get("empresa_logo", "")
+                if logo_file:
+                    cand_logo = os.path.join(db.data_dir, "product_images", logo_file)
+                    if os.path.isfile(cand_logo):
+                        logo_path = cand_logo
 
-            self._ultimo_cupom = {
-                "text": text_content,
-                "logo_path": logo_path,
+                with self._lock:
+                    self._ultimo_cupom = {
+                        "text": text_content,
+                        "logo_path": logo_path,
+                        "venda_id": venda_id,
+                        "transacao_id": tx_id,
+                        "file_path": file_path,
+                    }
+                reimpressao_disponivel = True
+
+                deve_imprimir = bool(payload.get("imprimir", False))
+                if deve_imprimir:
+                    try:
+                        printer = self._printer()
+                        if nfce_dict and nfce_dict.get("status") == "autorizado":
+                            printer.imprimir_danfe_nfce(
+                                nfce_dict,
+                                itens_nota,
+                                cfg_nota,
+                                valor_total=float(total_d),
+                                valor_desconto=float(resumo["desconto_geral_d"]),
+                                valor_troco=float(troco_d),
+                                logo_path=logo_path,
+                                venda_id=venda_id,
+                            )
+                        elif nfce_dict and nfce_dict.get("status") in ("pendente_emissao", "processando"):
+                            printer.imprimir_comprovante_pendente_nfce(
+                                tx_id,
+                                itens_nota,
+                                cfg_nota,
+                                valor_total=float(total_d),
+                                valor_desconto=float(resumo["desconto_geral_d"]),
+                                logo_path=logo_path,
+                                venda_id=venda_id,
+                            )
+                        else:
+                            printer.print_text(text_content, logo_path=logo_path, venda_id=venda_id)
+                    except Exception as exc_imp:
+                        impressao_ok = False
+                        impressao_erro = str(exc_imp)
+                        logger.warning("Erro ao imprimir cupom da venda %s (venda mantida): %s", tx_id, exc_imp)
+            except Exception as exc_rec:
+                impressao_ok = False
+                impressao_erro = str(exc_rec)
+                logger.warning("Erro ao gerar recibo (venda %s mantida): %s", tx_id, exc_rec)
+
+            resultado = {
+                "checkout_id": ch["checkout_id"],
                 "venda_id": venda_id,
                 "transacao_id": tx_id,
-                "file_path": file_path,
+                "token_recibo": token_recibo,
+                "subtotal": str(resumo["subtotal_d"]),
+                "desconto": str(resumo["desconto_geral_d"]),
+                "total": str(total_d),
+                "troco": str(troco_d),
+                "forma_pagamento": forma_pgto_str,
+                "tef_integrado": bool(tef_aprovados),
+                "nfce": nfce_dict,
+                "impressao_ok": impressao_ok,
+                "impressao_erro": impressao_erro,
+                "reimpressao_disponivel": reimpressao_disponivel,
+                "cupom_texto": cupom_texto,
+                "loja_id": loja_id,
+                "idempotente": False,
             }
-            reimpressao_disponivel = True
 
-            deve_imprimir = bool(payload.get("imprimir", False))
-            if deve_imprimir:
-                try:
-                    printer = self._printer()
-                    if nfce_dict and nfce_dict.get("status") == "autorizado":
-                        printer.imprimir_danfe_nfce(
-                            nfce_dict,
-                            itens_nota,
-                            cfg_nota,
-                            valor_total=float(total_d),
-                            valor_desconto=float(resumo["desconto_geral_d"]),
-                            valor_troco=float(troco_d),
-                            logo_path=logo_path,
-                            venda_id=venda_id,
-                        )
-                    elif nfce_dict and nfce_dict.get("status") in ("pendente_emissao", "processando"):
-                        printer.imprimir_comprovante_pendente_nfce(
-                            tx_id,
-                            itens_nota,
-                            cfg_nota,
-                            valor_total=float(total_d),
-                            valor_desconto=float(resumo["desconto_geral_d"]),
-                            logo_path=logo_path,
-                            venda_id=venda_id,
-                        )
-                    else:
-                        printer.print_text(text_content, logo_path=logo_path, venda_id=venda_id)
-                except Exception as exc_imp:
-                    impressao_ok = False
-                    impressao_erro = str(exc_imp)
-                    logger.warning("Erro ao imprimir cupom da venda %s (venda mantida): %s", tx_id, exc_imp)
-        except Exception as exc_rec:
-            impressao_ok = False
-            impressao_erro = str(exc_rec)
-            logger.warning("Erro ao gerar recibo (venda %s mantida): %s", tx_id, exc_rec)
+            agora_fim = float(session._clock())
+            with self._lock:
+                ch["finalizado"] = True
+                ch["expira_em"] = agora_fim + CHECKOUT_TTL_SEGUNDOS
+                ch["resultado"] = dict(resultado)
 
-        resultado = {
-            "checkout_id": ch["checkout_id"],
-            "venda_id": venda_id,
-            "transacao_id": tx_id,
-            "token_recibo": token_recibo,
-            "subtotal": str(resumo["subtotal_d"]),
-            "desconto": str(resumo["desconto_geral_d"]),
-            "total": str(total_d),
-            "troco": str(troco_d),
-            "forma_pagamento": forma_pgto_str,
-            "tef_integrado": bool(tef_aprovados),
-            "nfce": nfce_dict,
-            "impressao_ok": impressao_ok,
-            "impressao_erro": impressao_erro,
-            "reimpressao_disponivel": reimpressao_disponivel,
-            "cupom_texto": cupom_texto,
-            "loja_id": loja_id,
-            "idempotente": False,
-        }
-
-        with self._lock:
-            ch["finalizado"] = True
-            ch["resultado"] = dict(resultado)
-
-        self._root._events.emit("venda_finalizada", {"transacao_id": tx_id, "total": str(total_d), "loja_id": loja_id})
-        self._root._events.emit("caixa_changed", {"acao": "venda", "loja_id": loja_id})
-        return resultado
+            self._root._events.emit("venda_finalizada", {"transacao_id": tx_id, "total": str(total_d), "loja_id": loja_id})
+            self._root._events.emit("caixa_changed", {"acao": "venda", "loja_id": loja_id})
+            return resultado
+        finally:
+            with self._lock:
+                ch["processando"] = False
 
     # ------------------------------------------------------------------
     # Rascunho e vendas suspensas
@@ -1620,8 +1667,12 @@ class PdvBridge:
 
     def pdv_reimprimir_ultimo_cupom(self) -> dict:
         user = self._root._session.require_user()
+        with self._lock:
+            ultimo = dict(self._ultimo_cupom) if self._ultimo_cupom else None
+        if not ultimo or not ultimo.get("text"):
+            raise ValueError("Nenhum cupom recente disponível nesta sessão para reimprimir.")
         try:
-            res = self._impressao_service(user).reimprimir_ultimo_cupom(ultimo_cupom=self._ultimo_cupom)
+            res = self._impressao_service(user).reimprimir_ultimo_cupom(ultimo_cupom=ultimo)
             return {"ok": True, "origem": res.get("origem"), "venda_id": res.get("venda_id"), "mensagem": res.get("mensagem")}
         except LookupError as exc:
             raise ValueError(str(exc)) from None

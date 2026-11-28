@@ -756,9 +756,13 @@ class EstokeBridge:
     @safe_call
     @requer_permissao("vender")
     def pdv_calcular_totais(
-        self, itens: Any, desconto: Any = "0.00", tipo_desconto: str = "R$"
+        self,
+        itens: Any,
+        desconto: Any = "0.00",
+        tipo_desconto: str = "R$",
+        pagamentos: Any = None,
     ) -> dict:
-        return self._pdv.pdv_calcular_totais(itens, desconto, tipo_desconto)
+        return self._pdv.pdv_calcular_totais(itens, desconto, tipo_desconto, pagamentos)
 
     @safe_call
     @requer_permissao("vender")

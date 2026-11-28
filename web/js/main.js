@@ -149,6 +149,14 @@ on("session_changed", (payload) => {
   }
 });
 
+on("tef_close_blocked", (payload) => {
+  toast(
+    payload?.message || "Há um pagamento em andamento na maquininha. Cancele ou aguarde antes de fechar.",
+    "warning",
+    5000
+  );
+});
+
 (async function boot() {
   if (await carregarBootstrap()) start();
 })();
