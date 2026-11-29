@@ -1,0 +1,105 @@
+# -*- coding: utf-8 -*-
+"""Smoke da Frente C (operação/config/IA): cada tela abre no preview, exercita a ação principal,
+não deve gerar erro de console e é fotografada em 1366x768 nos temas light e dark.
+
+``rodar(port, shot_dir, h)`` é chamado por ``tools/harness_smoke.py --mode frentes``; ``h`` é o módulo do harness.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import time
+from typing import Callable
+
+TEMAS = ("light", "dark")
+
+
+def _url(port: int, tema: str, rota: str, nicho: str = "variados", perfil: str = "admin") -> str:
+    return (
+        f"http://127.0.0.1:{port}/dev/preview.html?perfil={perfil}&theme={tema}&nicho={nicho}"
+        f"&route={rota}&caixa=aberto&clean=1"
+    )
+
+
+def _js(c, expr: str):
+    return c.eval_js(expr)
+
+
+def _clicar(c, seletor: str) -> None:
+    c.eval_js(f"document.querySelector({json.dumps(seletor)}).click()")
+
+
+def _preencher(c, seletor: str, valor: str) -> None:
+    c.eval_js(
+        f"(() => {{ const e = document.querySelector({json.dumps(seletor)}); e.value = {json.dumps(valor)}; "
+        f"e.dispatchEvent(new Event('input', {{bubbles: true}})); e.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
+    )
+
+
+def _enviar(c, seletor_form: str) -> None:
+    c.eval_js(f"document.querySelector({json.dumps(seletor_form)}).requestSubmit()")
+
+
+def _esperar(c, expr: str, timeout: float = 8.0) -> None:
+    """Espera uma expressão JS verdadeira (útil quando o CSS muda a caixa do texto visível)."""
+    fim = time.monotonic() + timeout
+    while time.monotonic() < fim:
+        if c.eval_js(expr):
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"Condição não atingida: {expr}")
+
+
+def _texto_em(c, seletor: str, trecho: str) -> None:
+    _esperar(c, f"(document.querySelector({json.dumps(seletor)})?.textContent || '').includes({json.dumps(trecho)})")
+
+
+def _foto(c, h, shot_dir: pathlib.Path, tela: str, tema: str) -> None:
+    c.eval_js("const t = document.querySelector('#toasts'); if (t) t.innerHTML = '';")
+    h._fixar_tema_e_capturar(c, tema, shot_dir / f"pg_operacao_{tela}_1366x768_{tema}.png", f"operacao {tela}")
+
+
+def _abrir(c, h, port: int, tema: str, rota: str, seletor: str, **kw) -> None:
+    c.call("Emulation.setDeviceMetricsOverride", {"width": 1366, "height": 768, "deviceScaleFactor": 1, "mobile": False})
+    h._navegar(c, _url(port, tema, rota, **kw), seletor)
+    time.sleep(0.3)
+
+
+# --------------------------------------------------------------------------- clientes
+def _clientes(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/clientes", "#cli-nome")
+    h.wait_text(c, "Maria Silva")
+    _preencher(c, "#cli-nome", "Cliente Smoke")
+    _preencher(c, "#cli-contato", "11 90000-0000")
+    _enviar(c, "form.card")
+    h.wait_text(c, "Cliente Smoke")
+    _clicar(c, "#tab-cli-historico")
+    h.wait_selector(c, "#cli-hist-sel")
+    _js(c, "document.querySelector('#cli-hist-sel').value = '1'")
+    _clicar(c, "#cli-hist-ver")
+    _texto_em(c, "#cli-hist-total", "Total gasto: R$ 92,00 | 2 compras")
+    _foto(c, h, shot_dir, "clientes", tema)
+    _clicar(c, "#tab-cli-fidelidade")
+    h.wait_text(c, "100 pontos = R$ 10")
+
+
+CENARIOS: list[tuple[str, Callable]] = [
+    ("clientes", _clientes),
+]
+
+
+def rodar(port: int, shot_dir: pathlib.Path, h) -> None:
+    shot_dir = pathlib.Path(shot_dir)
+    proc, ws_url, _ = h.start_chrome(_url(port, "light", "/inicio"), 1366, 768)
+    c = h.CDPClient(ws_url)
+    try:
+        c.call("Runtime.enable")
+        c.call("Page.enable")
+        for nome, cenario in CENARIOS:
+            for tema in TEMAS:
+                c.console_errors.clear()
+                cenario(c, h, port, shot_dir, tema)
+                assert c.console_errors == [], f"Erros no console em {nome} ({tema}): {c.console_errors}"
+            print(f"SMOKE_OPERACAO_OK {nome}", flush=True)
+    finally:
+        h.close_chrome(c, proc)

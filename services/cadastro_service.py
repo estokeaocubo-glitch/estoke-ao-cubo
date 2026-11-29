@@ -17,6 +17,8 @@ from typing import Any
 logger = logging.getLogger("EstokeAoCubo.services.cadastro")
 
 _CENTAVOS = Decimal("0.01")
+# Peso hierárquico dos perfis (nível de módulo: o service não guarda estado em self)
+_PESO_PERFIL = {"admin": 3, "gerente": 2, "vendedor": 1, "caixa": 1}
 
 
 def _df_to_records(df: Any) -> list[dict[str, Any]]:
@@ -105,6 +107,26 @@ class CadastroService:
 
     def listar_fidelidade_clientes(self) -> list[dict[str, Any]]:
         return _df_to_records(self.db.listar_fidelidade_clientes())
+
+    def obter_cliente(self, cliente_id: int) -> dict[str, Any]:
+        """Devolve o cliente pelo id ou levanta ValueError se não existir."""
+        try:
+            cid = int(cliente_id)
+        except (TypeError, ValueError):
+            raise ValueError("Cliente inválido.") from None
+        for row in self.listar_clientes():
+            if int(row.get("id") or 0) == cid:
+                return row
+        raise ValueError("Cliente não encontrado.")
+
+    def historico_cliente(self, cliente_id: int) -> dict[str, Any]:
+        """Compras do cliente (por nome, como no legado) com total gasto em Decimal."""
+        cliente = self.obter_cliente(cliente_id)
+        vendas = self.vendas_por_cliente(str(cliente.get("nome") or ""))
+        total = Decimal("0.00")
+        for v in vendas:
+            total += _parse_decimal_opcional(v.get("valor_total"))
+        return {"cliente": cliente, "vendas": vendas, "total_gasto": total, "num_compras": len(vendas)}
 
     def get_pontos_cliente(self, cliente_id: int) -> dict[str, Any]:
         pontos, total_acumulado = self.db.get_pontos_cliente(int(cliente_id))
@@ -356,8 +378,6 @@ class CadastroService:
     # Usuários (hash de senha permanece em db; nunca logar senha)
     # ------------------------------------------------------------------
 
-    _PESO_PERFIL = {"admin": 3, "gerente": 2, "vendedor": 1, "caixa": 1}
-
     def _perfis_permitidos(self) -> set[str]:
         perfis = getattr(self.db, "PERFIS_PERMISSOES", None)
         if perfis:
@@ -436,7 +456,7 @@ class CadastroService:
                 raise PermissionError("Você não pode desativar o próprio usuário.")
             if alvo:
                 perfil_atual = str(alvo.get("perfil") or "").strip().lower()
-                if self._PESO_PERFIL.get(perfil_ok, 0) < self._PESO_PERFIL.get(perfil_atual, 0):
+                if _PESO_PERFIL.get(perfil_ok, 0) < _PESO_PERFIL.get(perfil_atual, 0):
                     raise PermissionError("Você não pode rebaixar o próprio perfil.")
 
         if alvo:

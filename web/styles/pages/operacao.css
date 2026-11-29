@@ -1,2 +1,41 @@
 /* Estilos de página da Frente C — operação/config/IA (Marco 4). Só a frente dona edita.
    Cores, raios e sombras só via tokens de styles/tokens.css; classes prefixadas com .pg-operacao- */
+
+.pg-operacao-raiz {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.pg-operacao-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.pg-operacao-total {
+  font-size: var(--fs-lg);
+}
+
+.pg-operacao-modal {
+  width: min(520px, calc(100vw - 32px));
+}
+
+/* Fidelidade */
+.pg-operacao-fid-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--gap);
+}
+
+.pg-operacao-fid-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.pg-operacao-pontos {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: var(--fs-lg);
+}

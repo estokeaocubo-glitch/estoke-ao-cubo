@@ -1,6 +1,6 @@
 // Telas da Frente C — operação/config/IA (Marco 4). Só a frente dona edita a pasta pages/operacao/.
-// Registre cada tela pela ação do menu (sidebar) ou por "t:<slug>" (topbar), por exemplo:
-//   registrarTela("kit_manager", { render: renderKits, unmount: desmontarKits });
+// Chave = `acao` do item do menu (BOTAO_ACAO_MAP em services/nicho_service.py); o unmount para timers/polling.
 import { registrarTela } from "../../telas/registro.js";
+import { renderClientes, desmontarClientes } from "./clientes.js";
 
-void registrarTela;
+registrarTela("clientes_manager", { render: renderClientes, unmount: desmontarClientes });
