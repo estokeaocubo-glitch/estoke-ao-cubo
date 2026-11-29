@@ -831,6 +831,8 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       emitir_nfce: stModal.emitirNfce,
       cpf_cnpj_nota: stModal.cpfNota.trim(),
       imprimir: stModal.imprimir,
+      // D8: no Misto o operador pode desligar a Point (igual ao cartão puro); só o booleano false desliga
+      usar_point: stModal.forma === "Misto" ? Boolean(stModal.usarTef) : undefined,
     };
 
     const res = await call("pdv_finalizar_venda", payload);
@@ -972,7 +974,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
         .filter((p) => String(p.valor || "").trim() !== "" && !/^0+(?:\.0+)?$/.test(String(p.valor).trim()))
         .map((p) => ({ forma: p.forma, valor: p.valor }));
       // Limite de 1 parcela de cartão vale só com a Point configurada (sem Point o Misto é manual, sem limite)
-      if (estadoPdv.aux?.config_pdv?.tef_configurado && pagamentos.filter(ehCartaoPgto).length > 1) {
+      if (estadoPdv.aux?.config_pdv?.tef_configurado && stModal.usarTef && pagamentos.filter(ehCartaoPgto).length > 1) {
         stModal.erro = MSG_MISTO_UMA_PARCELA_CARTAO;
         renderBox();
         return;
@@ -1010,7 +1012,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
     }
     // Misto com parcela de cartão: cobra na Point (valor = parcela) e só então grava; recusa volta ao Misto com as parcelas.
     // Mesma regra do cartão puro: Point configurada → Point; sem Point → lançamento manual (concluirNoBanco).
-    const pgCartaoMisto = stModal.forma === "Misto" && pagamentos.length > 1 && estadoPdv.aux?.config_pdv?.tef_configurado ? pagamentos.find(ehCartaoPgto) : null;
+    const pgCartaoMisto = stModal.forma === "Misto" && pagamentos.length > 1 && estadoPdv.aux?.config_pdv?.tef_configurado && stModal.usarTef ? pagamentos.find(ehCartaoPgto) : null;
     if (pgCartaoMisto) {
       await iniciarTef(pgCartaoMisto.valor, pagamentos, grantDescontoId, pgCartaoMisto.forma, 1);
       return;
@@ -1207,7 +1209,14 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
           statusMisto
         )
       );
-      corpo.append(h("p", { class: "muted", id: "pdv-misto-aviso-cartao" }, (estadoPdv.aux?.config_pdv?.tef_configurado ? MSG_MISTO_UMA_PARCELA_CARTAO + " A parcela de cartão é cobrada na maquininha Point (1x) antes de gravar a venda." : "Point não configurada: a parcela de cartão é lançada manualmente (maquininha avulsa).")));
+      // D8: mesmo interruptor do cartão puro; desligado (ou sem Point) a parcela de cartão é manual
+      const chkTefMisto = h("input", { type: "checkbox", id: "pdv-misto-usar-point", checked: stModal.usarTef, disabled: !estadoPdv.aux?.config_pdv?.tef_configurado });
+      chkTefMisto.addEventListener("change", () => { stModal.usarTef = chkTefMisto.checked; renderBox(); });
+      const pointLigada = Boolean(estadoPdv.aux?.config_pdv?.tef_configurado && stModal.usarTef);
+      corpo.append(
+        h("label", { class: "checkbox" }, chkTefMisto, h("span", {}, estadoPdv.aux?.config_pdv?.tef_configurado ? "Cobrar a parcela de cartão na maquininha Point (TEF)" : "Registrar na maquininha avulsa (Point não configurada)")),
+        h("p", { class: "muted", id: "pdv-misto-aviso-cartao" }, pointLigada ? MSG_MISTO_UMA_PARCELA_CARTAO + " A parcela de cartão é cobrada na maquininha Point (1x) antes de gravar a venda." : "A parcela de cartão é lançada manualmente (maquininha avulsa).")
+      );
     } else if (stModal.forma === "Fiado") {
       corpo.append(
         estadoPdv.cliente === "Consumidor Final"

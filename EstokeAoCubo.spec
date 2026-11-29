@@ -152,6 +152,8 @@ for _pkg in _collect_packages:
         pass
 
 hiddenimports += collect_submodules("services")
+# Ponte v2: fachada em mixins e sub-pontes importadas sob demanda (Marco 4)
+hiddenimports += collect_submodules("bridge")
 hiddenimports = sorted(set(hiddenimports))
 
 a = Analysis(

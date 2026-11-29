@@ -1,0 +1,92 @@
+{
+  "_doc": "Manifesto do swarm do Marco 4. Cada frente só cria/edita arquivos que casam com os seus padrões (fnmatch, caminhos com '/'). 'congelados' ninguém edita durante o swarm. Verificação: tests/test_manifesto_frentes.py com ESTOKE_FRENTE=<A|B|C> e ESTOKE_BASE=<commit base>.",
+  "frentes": {
+    "A": {
+      "nome": "catálogo/estoque",
+      "padroes": [
+        "bridge/fachada_catalogo.py",
+        "bridge/catalogo_bridge.py",
+        "bridge/estoque_bridge.py",
+        "services/produto_service.py",
+        "services/inventario_service.py",
+        "services/importacao_service.py",
+        "services/etiqueta_service.py",
+        "services/estoque_service.py",
+        "services/producao_service.py",
+        "services/troca_service.py",
+        "services/compras_service.py",
+        "services/precificacao_service.py",
+        "web/js/pages/catalogo/*",
+        "web/styles/pages/catalogo.css",
+        "web/dev/mock/catalogo.js",
+        "tests/frente_a/*",
+        "tools/smoke/catalogo.py",
+        "tools/pedidos/A.md"
+      ]
+    },
+    "B": {
+      "nome": "financeiro/relatórios",
+      "padroes": [
+        "bridge/fachada_financeiro.py",
+        "bridge/financeiro_bridge.py",
+        "bridge/relatorio_bridge.py",
+        "services/dre_service.py",
+        "services/contas_pagar_service.py",
+        "services/financeiro_service.py",
+        "services/relatorio_service.py",
+        "services/relatorio_caixa.py",
+        "web/js/pages/financeiro/*",
+        "web/styles/pages/financeiro.css",
+        "web/dev/mock/financeiro.js",
+        "tests/frente_b/*",
+        "tools/smoke/financeiro.py",
+        "tools/pedidos/B.md"
+      ]
+    },
+    "C": {
+      "nome": "operação/config/IA",
+      "padroes": [
+        "bridge/fachada_operacao.py",
+        "bridge/restaurante_bridge.py",
+        "bridge/cadastro_bridge.py",
+        "bridge/sistema_bridge.py",
+        "services/config_service.py",
+        "services/chat_ia_service.py",
+        "services/restaurante_service.py",
+        "services/cadastro_service.py",
+        "services/dreams_service.py",
+        "services/impressao_service.py",
+        "web/js/pages/operacao/*",
+        "web/styles/pages/operacao.css",
+        "web/dev/mock/operacao.js",
+        "tests/frente_c/*",
+        "tools/smoke/operacao.py",
+        "tools/pedidos/C.md"
+      ]
+    }
+  },
+  "congelados": [
+    "bridge/__init__.py",
+    "bridge/fachada_comum.py",
+    "bridge/arquivos_bridge.py",
+    "bridge/pdv_*",
+    "database.py",
+    "migrations.py",
+    "main.py",
+    "app_desktop.py",
+    "EstokeAoCubo.spec",
+    "web/index.html",
+    "web/js/main.js",
+    "web/js/router.js",
+    "web/js/telas/*",
+    "web/js/pages/shell.js",
+    "web/js/pages/pdv.js",
+    "web/styles/tokens.css",
+    "web/styles/components.css",
+    "web/dev/mock-bridge.js",
+    "web/dev/preview.html",
+    "tools/harness_smoke.py",
+    "tools/manifesto_frentes.json",
+    "tests/fixtures/*"
+  ]
+}

@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Hooks de git rodam no sh: mantêm LF em qualquer checkout
+tools/git-hooks/* text eol=lf

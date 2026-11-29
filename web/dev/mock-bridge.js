@@ -1,3 +1,7 @@
+import { criarMockCatalogo } from "./mock/catalogo.js";
+import { criarMockFinanceiro } from "./mock/financeiro.js";
+import { criarMockOperacao } from "./mock/operacao.js";
+
 // Ponte falsa para preview local da SPA (somente desenvolvimento — fora do build).
 // Permite escolher perfil, tema, nicho e modo de resposta via barra de preview ou query string.
 
@@ -596,7 +600,7 @@ window.pywebview = {
           itens: [{
             id: 99,
             type: "produto",
-            nome: '<img src=x onerror="window.__xss=1"> Cabo Blindado',
+            nome: '<img src=x onerror="window.__xss=1"> Cabo Blindado', // csp-ok: carga de teste de XSS (o texto nunca vira HTML)
             codigo_barras: "7890000000999",
             categoria: "Geral",
             unidade_medida: "un",
@@ -760,7 +764,9 @@ window.pywebview = {
       }
       // Misto com parcela de cartão: só grava com 1 TEF aprovado deste checkout de valor igual (nada é invalidado/estornado)
       // Sem Point o Misto grava manual (sem exigência de TEF nem limite de parcelas de cartão)
-      const mistoFin = pointConfiguradaMock() ? parcelaCartaoMistoMock(payload.pagamentos) : { parcela: null };
+      // D8: com o interruptor "usar Point" desligado (usar_point === false) e sem TEF aprovado, o Misto é manual
+      const pointNoMisto = pointConfiguradaMock() && !(payload.usar_point === false && !ch.tefAprovados.length);
+      const mistoFin = pointNoMisto ? parcelaCartaoMistoMock(payload.pagamentos) : { parcela: null };
       if (mistoFin.erro) return fail("INVALID_INPUT", mistoFin.erro);
       if (mistoFin.parcela && (ch.tefAprovados.length !== 1 || Math.round(Number(ch.tefAprovados[0].valor) * 100) !== mistoFin.parcela.cents)) {
         return fail("INVALID_INPUT", `Pagamento misto: aprove na maquininha a parcela de cartão de R$ ${(mistoFin.parcela.cents / 100).toFixed(2)} antes de finalizar.`);
@@ -857,6 +863,20 @@ window.pywebview = {
     },
   },
 };
+
+// Marco 4: métodos comuns (seleção de arquivo com identificador opaco, D4) e mocks por frente.
+{
+  const ctxMock = { ok, fail, previewCfg, emitMock, guardarSimulado };
+  const comuns = {
+    async selecionar_arquivo(tipos) {
+      const lista = typeof tipos === "string" ? [tipos] : tipos || [];
+      if (!lista.length || lista.some((t) => !["csv", "pdf", "xml", "imagem"].includes(t))) return fail("INVALID_INPUT", "Tipos de arquivo aceitos: csv, imagem, pdf, xml.");
+      return ok({ id: `arq_mock${Date.now()}aaaaaaaaaaaaaaaa`, nome: `exemplo.${lista[0] === "imagem" ? "png" : lista[0]}`, tipo: "arquivo" });
+    },
+    async selecionar_pasta() { return ok({ id: `arq_mock${Date.now()}bbbbbbbbbbbbbbbb`, nome: "imagens", tipo: "pasta" }); },
+  };
+  Object.assign(window.pywebview.api, comuns, criarMockCatalogo(ctxMock), criarMockFinanceiro(ctxMock), criarMockOperacao(ctxMock));
+}
 
 window.__chamadas = [];
 window.__cenarioAtual = "default";

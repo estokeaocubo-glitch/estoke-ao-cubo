@@ -370,12 +370,16 @@ class PdvVendaService:
         """True se a Point está configurada para a loja (getter injetado); sem getter, False."""
         return bool(self._point_configurada and self._point_configurada())
 
-    def exigir_tef_misto(self, prep, tef_aprovados):
-        """Misto com cartão e Point configurada só grava com um TEF aprovado de valor igual à parcela.
+    def exigir_tef_misto(self, prep, tef_aprovados, usar_point=True):
+        """Misto com cartão e Point configurada (e ligada pelo operador) só grava com um TEF aprovado de valor igual à parcela.
 
-        Sem Point o Misto grava com a parcela de cartão manual, como antes (sem limite de parcelas).
+        Sem Point, ou com o interruptor "usar Point" desligado (D8, igual ao cartão puro), o Misto grava
+        a parcela de cartão manual, sem limite de parcelas. Se já houver TEF aprovado no checkout, a regra
+        da Point vale mesmo com o interruptor desligado (não grava cobrança integrada como manual).
         """
         if not self.point_configurada():
+            return
+        if usar_point is False and not tef_aprovados:
             return
         parcela = self.parcela_cartao_misto(prep["formas_usadas"])
         if parcela is None:
@@ -387,7 +391,7 @@ class PdvVendaService:
             )
 
     def registrar(self, prep, payload, uid, loja_id, tx_id, tef_aprovados):
-        self.exigir_tef_misto(prep, tef_aprovados)
+        self.exigir_tef_misto(prep, tef_aprovados, usar_point=payload.get("usar_point", True) is not False)
         res_venda = self.db.registrar_venda_detalhada(
             prep["itens_venda"],
             float(prep["resumo"]["subtotal_d"]),

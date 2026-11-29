@@ -266,3 +266,27 @@ def test_misto_com_cartao_point_configurada_sem_tef_e_recusado(db, ponte):
     res = b.pdv_finalizar_venda(_final(cid, item, _misto()))
     assert res["ok"] is False and "aprove na maquininha" in res["error"]["message"]
     assert _vendas(db) == 0
+
+
+def test_d8_misto_com_point_desligada_pelo_operador_grava_manual(db, ponte):
+    """D8: com a Point configurada, o interruptor "usar Point" desligado grava a parcela de cartão manual."""
+    fazer, item = ponte
+    mp = _MPPoint()
+    b, _win = fazer(mp)
+    cid = b.pdv_iniciar_checkout()["data"]["checkout_id"]
+    payload = {**_final(cid, item, _misto()), "usar_point": False}
+    res = b.pdv_finalizar_venda(payload)
+    assert res["ok"] is True, res
+    assert _vendas(db) == 1
+
+
+@pytest.mark.parametrize("valor", [None, "false", 0, "nao"])
+def test_d8_so_o_booleano_false_desliga_a_point(db, ponte, valor):
+    """Qualquer valor que não seja o booleano False mantém a exigência de TEF no Misto com Point."""
+    fazer, item = ponte
+    b, _win = fazer(_MPPoint())
+    cid = b.pdv_iniciar_checkout()["data"]["checkout_id"]
+    payload = {**_final(cid, item, _misto()), "usar_point": valor}
+    res = b.pdv_finalizar_venda(payload)
+    assert res["ok"] is False and "aprove na maquininha" in res["error"]["message"]
+    assert _vendas(db) == 0

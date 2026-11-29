@@ -1,0 +1,28 @@
+/* Barra da harness de preview (somente desenvolvimento; fora do build). */
+.preview-bar[hidden] {
+  display: none;
+}
+.preview-bar {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 80;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--glass-strong);
+  border: var(--border);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+}
+.preview-bar select {
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 12px;
+}

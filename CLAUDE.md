@@ -3,6 +3,12 @@
 Sistema de gestão/PDV para varejo, food service e serviços (desktop Windows).
 **Responda sempre em português do Brasil. Comentários no código também em português.**
 
+## Início de toda sessão (obrigatório)
+- Fonte da verdade: o **notebook** (hostname VALENTE) + `origin`. O desktop não trabalha em `C:\dev` sem antes sincronizar.
+- Primeiro comando: `git fetch origin` e conferir o HEAD da `feat/pywebview-v2` contra o hash do último relatório. Divergiu → pare e pergunte.
+- Todo relatório começa com `Máquina: <notebook|desktop> · HEAD: <hash>`.
+- O hook `reference-transaction` (instalar com `python tools/instalar_hooks.py`) bloqueia retrocesso ou exclusão da `feat/pywebview-v2`; liberar só com `ESTOKE_PERMITIR_RETROCESSO=1` e autorização do Brian.
+
 ## Stack
 - **Desktop:** Python 3 + CustomTkinter (`main.py` + `views/`).
 - **API local:** Flask (`api_server.py`), sessões thread-safe.

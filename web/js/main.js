@@ -14,6 +14,11 @@ import { renderServico } from "./pages/servico.js";
 import {
   mountShell, isShellMounted, unmountShell, renderHome, renderPlaceholder, toggleFullscreen, marcarAtivo,
 } from "./pages/shell.js";
+import { montarTela, desmontarTelaAtual } from "./telas/registro.js";
+// Marco 4: cada frente registra suas telas ao ser importada (ver web/js/telas/registro.js).
+import "./pages/catalogo/index.js";
+import "./pages/financeiro/index.js";
+import "./pages/operacao/index.js";
 
 const app = document.getElementById("app");
 
@@ -42,6 +47,7 @@ async function logout() {
     toast(res.error?.message || "Não foi possível sair.", "warning");
     return;
   }
+  desmontarTelaAtual();
   unmountShell();
   setState({ session: { autenticado: false, usuario: null, loja_ativa_id: null }, menu: null, lojas: null });
   await carregarBootstrap(); // reavalia dica de senha padrão
@@ -49,6 +55,7 @@ async function logout() {
 }
 
 async function comShell(render, manterEscopoPdv = false) {
+  desmontarTelaAtual();
   if (!manterEscopoPdv && getScope() === "pdv") {
     unmountPdv();
     setScope(null);
@@ -99,7 +106,15 @@ route("/m/:slug", ({ slug }) => {
       renderCaixa(document.getElementById("content"));
     });
   }
-  return comShell(() => renderPlaceholder("m", slug));
+  return comShell(() => {
+    // Tela registrada por uma frente (pela ação do item do menu); sem registro, segue o placeholder.
+    const item = (getState().menu?.secoes || []).flatMap((s) => s.itens).find((i) => i.id === slug);
+    if (item?.permitido && item.acao) {
+      marcarAtivo(`#/m/${slug}`);
+      if (montarTela(item.acao, document.getElementById("content"), { slug, acao: item.acao, item })) return;
+    }
+    renderPlaceholder("m", slug);
+  });
 });
 route("/t/:slug", ({ slug }) => {
   if (slug === "vender") {
@@ -114,7 +129,14 @@ route("/t/:slug", ({ slug }) => {
       renderServico(document.getElementById("content"));
     });
   }
-  return comShell(() => renderPlaceholder("t", slug));
+  return comShell(() => {
+    const item = (getState().menu?.topbar || []).find((i) => i.id === slug);
+    if (item?.permitido) {
+      marcarAtivo(`#/t/${slug}`);
+      if (montarTela(`t:${slug}`, document.getElementById("content"), { slug, item })) return;
+    }
+    renderPlaceholder("t", slug);
+  });
 });
 
 // Atalhos globais (paridade com main.py do legado).

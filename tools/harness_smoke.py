@@ -153,9 +153,14 @@ class CDPClient:
                 self.console_errors.append(json.dumps(msg["params"], ensure_ascii=False))
             elif msg.get("method") == "Runtime.consoleAPICalled" and msg["params"].get("type") == "error":
                 self.console_errors.append(json.dumps(msg["params"], ensure_ascii=False))
+            elif msg.get("method") == "Log.entryAdded" and msg["params"].get("entry", {}).get("level") == "error":
+                # Violação de CSP e erros de rede/segurança chegam pelo domínio Log
+                self.console_errors.append(json.dumps(msg["params"], ensure_ascii=False))
             if msg.get("id") == mid:
                 if "error" in msg:
                     raise RuntimeError(f"CDP {method} erro: {msg['error']}")
+                if method == "Runtime.enable":
+                    self.call("Log.enable")  # captura violações de CSP (D2) em todo cenário
                 return msg.get("result", {})
 
     def eval_js(self, expr: str):
@@ -838,13 +843,48 @@ def run_clique_duplo(port: int) -> None:
     print("SMOKE_CLIQUE_DUPLO_OK")
 
 
+FRENTES_SMOKE = ("catalogo", "financeiro", "operacao")
+
+
+def run_frentes(port: int, shot_dir: pathlib.Path) -> None:
+    """Marco 4: abre o shell (os 3 pages/<frente>/index.js são importados) sem erro de console e roda
+    tools/smoke/<frente>.py quando existir. Cada módulo expõe ``rodar(port, shot_dir, h)``, onde ``h`` é
+    este módulo (start_chrome, CDPClient, _navegar, wait_selector, _fixar_tema_e_capturar...)."""
+    import importlib.util
+
+    base = f"http://127.0.0.1:{port}/dev/preview.html"
+    p, wurl, _ = start_chrome(f"{base}?perfil=admin&theme=light&route=/inicio&caixa=aberto&clean=1", 1366, 768)
+    c = CDPClient(wurl)
+    try:
+        c.call("Runtime.enable")
+        c.call("Page.enable")
+        _navegar(c, f"{base}?perfil=admin&theme=light&route=/inicio&caixa=aberto&clean=1", ".topbar .tb-btn")
+        time.sleep(0.5)
+        assert c.console_errors == [], f"Erros no console ao carregar as frentes: {c.console_errors}"
+    finally:
+        close_chrome(c, p)
+    este = sys.modules[__name__]
+    for frente in FRENTES_SMOKE:
+        caminho = pathlib.Path(__file__).resolve().parent / "smoke" / f"{frente}.py"
+        if not caminho.exists():
+            print(f"FRENTE_SEM_SMOKE {frente}")
+            continue
+        spec = importlib.util.spec_from_file_location(f"smoke_{frente}", caminho)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.rodar(port, shot_dir, este)
+        print(f"SMOKE_FRENTE_OK {frente}")
+    print("SMOKE_FRENTES_HARNESS_OK")
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Smoke E2E da harness web/dev/preview.html. Modos: caixa, servico, pdv "
         "(inclui as telas do modo 'telas' ao final) e telas (somente os 6 screenshots 1366x768: "
-        "topbar_inicio, topbar_pdv e pdv_misto_point, em light e dark)."
+        "topbar_inicio, topbar_pdv e pdv_misto_point, em light e dark) e frentes (Marco 4: shell com as "
+        "3 frentes e tools/smoke/<frente>.py). Porta HTTP e porta do Chrome são sempre aleatórias."
     )
-    ap.add_argument("--mode", choices=("caixa", "servico", "pdv", "telas"), required=True)
+    ap.add_argument("--mode", choices=("caixa", "servico", "pdv", "telas", "frentes"), required=True)
     ap.add_argument("--out-dir", default=None, help="padrão: tempfile.mkdtemp()")
     args = ap.parse_args()
 
@@ -859,6 +899,8 @@ def main():
             run_servico(port, shot_dir)
         elif args.mode == "telas":
             run_telas(port, shot_dir)
+        elif args.mode == "frentes":
+            run_frentes(port, shot_dir)
         else:
             run_pdv(port, shot_dir)
             run_telas(port, shot_dir)

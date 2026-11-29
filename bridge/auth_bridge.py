@@ -110,6 +110,8 @@ class AuthBridge:
             raise BridgeError("TEF_ACTIVE", "Há um pagamento em andamento na maquininha. Cancele ou aguarde.")
         self._root._jobs.parar(timeout=5.0, reiniciar=True)
         self._root._pdv.limpar_estado_sessao()
+        if getattr(self._root, "_arquivos_ponte", None) is not None:
+            self._root._arquivos_ponte.limpar()  # identificadores de arquivo morrem com a sessão (D4)
         self._root._db.set_current_user(None)
         self._root._session.clear()
         self._root._events.emit("session_changed", {"autenticado": False})

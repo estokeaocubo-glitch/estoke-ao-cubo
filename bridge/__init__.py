@@ -27,16 +27,8 @@ from typing import Any, Callable, Optional
 logger = logging.getLogger("EstokeAoCubo.bridge")
 
 __all__ = [
-    "BridgeError",
-    "BridgeSession",
-    "EstokeBridge",
-    "envelope_fail",
-    "envelope_ok",
-    "publico",
-    "requer_login",
-    "requer_permissao",
-    "safe_call",
-    "to_jsonable",
+    "BridgeError", "BridgeSession", "EstokeBridge", "envelope_fail", "envelope_ok",
+    "publico", "requer_login", "requer_permissao", "safe_call", "to_jsonable",
 ]
 
 PERFIS_MULTI_LOJA = frozenset({"admin", "gerente"})
@@ -469,9 +461,15 @@ class BridgeSession:
 # Agregadora exposta ao JS
 # ---------------------------------------------------------------------------
 
-class EstokeBridge:
+from bridge.fachada_comum import FachadaComumMixin  # noqa: E402  (precisa dos decoradores acima)
+from bridge.fachada_catalogo import FachadaCatalogoMixin  # noqa: E402
+from bridge.fachada_financeiro import FachadaFinanceiroMixin  # noqa: E402
+from bridge.fachada_operacao import FachadaOperacaoMixin  # noqa: E402
+
+
+class EstokeBridge(FachadaComumMixin, FachadaCatalogoMixin, FachadaFinanceiroMixin, FachadaOperacaoMixin):
     """
-    Objeto ``js_api`` do PyWebView.
+    Objeto ``js_api`` do PyWebView. Métodos das frentes do Marco 4 vêm dos mixins ``bridge/fachada_*.py``.
 
     Só métodos públicos (sem ``_``) ficam visíveis ao JS. Atributos internos começam com ``_``
     para o pywebview não introspectar Database, serviços etc.

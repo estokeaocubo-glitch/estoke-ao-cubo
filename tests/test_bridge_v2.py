@@ -183,7 +183,18 @@ class TestEnvelope:
 class TestInicializacao:
     def test_bridge_expoe_apenas_metodos_publicos_esperados(self, bridge):
         publicos = {n for n in dir(bridge) if not n.startswith("_")}
-        assert publicos == METODOS_PUBLICOS
+        # Marco 4: métodos dos mixins bridge/fachada_*.py entram pela lista de cada mixin (cada frente
+        # declara os seus sem editar este teste); o núcleo continua fixo em METODOS_PUBLICOS.
+        from bridge.fachada_catalogo import FachadaCatalogoMixin
+        from bridge.fachada_comum import FachadaComumMixin
+        from bridge.fachada_financeiro import FachadaFinanceiroMixin
+        from bridge.fachada_operacao import FachadaOperacaoMixin
+
+        dos_mixins = {
+            n for m in (FachadaComumMixin, FachadaCatalogoMixin, FachadaFinanceiroMixin, FachadaOperacaoMixin)
+            for n, v in vars(m).items() if not n.startswith("_") and callable(v)
+        }
+        assert publicos == METODOS_PUBLICOS | dos_mixins
         for nome in METODOS_PUBLICOS:
             assert callable(getattr(bridge, nome))
 
