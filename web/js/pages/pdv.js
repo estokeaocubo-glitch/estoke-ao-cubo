@@ -886,11 +886,13 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
     }
 
     const jobId = resJob.data.job_id;
-    stModal.tefEstado = { jobId, fase: "aguardando", mensagem: "Conectando à maquininha Point..." };
+    // Cabeçalho do modal mostra a forma e o valor efetivamente cobrados (no Misto, só a parcela de cartão).
+    const cobranca = { forma: formaCartao, valor: valorCartaoStr };
+    stModal.tefEstado = { jobId, ...cobranca, fase: "aguardando", mensagem: "Conectando à maquininha Point..." };
     estadoPdv.tefAtivo = {
       jobId,
       onProgress: (p) => {
-        stModal.tefEstado = { jobId, fase: p.estado || "processando", mensagem: p.mensagem || "Aguardando cartão..." };
+        stModal.tefEstado = { jobId, ...cobranca, fase: p.estado || "processando", mensagem: p.mensagem || "Aguardando cartão..." };
         renderBox();
       },
       onDone: async (ev) => {
@@ -1027,7 +1029,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
         h(
           "div",
           { class: "pdv-tef-box", id: "pdv-tef-progress", role: "status", "aria-live": "polite" },
-          h("strong", { class: "tabular-nums" }, `${stModal.tipoCartao} · ${formatBRL(totalStr)}`),
+          h("strong", { class: "tabular-nums" }, `${stModal.tefEstado.forma || stModal.tipoCartao} · ${formatBRL(stModal.tefEstado.valor || totalStr)}`),
           h("p", {}, stModal.tefEstado.mensagem),
           h("span", { class: "badge" }, `Estado: ${stModal.tefEstado.fase}`)
         ),

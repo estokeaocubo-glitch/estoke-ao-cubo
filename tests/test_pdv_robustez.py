@@ -274,3 +274,10 @@ def test_pdv_js_misto_tem_debounce_200ms_e_descarte_por_sequencia():
     assert "++stModal.mistoSeq" in js and "seq === stModal.mistoSeq" in js
     # a confirmação usa o cálculo imediato mais recente (não os totais velhos)
     assert re.search(r"resMisto\s*=\s*await calcularTotaisMisto\(stModal,\s*\{\s*imediato:\s*true\s*\}\)", js)
+
+
+def test_modal_point_mostra_valor_cobrado_e_nao_o_total():
+    """No Misto o modal da Point mostra a parcela de cartão cobrada, não o total da venda."""
+    fonte = (Path(__file__).resolve().parents[1] / "web" / "js" / "pages" / "pdv.js").read_text(encoding="utf-8")
+    assert "formatBRL(stModal.tefEstado.valor || totalStr)" in fonte
+    assert "${stModal.tipoCartao} · ${formatBRL(totalStr)}" not in fonte
