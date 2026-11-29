@@ -14,7 +14,9 @@ import logging
 import math
 from typing import Any, Callable, Optional
 
-from services.checkout_diario_service import CheckoutDiarioService, enfileirar_estorno_pendente
+from services.checkout_diario_service import (
+    CheckoutDiarioService, enfileirar_estorno_pendente, estornar_pagamento_idempotente,
+)
 
 logger = logging.getLogger("EstokeAoCubo.bridge.pdv")
 
@@ -310,11 +312,7 @@ class PdvTefService:
             res_est = {"sucesso": False, "erro": "payment_id ausente para estorno."}
             if pid and mp_srv is not None and hasattr(mp_srv, "estornar_pagamento"):
                 try:
-                    res_est = mp_srv.estornar_pagamento(
-                        payment_id=pid,
-                        valor=valor_f,
-                        idempotency_key=f"estorno-{tx_id}-{pid}",
-                    )
+                    res_est = estornar_pagamento_idempotente(mp_srv, pid, valor_f)
                 except Exception as exc:
                     res_est = {"sucesso": False, "erro": str(exc)}
 

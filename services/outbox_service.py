@@ -497,11 +497,10 @@ class OutboxService:
         if not pid:
             return False, "payment_id ainda indisponível para estorno automático.", False
 
-        res = mp_srv.estornar_pagamento(
-            payment_id=pid,
-            valor=float(valor) if valor is not None else None,
-            idempotency_key=f"estorno-{tx_id}-{pid}",
-        )
+        from services.checkout_diario_service import estornar_pagamento_idempotente
+
+        # Consulta antes (resposta perdida do estorno anterior) e usa chave X-Idempotency-Key estável.
+        res = estornar_pagamento_idempotente(mp_srv, pid, float(valor) if valor is not None else None)
         if not res.get("sucesso"):
             return False, str(res.get("erro") or "Falha no estorno via Outbox."), False
 

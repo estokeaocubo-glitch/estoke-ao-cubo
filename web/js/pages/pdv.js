@@ -179,6 +179,28 @@ async function recalcularTotais() {
   if (res.ok) estadoPdv.totais = res.data;
 }
 
+// Misto: cálculo de totais com debounce de 200 ms e contador de sequência (resposta velha é descartada).
+const MISTO_DEBOUNCE_MS = 200;
+
+function calcularTotaisMisto(stModal, { imediato = false } = {}) {
+  clearTimeout(stModal.mistoTimer);
+  stModal.mistoTimer = null;
+  if (stModal.mistoResolve) { stModal.mistoResolve(null); stModal.mistoResolve = null; } // pendente superado
+  const seq = ++stModal.mistoSeq;
+  return new Promise((resolve) => {
+    const executar = async () => {
+      stModal.mistoTimer = null;
+      stModal.mistoResolve = null;
+      const res = await call("pdv_calcular_totais", estadoPdv.carrinho, estadoPdv.desconto || "0.00", estadoPdv.tipoDesconto || "R$", stModal.misto);
+      // Só a última sequência atualiza a tela; as anteriores devolvem null.
+      resolve(seq === stModal.mistoSeq ? res : null);
+    };
+    if (imediato) { executar(); return; }
+    stModal.mistoResolve = resolve;
+    stModal.mistoTimer = setTimeout(executar, MISTO_DEBOUNCE_MS);
+  });
+}
+
 async function adicionarAoCarrinho(prod, qtdStr = "1") {
   const qNorm = String(qtdStr || "1").replace(",", ".");
   const qAdd = Number(qNorm);
@@ -752,6 +774,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       { forma: "PIX", valor: "" },
     ],
     mistoTotais: { soma_pagamentos: "0.00", falta_pagar: totalStr, pagamentos_suficientes: false },
+    mistoSeq: 0, mistoTimer: null, mistoResolve: null,
     emitirNfce: Boolean(estadoPdv.aux?.config_pdv?.emitir_nfce_automatico && estadoPdv.aux?.config_pdv?.nfce_configurada),
     cpfNota: "",
     imprimir: Boolean(estadoPdv.aux?.config_pdv?.imprimir_direto),
@@ -907,13 +930,13 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
         renderBox();
         return;
       }
-      const resMisto = await call(
-        "pdv_calcular_totais",
-        estadoPdv.carrinho,
-        estadoPdv.desconto || "0.00",
-        estadoPdv.tipoDesconto || "R$",
-        stModal.misto
-      );
+      // Cálculo imediato e mais recente: cancela o debounce pendente e descarta respostas antigas.
+      const resMisto = await calcularTotaisMisto(stModal, { imediato: true });
+      if (!resMisto) {
+        stModal.erro = "Os valores do pagamento misto mudaram durante a conferência. Confirme novamente.";
+        renderBox();
+        return;
+      }
       if (!resMisto.ok) {
         stModal.erro = resMisto.error?.message || "Erro ao validar pagamento misto.";
         renderBox();
@@ -1045,8 +1068,8 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
               stModal.forma = f;
               stModal.erro = "";
               if (f === "Misto") {
-                const resM = await call("pdv_calcular_totais", estadoPdv.carrinho, estadoPdv.desconto || "0.00", estadoPdv.tipoDesconto || "R$", stModal.misto);
-                if (resM.ok) stModal.mistoTotais = resM.data;
+                const resM = await calcularTotaisMisto(stModal, { imediato: true });
+                if (resM && resM.ok) stModal.mistoTotais = resM.data;
               }
               renderBox();
               if (f === "PIX" && !stModal.pixDados && !stModal.pixCarregando) carregarPix();
@@ -1133,15 +1156,9 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
         statusMisto.className = `tabular-nums ${okPgto ? "val-pos" : "val-neg"}`;
         statusMisto.textContent = okPgto ? `Soma conferida: ${formatBRL(soma)}` : `Faltam: ${formatBRL(falta)}`;
       };
-      const atualizarResumoMisto = async () => {
-        const resM = await call(
-          "pdv_calcular_totais",
-          estadoPdv.carrinho,
-          estadoPdv.desconto || "0.00",
-          estadoPdv.tipoDesconto || "R$",
-          stModal.misto
-        );
-        if (resM.ok) {
+      const atualizarResumoMisto = async ({ imediato = false } = {}) => {
+        const resM = await calcularTotaisMisto(stModal, { imediato });
+        if (resM && resM.ok) {
           stModal.mistoTotais = resM.data;
           aplicarStatusMisto(resM.data);
         }
@@ -1162,14 +1179,14 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
         });
         iV.addEventListener("blur", () => { atualizarResumoMisto(); });
         corpo.append(
-          h("div", { class: "pdv-misto-row" }, sF, iV, stModal.misto.length > 1 ? h("button", { class: "btn btn-icon", type: "button", onClick: async () => { stModal.misto.splice(idx, 1); await atualizarResumoMisto(); renderBox(); } }, svgIcon("x", { size: 14 })) : h("span", {}))
+          h("div", { class: "pdv-misto-row" }, sF, iV, stModal.misto.length > 1 ? h("button", { class: "btn btn-icon", type: "button", onClick: async () => { stModal.misto.splice(idx, 1); await atualizarResumoMisto({ imediato: true }); renderBox(); } }, svgIcon("x", { size: 14 })) : h("span", {}))
         );
       });
       corpo.append(
         h(
           "div",
           { class: "row-between" },
-          h("button", { class: "btn", type: "button", id: "pdv-btn-add-misto", onClick: async () => { stModal.misto.push({ forma: "PIX", valor: "" }); await atualizarResumoMisto(); renderBox(); } }, "+ Adicionar forma"),
+          h("button", { class: "btn", type: "button", id: "pdv-btn-add-misto", onClick: async () => { stModal.misto.push({ forma: "PIX", valor: "" }); await atualizarResumoMisto({ imediato: true }); renderBox(); } }, "+ Adicionar forma"),
           statusMisto
         )
       );

@@ -37,6 +37,28 @@ def _agora() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def chave_idempotencia_estorno(payment_id: Any) -> str:
+    """Chave única X-Idempotency-Key do estorno de um pagamento (igual no estorno imediato e na Outbox)."""
+    return f"estorno:{str(payment_id or '').strip()}"
+
+
+def estornar_pagamento_idempotente(mp_srv: Any, payment_id: Any, valor: Optional[float] = None) -> dict[str, Any]:
+    """Estorna no MP de forma idempotente: consulta antes; se já 'refunded', não estorna de novo.
+
+    Se a consulta falhar (rede/erro), segue com o estorno usando a mesma chave (o MP deduplica).
+    Devolve o resultado do MP; ``ja_estornado=True`` quando a consulta mostrou o pagamento estornado.
+    """
+    pid = str(payment_id or "").strip()
+    if hasattr(mp_srv, "consultar_pagamento"):
+        try:
+            st = mp_srv.consultar_pagamento(pid)
+            if isinstance(st, dict) and st.get("sucesso") and str(st.get("status") or "").lower() == "refunded":
+                return {"sucesso": True, "payment_id": pid, "status": "refunded", "ja_estornado": True}
+        except Exception:
+            logger.warning("Consulta prévia ao estorno falhou (%s); seguindo com chave idempotente.", pid, exc_info=True)
+    return mp_srv.estornar_pagamento(payment_id=pid, valor=valor, idempotency_key=chave_idempotencia_estorno(pid))
+
+
 def enfileirar_estorno_pendente(
     outbox: Any,
     payment_id: str,
