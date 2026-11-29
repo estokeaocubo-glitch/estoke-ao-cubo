@@ -576,7 +576,7 @@ class EstokeBridge:
         return self._app.set_theme(theme)
 
     @safe_call
-    @requer_login
+    @publico
     def get_efeitos_visuais(self) -> dict:
         return self._app.get_efeitos_visuais()
 

@@ -201,7 +201,8 @@ class TestInicializacao:
     def test_efeitos_visuais_persistencia_validacao_e_auth(self, bridge):
         boot0 = _ok(bridge.get_bootstrap())
         assert boot0["efeitos_visuais"] is None
-        _fail(bridge.get_efeitos_visuais(), "NOT_AUTHENTICATED")
+        # r2: leitura pública (tela de login aplica a preferência); escrita exige sessão.
+        assert _ok(bridge.get_efeitos_visuais()) == {"efeitos_visuais": None}
         _fail(bridge.set_efeitos_visuais("leve"), "NOT_AUTHENTICATED")
 
         _logar_admin(bridge)
@@ -210,6 +211,10 @@ class TestInicializacao:
         assert _ok(bridge.get_efeitos_visuais()) == {"efeitos_visuais": "leve"}
         assert _ok(bridge.get_bootstrap())["efeitos_visuais"] == "leve"
         _fail(bridge.set_efeitos_visuais("turbo"), "INVALID_INPUT")
+        # Contrato estrito: sem normalização de espaços/maiúsculas nem tipos alternativos.
+        for invalido in (" LEVE ", "Completo", None, 123, ""):
+            _fail(bridge.set_efeitos_visuais(invalido), "INVALID_INPUT")
+        assert _ok(bridge.get_efeitos_visuais()) == {"efeitos_visuais": "leve"}
 
     def test_app_desktop_importa_sem_abrir_janela(self):
         import app_desktop

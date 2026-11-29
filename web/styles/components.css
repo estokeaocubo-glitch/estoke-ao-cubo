@@ -631,14 +631,33 @@ kbd {
   border-color: var(--border-strong);
 }
 
-.tb-btn-secondary[aria-current="page"] {
-  background: var(--active-bg);
-  border-color: var(--accent);
-  color: var(--accent);
+/* Estado ativo (r2): indicador em barra inferior, igual para todas as variantes.
+   A cor de destaque sólida fica reservada à ação primária (VENDER), então o
+   ativo nunca se confunde com ela e VENDER não parece selecionado fora do PDV. */
+.tb-btn {
+  position: relative;
 }
 
-.tb-btn-primary[aria-current="page"] {
-  box-shadow: 0 0 0 2px var(--focus-ring), var(--shadow-sm);
+.tb-btn[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: var(--sp-3);
+  right: var(--sp-3);
+  bottom: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.tb-btn-secondary[aria-current="page"] {
+  background: var(--active-bg);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.tb-btn-primary[aria-current="page"]::after {
+  background: var(--text-on-accent);
 }
 
 .tb-btn-icon {

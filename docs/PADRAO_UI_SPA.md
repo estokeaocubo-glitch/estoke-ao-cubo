@@ -13,7 +13,7 @@ Todas as frentes do Marco 3 (parte 2) e do Marco 4 devem seguir estritamente est
   1. **Primária (`.tb-btn-primary`):** exclusiva para o botão **VENDER**, usando `--cta`, `--cta-hover` e `--text-on-accent`.
   2. **Secundária (`.tb-btn-secondary`):** demais ações rápidas (`ADICIONAR`, `SERVIÇO`, `LISTA`, `RELATÓRIO`, `DRE`), usando `--solid`, `--border`, `--text` e hover `--hover-bg`.
   - **Proibido** variar tons de azul por botão.
-- **Estado ativo:** `aria-current="page"` com destaque visual consistente (borda/anel `--accent` na primária; fundo `--active-bg` e texto `--accent` na secundária).
+- **Estado ativo:** `aria-current="page"` mostra uma barra inferior de 3 px (`::after`), igual em todas as variantes: `--accent` na secundária (com fundo `--active-bg`, borda `--border-strong` e texto `--text`) e `--text-on-accent` na primária. O destaque sólido em `--cta` é só da ação primária, nunca do estado ativo, então VENDER não parece selecionado fora do PDV.
 - **Estado bloqueado:** `aria-disabled="true"` com opacidade `0.5`, cursor `not-allowed` e ícone SVG de cadeado (`.tb-lock`), idêntico ao padrão dos itens bloqueados da sidebar.
 - **Botão de tela cheia:** ícone SVG inline (`fullscreen` / `fullscreen-exit`) em `.tb-btn-icon`, **sem o texto `"F11"`**, com `aria-label="Tela cheia (F11)"` e `title="Tela cheia (F11)"`.
 

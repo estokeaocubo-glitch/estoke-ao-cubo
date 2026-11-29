@@ -139,20 +139,20 @@ class AppBridge:
         return nivel if nivel in EFEITOS_VALIDOS else None
 
     def get_efeitos_visuais(self) -> dict:
-        self._root._session.require_user()
+        # Público (r2): a tela de login já aplica o nível salvo nesta máquina.
         return {"efeitos_visuais": self._efeito_salvo()}
 
     def set_efeitos_visuais(self, nivel: Any) -> dict:
         self._root._session.require_user()
-        alvo = str(nivel or "").strip().lower()
-        if alvo not in EFEITOS_VALIDOS:
+        # Estrito (r2): só os três valores exatos; nada de normalizar maiúsculas/espaços.
+        if not isinstance(nivel, str) or nivel not in EFEITOS_VALIDOS:
             raise ValueError("Nível de efeitos visuais inválido. Use 'completo', 'leve' ou 'desligado'.")
         cfg_mod = self._root._config
         cfg = cfg_mod.load_config() or {}
-        cfg[CHAVE_EFEITOS] = alvo
+        cfg[CHAVE_EFEITOS] = nivel
         cfg_mod.save_config(cfg)
-        self._root._events.emit("efeitos_changed", {"efeitos_visuais": alvo})
-        return {"efeitos_visuais": alvo}
+        self._root._events.emit("efeitos_changed", {"efeitos_visuais": nivel})
+        return {"efeitos_visuais": nivel}
 
     # ------------------------------------------------------------------
     def _lojas_visiveis(self, user: dict) -> list[dict]:

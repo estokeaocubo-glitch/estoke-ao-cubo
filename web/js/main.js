@@ -173,7 +173,7 @@ function syncVisibilidadeAnimacoes() {
     try {
       if (oculta) {
         if (anim.playState === "running") anim.pause();
-      } else if (anim.playState === "paused" && document.documentElement.dataset.pdvBusy !== "true") {
+      } else if (anim.playState === "paused" && document.getElementById("bg-scene")?.dataset.pdvBusy !== "true") {
         anim.play();
       }
     } catch {

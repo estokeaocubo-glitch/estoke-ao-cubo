@@ -280,6 +280,37 @@ class TestPermissoesPorMetodo:
         assert (RAIZ / "web" / "dev" / "preview.html").is_file()
         assert (RAIZ / "web" / "dev" / "mock-bridge.js").is_file()
 
+    def test_spec_nao_empacota_tools_nem_web_dev(self, monkeypatch):
+        # r2: ferramentas de desenvolvimento (smoke/auditoria CDP) nunca entram no executável.
+        # Executa o trecho real do spec que monta `datas` a partir de web/ e confere o resultado.
+        spec = (RAIZ / "EstokeAoCubo.spec").read_text(encoding="utf-8")
+        ini = spec.index("datas = [")
+        fim = spec.index("for _doc_file in")
+        ns = {"os": __import__("os")}
+        monkeypatch.chdir(RAIZ)
+        exec(compile(spec[ini:fim], "EstokeAoCubo.spec[datas]", "exec"), ns)
+        origens = [src.replace("\\", "/") for src, _dst in ns["datas"]]
+        assert any(o.startswith("web/js/") for o in origens), "trecho de datas mudou de forma"
+        assert not [o for o in origens if o.startswith("web/dev/")]
+        assert not [o for o in origens if o.startswith("tools/")]
+        # Nenhuma linha de código (fora de comentários) cita tools/ ou os scripts de auditoria.
+        codigo = "\n".join(l.split("#", 1)[0] for l in spec.splitlines())
+        for proibido in ("tools", "visual_audit", "harness_smoke"):
+            assert proibido not in codigo, f"spec referencia {proibido!r}"
+        assert (RAIZ / "tools" / "harness_smoke.py").is_file()
+        assert (RAIZ / "tools" / "visual_audit.py").is_file()
+
+    def test_efeitos_visuais_modos_de_acesso_e_envelope(self, bridge):
+        # get é público (tela de login); set exige sessão e aceita só valores exatos.
+        assert EstokeBridge.get_efeitos_visuais._bridge_access == "publico"
+        assert EstokeBridge.set_efeitos_visuais._bridge_access == "autenticado"
+        assert _ok(bridge.get_efeitos_visuais()) == {"efeitos_visuais": None}
+        _ok(bridge.login(ADMIN_LOGIN, ADMIN_SENHA))
+        for nivel in ("completo", "leve", "desligado"):
+            assert _ok(bridge.set_efeitos_visuais(nivel)) == {"efeitos_visuais": nivel}
+        err = _fail(bridge.set_efeitos_visuais("LEVE"), "INVALID_INPUT")
+        assert "Traceback" not in str(err)
+
     def test_campos_de_sessao_no_payload_sao_ignorados(self, bridge, isolated_db, caplog):
         loja2 = isolated_db.adicionar_loja("Filial Secundária")
         ok, _ = isolated_db.adicionar_usuario("Vend", "vend_s", SENHA_FORTE, perfil="vendedor", loja_id=1)

@@ -13,14 +13,12 @@ const CEDULAS_RAPIDAS = ["10.00", "20.00", "50.00", "100.00", "200.00"];
 let estadoPdv = null;
 let eventosPdvLigados = false;
 let cameraAtiva = null;
-let pdvBusyModal = false;
-let pdvBusyTyping = false;
-let pdvTypingTimer = null;
-
-function atualizarDatasetPdvBusy() {
+// Fundo pausado durante toda a permanência na rota do PDV (r2): evita alternar
+// o dataset a cada tecla, o que custava estilo/layout no handler da busca.
+function marcarPdvBusy(ativo) {
   const bg = document.getElementById("bg-scene");
   if (!bg) return;
-  if (pdvBusyModal || pdvBusyTyping) {
+  if (ativo) {
     bg.dataset.pdvBusy = "true";
   } else {
     delete bg.dataset.pdvBusy;
@@ -35,29 +33,9 @@ export function unmountPdv() {
   pararCamera();
   if (estadoPdv?.buscaTimer) clearTimeout(estadoPdv.buscaTimer);
   if (estadoPdv?.rascunhoTimer) clearTimeout(estadoPdv.rascunhoTimer);
-  clearTimeout(pdvTypingTimer);
-  pdvTypingTimer = null;
-  pdvBusyModal = false;
-  pdvBusyTyping = false;
-  atualizarDatasetPdvBusy();
+  marcarPdvBusy(false);
   setScope(null);
   estadoPdv = null;
-}
-
-function setPdvBusy(busy) {
-  pdvBusyModal = Boolean(busy);
-  atualizarDatasetPdvBusy();
-}
-
-function notificarDigitacaoPdv() {
-  pdvBusyTyping = true;
-  atualizarDatasetPdvBusy();
-  clearTimeout(pdvTypingTimer);
-  pdvTypingTimer = setTimeout(() => {
-    pdvBusyTyping = false;
-    pdvTypingTimer = null;
-    atualizarDatasetPdvBusy();
-  }, 450);
 }
 
 function focarBusca() {
@@ -108,6 +86,7 @@ export function renderPdv(container) {
   const root = h("div", { class: "page pdv-page" });
   clear(container);
   container.append(root);
+  marcarPdvBusy(true);
   estadoPdv = {
     root,
     aux: null,
@@ -502,7 +481,6 @@ function montarEsquerda(pane) {
     "aria-label": "Buscar produto ou ler código de barras",
   });
   inpBusca.addEventListener("input", () => {
-    notificarDigitacaoPdv();
     estadoPdv.termo = inpBusca.value;
     clearTimeout(estadoPdv.buscaTimer);
     estadoPdv.buscaTimer = setTimeout(() => executarBusca(inpBusca.value), 150);
@@ -682,7 +660,6 @@ function abrirModalEstornoPendente(ev) {
   if (!host || !estadoPdv) return;
   const pendencias = Array.isArray(ev?.pendencias) ? ev.pendencias : [];
   estadoPdv.modalBloqueante = true;
-  setPdvBusy(true);
   _fecharModalFn = null;
 
   const itensEl = pendencias.length
@@ -717,7 +694,6 @@ function abrirModalEstornoPendente(ev) {
           id: "pdv-btn-ack-estorno-pendente",
           onClick: () => {
             if (estadoPdv) estadoPdv.modalBloqueante = false;
-            setPdvBusy(false);
             clear(host);
             focarBusca();
           },
@@ -788,12 +764,10 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       toast("Há um pagamento em andamento na maquininha. Cancele ou aguarde.", "warning");
       return;
     }
-    setPdvBusy(false);
     _fecharModalFn = null;
     clear(host);
     focarBusca();
   };
-  setPdvBusy(true);
   _fecharModalFn = fechar;
 
   const box = h("div", { class: "modal glass-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "pdv-pgto-titulo", style: { width: "min(640px, 100%)" } });

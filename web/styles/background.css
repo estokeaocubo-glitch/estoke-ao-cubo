@@ -111,7 +111,7 @@
   }
 }
 
-/* Pausa automática com aba/janela oculta ou durante cobrança/modal/digitação no PDV */
+/* Pausa automática com aba/janela oculta ou durante toda a rota do PDV */
 html[data-bg-paused="true"] .bg-orb,
 #bg-scene[data-pdv-busy="true"] .bg-orb {
   animation-play-state: paused !important;

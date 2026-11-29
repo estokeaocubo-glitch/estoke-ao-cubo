@@ -310,14 +310,15 @@ window.pywebview = {
       return ok(t);
     },
     async get_efeitos_visuais() {
-      if (!logado) return fail("NOT_AUTHENTICATED", "Faça login para continuar.");
+      // Público (r2), como na ponte real: a tela de login aplica a preferência.
       const ef = ["completo", "leve", "desligado"].includes(previewCfg.efeitos) ? previewCfg.efeitos : null;
       return ok({ efeitos_visuais: ef });
     },
     async set_efeitos_visuais(nivel) {
       if (!logado) return fail("NOT_AUTHENTICATED", "Faça login para continuar.");
-      const alvo = String(nivel || "").trim().toLowerCase();
-      if (!["completo", "leve", "desligado"].includes(alvo)) {
+      // Estrito (r2), como na ponte real: sem normalizar espaços ou maiúsculas.
+      const alvo = nivel;
+      if (typeof alvo !== "string" || !["completo", "leve", "desligado"].includes(alvo)) {
         return fail("INVALID_INPUT", "Nível de efeitos visuais inválido.");
       }
       savePreviewCfg({ efeitos: alvo });
