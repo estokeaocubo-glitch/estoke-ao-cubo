@@ -209,3 +209,44 @@ class ServicoService:
         from services.restaurante_service import RestauranteService
 
         return RestauranteService(self.db).dividir_conta(comanda_id, num_pessoas)
+
+    def buscar_os_da_loja(self, servico_id: Any, loja_id: int) -> dict:
+        """Lê a OS e confere a loja (saiu de ``ServicoBridge`` no Commit 1b, mesma consulta e lock)."""
+        from services.pdv_calculo import fmt_dec as _fmt_dec
+
+        try:
+            sid = int(servico_id)
+        except (TypeError, ValueError):
+            raise ValueError("ID de serviço inválido.") from None
+        if sid <= 0:
+            raise ValueError("ID de serviço inválido.")
+        with self.db._lock:
+            cur = self.db.conn.cursor()
+            cur.execute(
+                """SELECT id, data, cliente, descricao, valor, custo, forma_pagamento,
+                          observacao, vendedor, status_os, contato_cliente, equipamento,
+                          data_conclusao, loja_id
+                   FROM servicos WHERE id = ?""",
+                (sid,),
+            )
+            row = cur.fetchone()
+        if not row:
+            raise ValueError(f"Serviço #{sid} não encontrado.")
+        row_loja = row[13]
+        if row_loja is not None and int(row_loja) != int(loja_id):
+            raise PermissionError("Serviço pertence a outra loja.")
+        return {
+            "id": int(row[0]),
+            "data": str(row[1] or ""),
+            "cliente": str(row[2] or "Consumidor Final"),
+            "descricao": str(row[3] or ""),
+            "valor": _fmt_dec(row[4]),
+            "custo": _fmt_dec(row[5]),
+            "forma_pagamento": str(row[6] or "Dinheiro"),
+            "observacao": str(row[7] or ""),
+            "vendedor": str(row[8] or ""),
+            "status_os": str(row[9] or "Concluído"),
+            "contato_cliente": str(row[10] or ""),
+            "equipamento": str(row[11] or ""),
+            "data_conclusao": str(row[12]) if row[12] else None,
+        }

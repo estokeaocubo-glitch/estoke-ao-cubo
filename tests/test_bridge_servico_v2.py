@@ -172,3 +172,29 @@ def test_perfil_sem_vender_recusado_e_avanco_status_com_loja(bridge, isolated_db
     assert _ok(bridge.servico_listar())["servicos"] == []
     _fail(bridge.servico_avancar_status(sid), "PERMISSION_DENIED")
     _fail(bridge.servico_gerar_nota(sid), "PERMISSION_DENIED")
+
+
+def test_service_buscar_os_da_loja_valida_id_existencia_e_loja(isolated_db):
+    """Commit 1b: a leitura da OS saiu da ponte para ServicoService, com os mesmos erros."""
+    from services.servico_service import ServicoService
+
+    svc = ServicoService(isolated_db)
+    for invalido in (None, "abc", 0, -3):
+        with pytest.raises(ValueError, match="ID de serviço inválido"):
+            svc.buscar_os_da_loja(invalido, 1)
+    with pytest.raises(ValueError, match="não encontrado"):
+        svc.buscar_os_da_loja(999999, 1)
+
+    with isolated_db._lock:
+        cur = isolated_db.conn.cursor()
+        cur.execute(
+            "INSERT INTO servicos (data, cliente, descricao, valor, custo, status_os, loja_id) "
+            "VALUES ('2026-11-29', 'Ana', 'Ajuste', 12.5, 3, 'Aberto', 2)"
+        )
+        sid = cur.lastrowid
+        isolated_db.conn.commit()
+    with pytest.raises(PermissionError, match="outra loja"):
+        svc.buscar_os_da_loja(sid, 1)
+    os_row = svc.buscar_os_da_loja(str(sid), 2)
+    assert os_row["id"] == sid and os_row["valor"] == "12.50" and os_row["custo"] == "3.00"
+    assert os_row["status_os"] == "Aberto" and os_row["cliente"] == "Ana"

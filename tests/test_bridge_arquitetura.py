@@ -21,9 +21,6 @@ MAX_LINHAS = 400
 TETO_INIT = 874  # Teto congelado de bridge/__init__.py: só pode diminuir.
 METODOS_SQL = {"execute", "executemany", "executescript"}
 
-# Ainda com SQL/tamanho acima do limite: o Commit 1b extrai a lógica para services e REMOVE esta allowlist.
-PENDENTES_COMMIT_1B = {"dashboard_bridge.py", "servico_bridge.py"}
-
 
 def _arquivos_bridge() -> list[pathlib.Path]:
     return sorted(BRIDGE_DIR.glob("*.py"))
@@ -58,14 +55,5 @@ def test_existem_arquivos_de_ponte():
 
 @pytest.mark.parametrize("caminho", _arquivos_bridge(), ids=lambda p: p.name)
 def test_ponte_sem_sql_e_dentro_do_limite_de_linhas(caminho: pathlib.Path):
-    if caminho.name in PENDENTES_COMMIT_1B:
-        pytest.skip("Pendente do Commit 1b (allowlist temporária).")
     assert _violacoes(caminho) == []
 
-
-@pytest.mark.parametrize("nome", sorted(PENDENTES_COMMIT_1B))
-def test_allowlist_nao_contem_arquivo_ja_conforme(nome: str):
-    """Arquivo da allowlist que já cumpre as regras deve sair dela (evita isenção esquecida)."""
-    caminho = BRIDGE_DIR / nome
-    assert caminho.exists(), f"{nome} não existe mais: remova-o de PENDENTES_COMMIT_1B."
-    assert _violacoes(caminho), f"{nome} já está conforme: remova-o de PENDENTES_COMMIT_1B."
