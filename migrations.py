@@ -8,7 +8,7 @@ import sqlite3
 
 logger = logging.getLogger("EstokeAoCubo.migrations")
 
-LATEST_SCHEMA_VERSION = 11
+LATEST_SCHEMA_VERSION = 12
 
 
 def get_user_version(conn) -> int:
@@ -667,6 +667,35 @@ def migration_011_token_recibo_e_lojas(cursor) -> None:
             cursor.execute(f"CREATE INDEX IF NOT EXISTS idx_{tbl}_loja ON {tbl}(loja_id)")
 
 
+def migration_012_checkout_diario(cursor) -> None:
+    """Diário append-only das etapas do checkout do PDV (recuperação após crash)."""
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS checkout_diario (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            checkout_id TEXT NOT NULL,
+            transacao_id TEXT,
+            etapa TEXT NOT NULL CHECK(etapa IN (
+                'criado','pre_validado','tef_iniciado','tef_aprovado',
+                'tef_recusado','gravado','estornado','invalidado'
+            )),
+            intencao_id TEXT,
+            payment_id TEXT,
+            device_id TEXT,
+            valor TEXT,
+            hash_carrinho TEXT,
+            operador_id INTEGER,
+            loja_id INTEGER,
+            processo_id TEXT NOT NULL,
+            detalhe TEXT,
+            criado_em TEXT NOT NULL
+        )
+        """
+    )
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_checkout_diario_checkout ON checkout_diario(checkout_id, id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_checkout_diario_etapa ON checkout_diario(etapa)")
+
+
 MIGRATIONS = [
     (1, "4.3-baseline: Consolidação idempotente de schema e índices", migration_001_baseline_v43),
     (2, "4.4-auditoria: Colunas estruturadas e hash encadeado em historico", migration_002_auditoria_historico),
@@ -679,6 +708,7 @@ MIGRATIONS = [
     (9, "4.6-fiscal: Campos fiscais NFC-e Mod. 65 em produtos/config_nota e nfce_documentos", migration_009_fiscal_nfce),
     (10, "4.7-higiene: loja_id em contas_pagar e data_conclusao em servicos (H2+H3)", migration_010_loja_contas_pagar_e_conclusao_servicos),
     (11, "4.7-lote8b: token_recibo em vendas e loja_id nas tabelas operacionais/compartilhadas", migration_011_token_recibo_e_lojas),
+    (12, "4.8-checkout: Diário de etapas do checkout do PDV (recuperação no boot)", migration_012_checkout_diario),
 ]
 
 

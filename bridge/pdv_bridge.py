@@ -184,7 +184,7 @@ class PdvBridge(PdvDependenciasMixin):
 
         return self._vendas().preparar(
             payload, int(user.get("id") or 1), loja_id, limite_desc_pct_getter=self._limite_desconto_pct,
-            exigir_pagamentos=exigir_pagamentos, autorizar_desconto=_autorizar_desconto,
+            exigir_pagamentos=exigir_pagamentos, autorizar_desconto=_autorizar_desconto, checkout_id=ch["checkout_id"],
         )
 
     def pdv_iniciar_checkout(self) -> dict:
@@ -192,14 +192,10 @@ class PdvBridge(PdvDependenciasMixin):
         agora = float(session._clock())
         cid = secrets.token_urlsafe(16)
         tx_id = uuid.uuid4().hex[:12]
+        novo = self._diario().novo_checkout(cid, tx_id, uid, loja_id, agora, CHECKOUT_TTL_SEGUNDOS)  # grava 'criado'
         with self._lock:
             self._limpar_checkouts_expirados(agora)
-            self._checkouts[cid] = {
-                "checkout_id": cid, "transacao_id": tx_id, "usuario_id": uid, "loja_id": loja_id,
-                "criado_em": agora, "expira_em": agora + CHECKOUT_TTL_SEGUNDOS, "finalizado": False,
-                "invalidado": False, "processando": False, "resultado": None, "tef_aprovados": [],
-                "grant_desconto": None,
-            }
+            self._checkouts[cid] = novo
         return {"checkout_id": cid, "expira_em_segundos": int(CHECKOUT_TTL_SEGUNDOS)}
 
     def pdv_iniciar_tef_point(

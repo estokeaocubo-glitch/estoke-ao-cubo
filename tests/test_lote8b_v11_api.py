@@ -76,9 +76,9 @@ def _rebaixar_para_v10(conn):
 # ---------------------------------------------------------------------------
 
 
-def test_schema_novo_nasce_v11(db):
-    assert migrations.LATEST_SCHEMA_VERSION == 11
-    assert _user_version(db.conn) == 11
+def test_schema_novo_nasce_v12(db):
+    assert migrations.LATEST_SCHEMA_VERSION == 12
+    assert _user_version(db.conn) == 12
     assert "token_recibo" in _colunas(db.conn, "vendas")
 
     indices = {r[1]: r[2] for r in db.conn.execute("PRAGMA index_list(vendas)").fetchall()}
@@ -144,8 +144,8 @@ def test_migracao_v10_para_v11_backfill_e_idempotencia(db):
     conn.execute("INSERT INTO vendedores (nome) VALUES ('Vendedor Legado')")
     conn.commit()
 
-    assert migrations.run_migrations(conn) == 11
-    assert _user_version(conn) == 11
+    assert migrations.run_migrations(conn) == 12
+    assert _user_version(conn) == 12
 
     tokens = dict(conn.execute("SELECT id, token_recibo FROM vendas").fetchall())
     assert _TOKEN_RE.fullmatch(tokens[v_m1])
@@ -170,7 +170,7 @@ def test_migracao_v10_para_v11_backfill_e_idempotencia(db):
         conn.execute("SELECT id, token_recibo FROM vendas ORDER BY id").fetchall(),
         [conn.execute(f"SELECT id, loja_id FROM {t} ORDER BY id").fetchall() for t in TABELAS_OPERACIONAIS_L6 + TABELAS_COMPARTILHADAS_L6],
     )
-    assert migrations.run_migrations(conn) == 11
+    assert migrations.run_migrations(conn) == 12
     migrations.migration_011_token_recibo_e_lojas(conn.cursor())
     conn.commit()
     snap_depois = (

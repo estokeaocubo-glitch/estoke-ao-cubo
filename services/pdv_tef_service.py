@@ -14,6 +14,8 @@ import logging
 import math
 from typing import Any, Callable, Optional
 
+from services.checkout_diario_service import CheckoutDiarioService, enfileirar_estorno_pendente
+
 logger = logging.getLogger("EstokeAoCubo.bridge.pdv")
 
 
@@ -77,6 +79,7 @@ class PdvTefService:
             "nsu": nsu,
             "tipo": "point",
             "external_reference": ch["transacao_id"],
+            "checkout_id": ch.get("checkout_id") or "",
             "status": "approved",
             "valor": valor,
             "point_intent_id": intent_id,
@@ -101,6 +104,11 @@ class PdvTefService:
                 st_ult = {}
             if isinstance(st_ult, dict) and st_ult.get("finalizado") and st_ult.get("aprovado"):
                 pg_ult = self._registro_aprovado(st_ult, ch, float(st_ult.get("valor") or val_d), intent_id, device_id)
+                CheckoutDiarioService(self.db).registrar_etapa(
+                    ch["checkout_id"], "tef_aprovado", intencao_id=intent_id, payment_id=pg_ult["payment_id"],
+                    device_id=device_id, valor=pg_ult["valor"], operador_id=uid, loja_id=loja_id,
+                    detalhe="aprovada_durante_cancelamento",
+                )
                 with self._lock:
                     ch["invalidado"] = True
                     ch["tef_aprovados"] = []
@@ -114,6 +122,10 @@ class PdvTefService:
                     "intent_id": intent_id,
                     "mensagem": msg_est,
                 }
+        CheckoutDiarioService(self.db).registrar_etapa(
+            ch["checkout_id"], "tef_recusado", intencao_id=intent_id, device_id=device_id, loja_id=loja_id,
+            detalhe="cancelado",
+        )
         return {"aprovado": False, "cancelado": True, "intent_id": intent_id, "mensagem": motivo}
 
     def executar_cobranca_point(
@@ -137,6 +149,7 @@ class PdvTefService:
         """Corpo do job ``pdv_tef_point``: cria a intenção, faz polling e reconcilia cancelamentos."""
         cancel_evt = tef_state["cancel_evt"]
         cid = ch["checkout_id"]
+        diario = CheckoutDiarioService(self.db)
 
         def _cancelar(intent_id: str, motivo: str, **extra: Any) -> dict:
             out = self._reconciliar_apos_cancelamento(mp_srv, ch, device_id, intent_id, val_d, motivo, uid, loja_id)
@@ -156,6 +169,10 @@ class PdvTefService:
                 "valor": str(val_d),
             }
         )
+        # Diário ANTES de criar a intenção: se o app cair aqui, a recuperação sabe que houve tentativa.
+        diario.registrar_etapa(
+            cid, "tef_iniciado", device_id=device_id, valor=str(val_d), operador_id=uid, loja_id=loja_id
+        )
         criada = mp_srv.criar_intencao_point(
             device_id=device_id,
             valor=float(val_d),
@@ -166,11 +183,18 @@ class PdvTefService:
         )
         if not criada.get("sucesso") or not criada.get("intent_id"):
             erro_msg = str(criada.get("erro") or "Falha ao enviar cobrança para a maquininha.")
+            diario.registrar_etapa(
+                cid, "tef_recusado", device_id=device_id, valor=str(val_d), loja_id=loja_id, detalhe=erro_msg[:200]
+            )
             ctx.emit_progress({"checkout_id": cid, "estado": "recusado", "mensagem": erro_msg})
             return {"aprovado": False, "recusado": True, "mensagem": erro_msg}
 
         intent_id = str(criada["intent_id"])
         tef_state["intent_id"] = intent_id
+        diario.registrar_etapa(
+            cid, "tef_iniciado", intencao_id=intent_id, device_id=device_id, valor=str(val_d),
+            operador_id=uid, loja_id=loja_id, detalhe="intencao_criada",
+        )
         ctx.emit_progress(
             {
                 "checkout_id": cid,
@@ -195,6 +219,10 @@ class PdvTefService:
                 if st.get("aprovado"):
                     reg = self._registro_aprovado(st, ch, float(val_d), intent_id, device_id)
                     pid, nsu = reg["payment_id"], reg["nsu"]
+                    diario.registrar_etapa(
+                        cid, "tef_aprovado", intencao_id=intent_id, payment_id=pid, device_id=device_id,
+                        valor=str(val_d), operador_id=uid, loja_id=loja_id,
+                    )
                     with self._lock:
                         ch["tef_aprovados"].append(reg)
                     ctx.emit_progress(
@@ -211,6 +239,10 @@ class PdvTefService:
                     return {"aprovado": True, "intent_id": intent_id, "payment_id": pid, "nsu": nsu, "valor": str(val_d)}
                 canc = bool(st.get("cancelado"))
                 msg_falha = str(st.get("erro") or "Pagamento recusado na maquininha.")
+                diario.registrar_etapa(
+                    cid, "tef_recusado", intencao_id=intent_id, device_id=device_id, valor=str(val_d),
+                    loja_id=loja_id, detalhe=("cancelado" if canc else "recusado"),
+                )
                 ctx.emit_progress(
                     {
                         "checkout_id": cid,
@@ -261,6 +293,8 @@ class PdvTefService:
         estornados = []
         pendencias = []
         pend_evento: list[dict[str, Any]] = []
+        diario = CheckoutDiarioService(db)
+        checkouts_invalidados: list[str] = []
 
         for idx, pg in enumerate(tef_aprovados):
             pid = str(pg.get("payment_id") or "").strip()
@@ -269,6 +303,9 @@ class PdvTefService:
             valor_f = float(pg.get("valor") or 0.0)
             device_id = str(pg.get("device_id") or "").strip()
             mp_key = pid or intent_id or f"sem_id:{tx_id}:{idx}"
+            cid_diario = str(pg.get("checkout_id") or "").strip()
+            if cid_diario and cid_diario not in checkouts_invalidados:
+                checkouts_invalidados.append(cid_diario)
 
             res_est = {"sucesso": False, "erro": "payment_id ausente para estorno."}
             if pid and mp_srv is not None and hasattr(mp_srv, "estornar_pagamento"):
@@ -283,6 +320,10 @@ class PdvTefService:
 
             if res_est.get("sucesso"):
                 estornados.append(f"NSU {nsu} (R$ {valor_f:.2f})")
+                diario.registrar_etapa(
+                    cid_diario, "estornado", intencao_id=intent_id, payment_id=pid, device_id=device_id,
+                    valor=valor_f, loja_id=loja_id, detalhe="estorno_apos_falha",
+                )
                 if hasattr(db, "registrar_pagamento_mp"):
                     try:
                         db.registrar_pagamento_mp(
@@ -348,20 +389,9 @@ class PdvTefService:
                     except Exception:
                         logger.error("Falha ao gravar estorno_pendente em pagamentos_mp (%s).", mp_key, exc_info=True)
                 try:
-                    outbox = self._outbox_service()
-                    outbox.enfileirar(
-                        "mp_estorno_pendente",
-                        {
-                            "transacao_id": tx_id,
-                            "payment_id": pid,
-                            "intent_id": intent_id,
-                            "mp_key": mp_key,
-                            "nsu": nsu,
-                            "valor": valor_f,
-                            "loja_id": loja_id,
-                        },
-                        chave_idempotencia=f"mp_estorno:{mp_key}",
-                        max_tentativas=8,
+                    enfileirar_estorno_pendente(
+                        self._outbox_service(), pid, transacao_id=tx_id, intent_id=intent_id, mp_key=mp_key,
+                        nsu=nsu, valor=valor_f, loja_id=loja_id, checkout_id=cid_diario,
                     )
                 except Exception:
                     logger.error("Falha ao enfileirar mp_estorno_pendente na Outbox (%s).", mp_key, exc_info=True)
@@ -376,6 +406,9 @@ class PdvTefService:
                     )
                 except Exception:
                     logger.error("Falha ao registrar auditoria de Pendência Estorno TEF %s.", tx_id, exc_info=True)
+
+        for cid_inv in checkouts_invalidados:
+            diario.registrar_etapa(cid_inv, "invalidado", loja_id=loja_id, detalhe="estorno_apos_falha")
 
         if pendencias:
             self._emit(

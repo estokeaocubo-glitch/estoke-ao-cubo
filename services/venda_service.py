@@ -241,7 +241,9 @@ class PdvVendaService:
             "descricao": str(observacao or "").strip() or f"Venda PDV ({qtd_itens} itens)",
         }
 
-    def preparar(self, payload, uid, loja_id, *, limite_desc_pct_getter, exigir_pagamentos, autorizar_desconto):
+    def preparar(
+        self, payload, uid, loja_id, *, limite_desc_pct_getter, exigir_pagamentos, autorizar_desconto, checkout_id="",
+    ):
         """Valida caixa, itens, estoque, pagamentos e Fiado (mesma ordem de antes).
 
         ``autorizar_desconto(resumo)`` só é chamado quando o desconto excede o limite: a ponte
@@ -278,6 +280,12 @@ class PdvVendaService:
             fiado_info = self.resolver_fiado(
                 pg["cliente_nome"], valor_fiado(pg["formas_usadas"]), payload.get("observacao"), len(dv["itens_venda"])
             )
+        from services.checkout_diario_service import CheckoutDiarioService
+
+        CheckoutDiarioService(self.db).registrar_etapa(
+            checkout_id, "pre_validado", hash_carrinho=resumo.get("hash_carrinho"), valor=total_d,
+            operador_id=uid, loja_id=loja_id,
+        )
         return {
             "itens_norm": itens_norm,
             "resumo": resumo,
@@ -334,6 +342,11 @@ class PdvVendaService:
         )
         if isinstance(res_venda, tuple) and not res_venda[0]:
             raise ValueError(str(res_venda[1]))
+        from services.checkout_diario_service import CheckoutDiarioService
+
+        CheckoutDiarioService(self.db).registrar_etapa(
+            payload.get("checkout_id"), "gravado", operador_id=uid, loja_id=loja_id, valor=prep["total_d"],
+        )
         return res_venda
 
     def pos_venda(self, res_venda, prep, payload, uid, tx_id, tef_aprovados, *, fiscal_disponivel, registrar_cupom):

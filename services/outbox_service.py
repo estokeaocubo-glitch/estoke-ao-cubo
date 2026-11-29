@@ -528,6 +528,13 @@ class OutboxService:
                     point_intent_id=intent_id,
                     payload={"refund": res, "nsu": nsu},
                 )
+        cid_diario = str(payload.get("checkout_id") or "").strip()
+        if cid_diario:
+            from services.checkout_diario_service import CheckoutDiarioService
+
+            CheckoutDiarioService(self.db).registrar_etapa(
+                cid_diario, "estornado", intencao_id=intent_id, payment_id=pid, valor=valor, detalhe="outbox_auto_refund",
+            )
         try:
             self.db.registrar_alteracao(
                 "Estorno TEF Outbox",

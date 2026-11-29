@@ -70,6 +70,7 @@ class BackgroundWorkers:
 
         self.db = db
         self.outbox_service = OutboxService(db)
+        self._registrar_recuperacao_checkout()
         self.routine_scheduler = RoutineScheduler(db, self.outbox_service)
         self.fiscal_service = FiscalService(db, outbox_service=self.outbox_service)
         db._fiscal_service = self.fiscal_service
@@ -78,6 +79,19 @@ class BackgroundWorkers:
         self._started = False
         self._stop_event = threading.Event()
         self._scheduler_thread: Optional[threading.Thread] = None
+
+    def _registrar_recuperacao_checkout(self) -> None:
+        """Registra o handler 'checkout_recuperacao' (roda só no worker longo da Outbox, nunca no boot)."""
+        from services.checkout_diario_service import TIPO_OUTBOX_RECUPERACAO, criar_handler_recuperacao
+
+        def _mp_service():
+            from services.mercadopago_service import get_mercadopago_service
+
+            return get_mercadopago_service()
+
+        self.outbox_service.register_handler(
+            TIPO_OUTBOX_RECUPERACAO, criar_handler_recuperacao(self.db, _mp_service, self.outbox_service)
+        )
 
     def start(self, _user: Optional[dict] = None) -> None:
         """Idempotente: roda uma única vez, no primeiro login."""
@@ -100,6 +114,16 @@ class BackgroundWorkers:
                 self.api_server.start()
         except Exception as exc:
             logger.debug("API REST não disponível: %s", exc)
+        try:
+            # Só enfileira (um item por processo); o handler roda no worker da Outbox, não nesta thread.
+            from services.checkout_diario_service import PROCESSO_ID, TIPO_OUTBOX_RECUPERACAO
+
+            self.outbox_service.enfileirar(
+                TIPO_OUTBOX_RECUPERACAO, {"processo_id": PROCESSO_ID},
+                chave_idempotencia=f"{TIPO_OUTBOX_RECUPERACAO}:{PROCESSO_ID}", max_tentativas=8,
+            )
+        except Exception as exc:
+            logger.warning("Erro ao enfileirar recuperação de checkout: %s", exc)
         try:
             self.outbox_service.start_worker()
         except Exception as exc:

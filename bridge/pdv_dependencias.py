@@ -8,6 +8,7 @@ por parâmetro e nunca conhecem a ponte. Sem SQL e sem regra de negócio aqui.
 """
 from __future__ import annotations
 
+from services.checkout_diario_service import CheckoutDiarioService
 from services.pdv_catalogo_service import PdvCatalogoService
 from services.pdv_pix_service import PdvPixService
 from services.pdv_rascunho_service import PdvRascunhoService
@@ -79,6 +80,9 @@ class PdvDependenciasMixin:
     # ------------------------------------------------------------------
     def _catalogo(self) -> PdvCatalogoService:
         return PdvCatalogoService(self._root._db)
+
+    def _diario(self) -> CheckoutDiarioService:
+        return CheckoutDiarioService(self._root._db)
 
     def _rascunhos(self) -> PdvRascunhoService:
         return PdvRascunhoService(self._root._db)
