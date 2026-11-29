@@ -779,6 +779,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
     cpfNota: "",
     imprimir: Boolean(estadoPdv.aux?.config_pdv?.imprimir_direto),
     enviando: false,
+    confirmando: false, // trava de confirmar (duplo clique/F12/Enter)
     erro: "",
     tefEstado: null, // { mensagem, fase, jobId }
     resultadoFinal: null,
@@ -911,7 +912,22 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
     renderBox();
   };
 
+  // Trava de confirmação: clique duplo, F12 e Enter passam por aqui e só o primeiro segue.
+  // Liga na entrada e desliga em toda saída que devolve o controle ao operador (erro, cancelamento, recusa);
+  // durante a Point a tela já é a do TEF (sem botão de confirmar) e o finally só redesenha.
   const confirmar = async () => {
+    if (stModal.confirmando || stModal.enviando) return;
+    stModal.confirmando = true;
+    renderBox();
+    try {
+      await confirmarInterno();
+    } finally {
+      stModal.confirmando = false;
+      renderBox();
+    }
+  };
+
+  const confirmarInterno = async () => {
     stModal.erro = "";
     if (stModal.forma === "Fiado" && estadoPdv.cliente === "Consumidor Final") {
       stModal.erro = "Para venda Fiado, selecione um cliente cadastrado.";
@@ -933,7 +949,9 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
         return;
       }
       // Cálculo imediato e mais recente: cancela o debounce pendente e descarta respostas antigas.
-      const resMisto = await calcularTotaisMisto(stModal, { imediato: true });
+      let resMisto = await calcularTotaisMisto(stModal, { imediato: true });
+      // null = outro cálculo (edição do operador durante a conferência) superou este; recalcula uma vez com os valores atuais.
+      if (!resMisto) resMisto = await calcularTotaisMisto(stModal, { imediato: true });
       if (!resMisto) {
         stModal.erro = "Os valores do pagamento misto mudaram durante a conferência. Confirme novamente.";
         renderBox();
@@ -1216,8 +1234,8 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
         h(
           "div",
           { class: "modal-actions" },
-          h("button", { class: "btn", type: "button", disabled: stModal.enviando, onClick: fechar }, "Cancelar (ESC)"),
-          h("button", { class: "btn btn-primary", type: "button", dataset: { action: "confirmar-pagamento" }, id: "pdv-btn-confirmar-pgto", disabled: stModal.enviando, onClick: confirmar }, stModal.enviando ? "Processando..." : stModal.forma === "Cartão" && stModal.usarTef ? "Cobrar na Maquininha" : "Confirmar Venda (F12)")
+          h("button", { class: "btn", type: "button", disabled: stModal.enviando || stModal.confirmando, onClick: fechar }, "Cancelar (ESC)"),
+          h("button", { class: "btn btn-primary", type: "button", dataset: { action: "confirmar-pagamento" }, id: "pdv-btn-confirmar-pgto", disabled: stModal.enviando || stModal.confirmando, onClick: confirmar }, stModal.enviando || stModal.confirmando ? "Processando..." : stModal.forma === "Cartão" && stModal.usarTef ? "Cobrar na Maquininha" : "Confirmar Venda (F12)")
         ),
       ].filter(Boolean)
     );

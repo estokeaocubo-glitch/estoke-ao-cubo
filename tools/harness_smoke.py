@@ -762,6 +762,82 @@ def run_telas(port: int, shot_dir: pathlib.Path) -> None:
     print("SMOKE_TELAS_HARNESS_OK")
 
 
+def _preencher_misto(c: CDPClient, formas_valores: list[tuple[str, str]]) -> None:
+    """Preenche as linhas do Misto (forma + valor) e espera a conferência da soma."""
+    c.eval_js("document.querySelector(\"[data-forma-tab='Misto']\").click()")
+    wait_selector(c, ".pdv-misto-row input")
+    c.eval_js(
+        """((def) => {
+          const linhas = document.querySelectorAll('.pdv-misto-row');
+          def.forEach(([forma, valor], i) => {
+            const sel = linhas[i].querySelector('select');
+            sel.value = forma;
+            sel.dispatchEvent(new Event('change'));
+            const inp = linhas[i].querySelector('input');
+            inp.value = valor;
+            inp.dispatchEvent(new Event('input'));
+            inp.dispatchEvent(new Event('blur'));
+          });
+        })(""" + json.dumps(formas_valores) + ")"
+    )
+    wait_text(c, "Soma conferida: R$ 35,00")
+
+
+def _contar_chamadas(c: CDPClient, metodo: str) -> int:
+    return int(c.eval_js(f"window.__chamadas.filter((x) => x.metodo === {json.dumps(metodo)}).length") or 0)
+
+
+def run_clique_duplo(port: int) -> None:
+    """Dois cliques no mesmo tick em 'Confirmar Venda': só 1 confirmação segue, sem aviso falso de 'mudaram'.
+    Sem Point (manual) -> 1 pdv_finalizar_venda; com Point -> 1 pdv_iniciar_tef_point."""
+    base = f"http://127.0.0.1:{port}/dev/preview.html"
+    clique_duplo = "(() => { const b = document.querySelector('#pdv-btn-confirmar-pgto'); b.click(); b.click(); })()"
+    p, wurl, _ = start_chrome(f"{base}?perfil=admin&theme=light&route=/t/vender&caixa=aberto&tef=0&clean=1", 1366, 768)
+    c = CDPClient(wurl)
+    try:
+        c.call("Runtime.enable")
+        c.call("Page.enable")
+        wait_selector(c, "#pdv-busca")
+
+        # Sem Point: Misto Dinheiro R$ 15 + PIX R$ 20 (Café + Biscoito = R$ 35)
+        c.eval_js("window.__cenarioAtual = 'clique_duplo_manual'")
+        c.eval_js("document.querySelector('[data-prod-id=\"1\"]').click(); document.querySelector('[data-prod-id=\"2\"]').click();")
+        wait_text(c, "R$ 35,00")
+        c.eval_js("document.querySelector('#pdv-btn-finalizar').click()")
+        wait_selector(c, "[data-forma-tab='Misto']")
+        _preencher_misto(c, [("Dinheiro", "15,00"), ("PIX", "20,00")])
+        c.eval_js(clique_duplo)
+        wait_text(c, "concluída")
+        time.sleep(0.6)
+        corpo = c.eval_js("document.body.innerText") or ""
+        assert "mudaram" not in corpo, "Aviso falso de 'valores mudaram' após clique duplo (sem Point)"
+        n = _contar_chamadas(c, "pdv_finalizar_venda")
+        assert n == 1, f"clique duplo sem Point gerou {n} pdv_finalizar_venda (esperado 1)"
+        assert _contar_chamadas(c, "pdv_iniciar_tef_point") == 0, "Sem Point não pode iniciar TEF"
+
+        # Com Point: Misto Dinheiro R$ 15 + Cartão Crédito R$ 20
+        _navegar(c, f"{base}?perfil=admin&theme=light&route=/t/vender&caixa=aberto&tef_mode=aprovado&clean=1", "#pdv-busca")
+        c.eval_js("window.__cenarioAtual = 'clique_duplo_point'")
+        c.eval_js("document.querySelector('[data-prod-id=\"1\"]').click(); document.querySelector('[data-prod-id=\"2\"]').click();")
+        wait_text(c, "R$ 35,00")
+        c.eval_js("document.querySelector('#pdv-btn-finalizar').click()")
+        wait_selector(c, "[data-forma-tab='Misto']")
+        _preencher_misto(c, [("Dinheiro", "15,00"), ("Cartão Crédito", "20,00")])
+        c.eval_js(clique_duplo)
+        wait_selector(c, "#pdv-btn-cancelar-tef")
+        time.sleep(0.6)
+        corpo = c.eval_js("document.body.innerText") or ""
+        assert "mudaram" not in corpo, "Aviso falso de 'valores mudaram' após clique duplo (com Point)"
+        n = _contar_chamadas(c, "pdv_iniciar_tef_point")
+        assert n == 1, f"clique duplo com Point gerou {n} pdv_iniciar_tef_point (esperado 1)"
+        c.eval_js("document.querySelector('#pdv-btn-cancelar-tef').click()")
+        wait_text(c, "cancelada na maquininha")
+        assert "mudaram" not in (c.eval_js("document.body.innerText") or "")
+    finally:
+        close_chrome(c, p)
+    print("SMOKE_CLIQUE_DUPLO_OK")
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Smoke E2E da harness web/dev/preview.html. Modos: caixa, servico, pdv "
@@ -786,6 +862,7 @@ def main():
         else:
             run_pdv(port, shot_dir)
             run_telas(port, shot_dir)
+            run_clique_duplo(port)
     finally:
         srv.shutdown()
 

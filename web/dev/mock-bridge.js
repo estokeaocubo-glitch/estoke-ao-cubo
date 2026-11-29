@@ -20,6 +20,8 @@ function readCfg() {
     rotaInicial: params.get("route") || "",
     clean: params.get("clean") === "1",
     tefMode: params.get("tef_mode") || salvo.tefMode || "aprovado",
+    // tef=0 simula loja sem Point configurada (só pela URL; não persiste na sessão)
+    tefConfigurado: params.get("tef") !== "0",
     nfceMode: params.get("nfce_mode") || salvo.nfceMode || "autorizado",
     mpOffline: params.get("mp_offline") === "1" || salvo.mpOffline === true,
     caixaModo: params.get("caixa") || salvo.caixaModo || "auto",

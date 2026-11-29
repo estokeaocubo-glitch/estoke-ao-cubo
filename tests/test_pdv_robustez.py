@@ -276,6 +276,20 @@ def test_pdv_js_misto_tem_debounce_200ms_e_descarte_por_sequencia():
     assert re.search(r"resMisto\s*=\s*await calcularTotaisMisto\(stModal,\s*\{\s*imediato:\s*true\s*\}\)", js)
 
 
+def test_confirmar_tem_trava_de_envio_na_entrada():
+    """Clique duplo/F12/Enter: a trava liga na entrada de confirmar e desliga num finally (sem aviso falso de 'mudaram')."""
+    fonte = (Path(__file__).resolve().parents[1] / "web" / "js" / "pages" / "pdv.js").read_text(encoding="utf-8")
+    m = re.search(r"const confirmar = async \(\) => \{(.*?)\n  \};", fonte, re.S)
+    assert m, "confirmar não encontrado"
+    corpo = m.group(1)
+    # guarda logo no início, antes de qualquer await
+    assert corpo.strip().startswith("if (stModal.confirmando || stModal.enviando) return;")
+    assert corpo.index("stModal.confirmando = true") < corpo.index("await confirmarInterno()")
+    assert re.search(r"finally\s*\{\s*stModal\.confirmando = false", corpo)
+    # botão desabilitado e com "Processando..." enquanto confirma
+    assert "disabled: stModal.enviando || stModal.confirmando" in fonte
+
+
 def test_modal_point_mostra_valor_cobrado_e_nao_o_total():
     """No Misto o modal da Point mostra a parcela de cartão cobrada, não o total da venda."""
     fonte = (Path(__file__).resolve().parents[1] / "web" / "js" / "pages" / "pdv.js").read_text(encoding="utf-8")
