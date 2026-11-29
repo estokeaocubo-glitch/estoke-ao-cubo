@@ -691,9 +691,84 @@ def run_pdv(port: int, shot_dir: pathlib.Path) -> None:
     print("SMOKE_PDV_HARNESS_OK")
 
 
+def _fixar_tema_e_capturar(c: CDPClient, tema: str, out: pathlib.Path, rotulo: str) -> None:
+    """Fixa o tema, termina animações finitas e grava 1 screenshot 1366x768 (dsf 1)."""
+    c.eval_js(
+        f"(async () => {{ document.documentElement.dataset.theme = {json.dumps(tema)}; "
+        f"await window.pywebview.api.set_theme({json.dumps(tema)}); "
+        f"document.getAnimations().forEach(a => {{ const t = a.effect && a.effect.getComputedTiming(); if (t && Number.isFinite(t.endTime)) a.finish(); }}); "
+        f"await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }})()"
+    )
+    time.sleep(0.20)
+    c.call("Emulation.setDeviceMetricsOverride", {"width": 1366, "height": 768, "deviceScaleFactor": 1, "mobile": False})
+    c.eval_js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    c.screenshot(str(out))
+    assert c.console_errors == [], f"Erros no console ({rotulo} {tema}): {c.console_errors}"
+    print(f"SHOT_OK {out}", flush=True)
+
+
+def run_telas(port: int, shot_dir: pathlib.Path) -> None:
+    """Topbar (início e PDV) e PDV Misto Dinheiro + Cartão Crédito com a Point em andamento; 1366x768, light/dark."""
+    base = f"http://127.0.0.1:{port}/dev/preview.html"
+    p, wurl, _ = start_chrome(f"{base}?perfil=admin&theme=light&route=/inicio&caixa=aberto&clean=1", 1366, 768)
+    c = CDPClient(wurl)
+    try:
+        c.call("Runtime.enable")
+        c.call("Page.enable")
+        c.call("Emulation.setDeviceMetricsOverride", {"width": 1366, "height": 768, "deviceScaleFactor": 1, "mobile": False})
+        for tema in ("light", "dark"):
+            # 1) Início: topbar com VENDER sem destaque de selecionado
+            _navegar(c, f"{base}?perfil=admin&theme={tema}&route=/inicio&caixa=aberto&clean=1", ".topbar .tb-btn")
+            time.sleep(0.4)
+            assert c.eval_js("!document.querySelector('.tb-btn-primary[aria-current=\"page\"]')"), "VENDER não deveria estar ativo no início"
+            c.eval_js("const t = document.querySelector('#toasts'); if (t) t.innerHTML = '';")
+            _fixar_tema_e_capturar(c, tema, shot_dir / f"topbar_inicio_1366x768_{tema}.png", "topbar início")
+
+            # 2) PDV: topbar com VENDER ativo
+            _navegar(c, f"{base}?perfil=admin&theme={tema}&route=/t/vender&caixa=aberto&clean=1", "#pdv-busca")
+            wait_selector(c, ".tb-btn-primary[aria-current='page']")
+            _fixar_tema_e_capturar(c, tema, shot_dir / f"topbar_pdv_1366x768_{tema}.png", "topbar PDV")
+
+            # 3) Misto Dinheiro R$ 15 + Cartão Crédito R$ 20 (total R$ 35), Point em andamento (mock segura 5s)
+            _navegar(c, f"{base}?perfil=admin&theme={tema}&route=/t/vender&caixa=aberto&tef_mode=aprovado&clean=1", "#pdv-busca")
+            c.eval_js("document.querySelector('[data-prod-id=\"1\"]').click(); document.querySelector('[data-prod-id=\"2\"]').click();")
+            wait_text(c, "R$ 35,00")
+            c.eval_js("document.querySelector('#pdv-btn-finalizar').click()")
+            wait_selector(c, "[data-forma-tab='Misto']")
+            c.eval_js("document.querySelector(\"[data-forma-tab='Misto']\").click()")
+            wait_selector(c, ".pdv-misto-row input")
+            c.eval_js("""(() => {
+              const linhas = document.querySelectorAll('.pdv-misto-row');
+              const def = [['Dinheiro', '15,00'], ['Cartão Crédito', '20,00']];
+              def.forEach(([forma, valor], i) => {
+                const sel = linhas[i].querySelector('select');
+                sel.value = forma;
+                sel.dispatchEvent(new Event('change'));
+                const inp = linhas[i].querySelector('input');
+                inp.value = valor;
+                inp.dispatchEvent(new Event('input'));
+                inp.dispatchEvent(new Event('blur'));
+              });
+            })()""")
+            wait_text(c, "Soma conferida: R$ 35,00")
+            c.eval_js("document.querySelector('#pdv-btn-confirmar-pgto').click()")
+            wait_selector(c, "#pdv-tef-progress")
+            wait_selector(c, "#pdv-btn-cancelar-tef")
+            _fixar_tema_e_capturar(c, tema, shot_dir / f"pdv_misto_point_1366x768_{tema}.png", "PDV Misto Point")
+            c.eval_js("document.querySelector('#pdv-btn-cancelar-tef').click()")
+            wait_text(c, "cancelada na maquininha")
+    finally:
+        close_chrome(c, p)
+    print("SMOKE_TELAS_HARNESS_OK")
+
+
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=("caixa", "servico", "pdv"), required=True)
+    ap = argparse.ArgumentParser(
+        description="Smoke E2E da harness web/dev/preview.html. Modos: caixa, servico, pdv "
+        "(inclui as telas do modo 'telas' ao final) e telas (somente os 6 screenshots 1366x768: "
+        "topbar_inicio, topbar_pdv e pdv_misto_point, em light e dark)."
+    )
+    ap.add_argument("--mode", choices=("caixa", "servico", "pdv", "telas"), required=True)
     ap.add_argument("--out-dir", default=None, help="padrão: tempfile.mkdtemp()")
     args = ap.parse_args()
 
@@ -706,8 +781,11 @@ def main():
             run_caixa(port, shot_dir)
         elif args.mode == "servico":
             run_servico(port, shot_dir)
+        elif args.mode == "telas":
+            run_telas(port, shot_dir)
         else:
             run_pdv(port, shot_dir)
+            run_telas(port, shot_dir)
     finally:
         srv.shutdown()
 
