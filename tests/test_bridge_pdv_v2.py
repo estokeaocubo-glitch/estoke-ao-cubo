@@ -307,7 +307,7 @@ def test_pagamento_misto_e_desconto_com_grant_amarrado_ao_carrinho(env_pdv):
             "PERMISSION_DENIED",
         )
 
-        # No carrinho original, o mesmo grant ainda válido conclui venda Mista (Dinheiro + PIX + Cartão)
+        # No carrinho original, o mesmo grant ainda válido conclui venda Mista (Dinheiro + PIX; Misto com cartão exige TEF: ver test_pdv_misto_tef.py)
         res_ok = _ok(
             b.pdv_finalizar_venda(
                 {
@@ -318,8 +318,7 @@ def test_pagamento_misto_e_desconto_com_grant_amarrado_ao_carrinho(env_pdv):
                     "grant_desconto_id": g_desc,
                     "pagamentos": [
                         {"forma": "Dinheiro", "valor": "20.00"},
-                        {"forma": "PIX", "valor": "30.00"},
-                        {"forma": "Cartão Débito", "valor": "30.00"},
+                        {"forma": "PIX", "valor": "60.00"},
                     ],
                 }
             )
@@ -329,7 +328,7 @@ def test_pagamento_misto_e_desconto_com_grant_amarrado_ao_carrinho(env_pdv):
             "SELECT SUM(valor_dinheiro), SUM(valor_pix), SUM(valor_cartao_debito) FROM vendas WHERE transacao_id = ?",
             (res_ok["transacao_id"],),
         ).fetchone()
-        assert sums == (pytest.approx(20.0), pytest.approx(30.0), pytest.approx(30.0))
+        assert sums == (pytest.approx(20.0), pytest.approx(60.0), pytest.approx(0.0))
     finally:
         b._shutdown()
 

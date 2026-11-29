@@ -197,6 +197,16 @@ function hashHex64Mock(texto) {
   return seeds.map((s) => s.toString(16).padStart(8, "0")).join("");
 }
 
+// Misto (mais de uma forma) aceita no máximo 1 parcela de cartão — mesma regra de PdvVendaService.parcela_cartao_misto.
+const MSG_MISTO_UMA_PARCELA_CARTAO = "O pagamento misto aceita só uma parcela de cartão por venda.";
+function parcelaCartaoMistoMock(pagamentos) {
+  if (!Array.isArray(pagamentos) || pagamentos.length < 2) return { parcela: null };
+  const cartoes = pagamentos.filter((p) => p && (p.forma === "Cartão Débito" || p.forma === "Cartão Crédito"));
+  if (cartoes.length > 1) return { erro: MSG_MISTO_UMA_PARCELA_CARTAO };
+  if (!cartoes.length) return { parcela: null };
+  return { parcela: { forma: cartoes[0].forma, cents: Math.round(Number(String(cartoes[0].valor).replace(",", ".")) * 100) } };
+}
+
 function calcularTotaisMock(itens, desconto = "0.00", tipoDesconto = "R$", pagamentos = null) {
   let subCents = 0;
   const itensHash = [];
@@ -649,6 +659,18 @@ window.pywebview = {
         if (totRes.exige_supervisor_desconto && !temChave("ver_config") && !dadosVenda.grant_desconto_id) {
           return fail("PERMISSION_DENIED", "Autorização de supervisor obrigatória para esta operação.");
         }
+        // Misto: 1 parcela de cartão, valor da cobrança == parcela, tipo == forma e sem TEF prévio aprovado
+        const mistoTef = parcelaCartaoMistoMock(dadosVenda.pagamentos);
+        if (mistoTef.erro) return fail("INVALID_INPUT", mistoTef.erro);
+        if (mistoTef.parcela) {
+          if (Math.round(valNum * 100) !== mistoTef.parcela.cents) {
+            return fail("INVALID_INPUT", `O valor da cobrança na maquininha (R$ ${valNum.toFixed(2)}) deve ser igual à parcela de cartão do pagamento misto (R$ ${(mistoTef.parcela.cents / 100).toFixed(2)}).`);
+          }
+          if (String(tipoCartao || "").toLowerCase().includes("deb") !== (mistoTef.parcela.forma === "Cartão Débito")) {
+            return fail("INVALID_INPUT", `O tipo de cartão da maquininha não corresponde à forma ${mistoTef.parcela.forma} do pagamento misto.`);
+          }
+          if (ch.tefAprovados.length) return fail("INVALID_INPUT", "A parcela de cartão deste pagamento misto já foi aprovada na maquininha.");
+        }
       }
       const jobId = `tef-job-${Date.now()}`;
       const valStr = valNum.toFixed(2);
@@ -730,6 +752,12 @@ window.pywebview = {
       const clienteNome = String(payload.cliente || "Consumidor Final").trim() || "Consumidor Final";
       if (payload.pagamentos.some((p) => p.forma === "Fiado") && clienteNome === "Consumidor Final") {
         return fail("INVALID_INPUT", "Cliente obrigatório para venda fiado.");
+      }
+      // Misto com parcela de cartão: só grava com 1 TEF aprovado deste checkout de valor igual (nada é invalidado/estornado)
+      const mistoFin = parcelaCartaoMistoMock(payload.pagamentos);
+      if (mistoFin.erro) return fail("INVALID_INPUT", mistoFin.erro);
+      if (mistoFin.parcela && (ch.tefAprovados.length !== 1 || Math.round(Number(ch.tefAprovados[0].valor) * 100) !== mistoFin.parcela.cents)) {
+        return fail("INVALID_INPUT", `Pagamento misto: aprove na maquininha a parcela de cartão de R$ ${(mistoFin.parcela.cents / 100).toFixed(2)} antes de finalizar.`);
       }
       const esperadoDinCents = Math.max(0, totalCents - outrosCents);
       let trocoCents = 0;

@@ -214,10 +214,10 @@ class PdvBridge(PdvDependenciasMixin):
         if dados_venda is not None:
             if not isinstance(dados_venda, dict):
                 raise ValueError("Dados da venda inválidos para cobrança TEF.")
-            self._preparar_e_validar_venda(ch, dados_venda, user, loja_id, exigir_pagamentos=False, vincular_grant_ao_checkout=True)
+            prep = self._preparar_e_validar_venda(ch, dados_venda, user, loja_id, exigir_pagamentos=False, vincular_grant_ao_checkout=True)
+            self._vendas().validar_misto_tef(prep, val_d, tipo_cartao, ch.get("tef_aprovados"))  # Misto: 1 cartão, valor igual
         elif not self._catalogo().caixa_aberto_da_loja(uid, loja_id):
             raise ValueError("Abra o caixa para vender.")
-
         tef = self._tef()
         device_id, mp_srv = tef.validar_configuracao_point()
         tipo_pt = "debit_card" if "deb" in str(tipo_cartao or "").lower() else "credit_card"

@@ -9,6 +9,8 @@ import { navigate } from "../router.js";
 import { solicitarSupervisor } from "../components/supervisor-modal.js";
 
 const CEDULAS_RAPIDAS = ["10.00", "20.00", "50.00", "100.00", "200.00"];
+const MSG_MISTO_UMA_PARCELA_CARTAO = "O pagamento misto aceita só uma parcela de cartão por venda.";
+const ehCartaoPgto = (p) => p?.forma === "Cartão Débito" || p?.forma === "Cartão Crédito";
 
 let estadoPdv = null;
 let eventosPdvLigados = false;
@@ -834,7 +836,8 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
     fechar();
   };
 
-  const iniciarTef = async (valorCartaoStr, pagamentosFinais, grantDescontoId) => {
+  // Cobra na Point; no Misto `formaCartao` é a forma da única parcela de cartão (sempre 1x) e a venda só grava após aprovação.
+  const iniciarTef = async (valorCartaoStr, pagamentosFinais, grantDescontoId, formaCartao = stModal.tipoCartao, parcelasCartao = stModal.parcelas) => {
     const dadosVenda = {
       itens: estadoPdv.carrinho,
       desconto: estadoPdv.desconto || "0.00",
@@ -847,8 +850,8 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       "pdv_iniciar_tef_point",
       checkoutId,
       valorCartaoStr,
-      stModal.tipoCartao === "Cartão Débito" ? "debit_card" : "credit_card",
-      stModal.parcelas,
+      formaCartao === "Cartão Débito" ? "debit_card" : "credit_card",
+      parcelasCartao,
       1.0,
       null,
       dadosVenda
@@ -925,6 +928,11 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       pagamentos = stModal.misto
         .filter((p) => String(p.valor || "").trim() !== "" && !/^0+(?:\.0+)?$/.test(String(p.valor).trim()))
         .map((p) => ({ forma: p.forma, valor: p.valor }));
+      if (pagamentos.filter(ehCartaoPgto).length > 1) {
+        stModal.erro = MSG_MISTO_UMA_PARCELA_CARTAO;
+        renderBox();
+        return;
+      }
     } else if (stModal.forma === "Fiado") {
       pagamentos = [{ forma: "Fiado", valor: totalStr }];
     }
@@ -954,6 +962,17 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
     const pgCartaoTef = stModal.forma === "Cartão" && stModal.usarTef ? pagamentos[0] : null;
     if (pgCartaoTef) {
       await iniciarTef(pgCartaoTef.valor, pagamentos, grantDescontoId);
+      return;
+    }
+    // Misto com parcela de cartão: cobra na Point (valor = parcela) e só então grava; recusa volta ao Misto com as parcelas.
+    const pgCartaoMisto = stModal.forma === "Misto" && pagamentos.length > 1 ? pagamentos.find(ehCartaoPgto) : null;
+    if (pgCartaoMisto) {
+      if (!estadoPdv.aux?.config_pdv?.tef_configurado) {
+        stModal.erro = "A parcela de cartão do pagamento misto exige a maquininha Point configurada.";
+        renderBox();
+        return;
+      }
+      await iniciarTef(pgCartaoMisto.valor, pagamentos, grantDescontoId, pgCartaoMisto.forma, 1);
       return;
     }
     await concluirNoBanco(pagamentos, grantDescontoId);
@@ -1154,6 +1173,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
           statusMisto
         )
       );
+      corpo.append(h("p", { class: "muted", id: "pdv-misto-aviso-cartao" }, MSG_MISTO_UMA_PARCELA_CARTAO + " A parcela de cartão é cobrada na maquininha Point (1x) antes de gravar a venda."));
     } else if (stModal.forma === "Fiado") {
       corpo.append(
         estadoPdv.cliente === "Consumidor Final"

@@ -324,7 +324,57 @@ class PdvVendaService:
             "idempotente": False,
         }
 
+    # --- Pagamento Misto com cartão (TEF Point): no máximo 1 parcela de cartão por venda ---
+    MSG_MISTO_UMA_PARCELA_CARTAO = "O pagamento misto aceita só uma parcela de cartão por venda."
+
+    @classmethod
+    def parcela_cartao_misto(cls, formas_usadas):
+        """Parcela de cartão de um Misto (mais de uma forma) ou ``None``; 2+ cartões levantam erro.
+
+        Cartão puro (uma única forma) não é Misto e mantém o comportamento de sempre.
+        """
+        if len(formas_usadas) < 2:
+            return None
+        cartoes = [f for f in formas_usadas if f["forma"] in ("Cartão Débito", "Cartão Crédito")]
+        if len(cartoes) > 1:
+            raise ValueError(cls.MSG_MISTO_UMA_PARCELA_CARTAO)
+        return cartoes[0] if cartoes else None
+
+    @staticmethod
+    def _centavos(valor):
+        import decimal
+
+        return int((decimal.Decimal(str(valor)) * 100).to_integral_value(rounding=decimal.ROUND_HALF_UP))
+
+    def validar_misto_tef(self, prep, val_d, tipo_cartao, tef_aprovados):
+        """Ao cobrar na Point um Misto: valor == parcela de cartão, tipo == forma e nenhum TEF prévio."""
+        parcela = self.parcela_cartao_misto(prep["formas_usadas"])
+        if parcela is None:
+            return
+        if self._centavos(val_d) != self._centavos(parcela["valor_d"]):
+            raise ValueError(
+                f"O valor da cobrança na maquininha (R$ {val_d:.2f}) deve ser igual à parcela de cartão "
+                f"do pagamento misto (R$ {parcela['valor_d']:.2f})."
+            )
+        debito = "deb" in str(tipo_cartao or "").lower()
+        if debito != (parcela["forma"] == "Cartão Débito"):
+            raise ValueError(f"O tipo de cartão da maquininha não corresponde à forma {parcela['forma']} do pagamento misto.")
+        if tef_aprovados:
+            raise ValueError("A parcela de cartão deste pagamento misto já foi aprovada na maquininha.")
+
+    def exigir_tef_misto(self, prep, tef_aprovados):
+        """Misto com parcela de cartão só grava com um TEF aprovado de valor igual à parcela."""
+        parcela = self.parcela_cartao_misto(prep["formas_usadas"])
+        if parcela is None:
+            return
+        aprovados = list(tef_aprovados or [])
+        if len(aprovados) != 1 or self._centavos(aprovados[0].get("valor")) != self._centavos(parcela["valor_d"]):
+            raise ValueError(
+                f"Pagamento misto: aprove na maquininha a parcela de cartão de R$ {parcela['valor_d']:.2f} antes de finalizar."
+            )
+
     def registrar(self, prep, payload, uid, loja_id, tx_id, tef_aprovados):
+        self.exigir_tef_misto(prep, tef_aprovados)
         res_venda = self.db.registrar_venda_detalhada(
             prep["itens_venda"],
             float(prep["resumo"]["subtotal_d"]),

@@ -35,6 +35,12 @@ Todas as frentes do Marco 3 (parte 2) e do Marco 4 devem seguir estritamente est
 - No PDV (`#/t/vender`), a reimpressão do último cupom usa **`Shift+F11`** (além do botão explícito na barra de ferramentas), evitando conflito com `F11`.
 - Sempre exibir na tela do PDV a legenda resumida dos atalhos ativos (`F2`..`F12`, `Shift+F6`, `Shift+F11`, `ESC`).
 
+### 6.1 PDV — pagamento Misto com cartão (TEF Point)
+- **Limite: no máximo 1 parcela de cartão (Débito ou Crédito) por venda no Misto.** Duas ou mais devolvem o erro "O pagamento misto aceita só uma parcela de cartão por venda." (front, mock e ponte real, a mesma mensagem).
+- Ao confirmar um Misto com parcela de cartão, o PDV abre o mesmo modal da Point do pagamento só em cartão (valor = parcela de cartão, 1x, `dados_venda` com todos os pagamentos) e só chama `pdv_finalizar_venda` depois da aprovação. O valor da cobrança tem de ser igual à parcela e o tipo (débito/crédito) tem de bater com a forma.
+- `pdv_finalizar_venda` de Misto com cartão exige um TEF aprovado do mesmo `checkout_id` com valor igual à parcela; sem isso nada é gravado nem estornado. Recusa/cancelamento volta ao Misto com as parcelas preservadas e o checkout continua válido. Falha após a aprovação estorna pelo caminho comum (diário: `estornado` e `invalidado`).
+- Cartão puro e Misto sem cartão não mudam. O `web/dev/mock-bridge.js` reproduz as mesmas validações.
+
 ## 7. Harness DEV (`web/dev/preview.html`)
 - Os seletores de controle (`perfil`, `tema`, `nicho`, `modo_erro` e parâmetros de simulação) devem refletir exatamente o estado real aplicado na sessão de preview.
 - **`web/dev/mock-bridge.js` deve aplicar as mesmas validações de entrada da ponte real** (valores decimais como string, obrigatórios, limites, restrições de caixa/cliente e grants de supervisor). Mock que aceita o que a ponte recusa invalida o smoke.
