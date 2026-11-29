@@ -207,6 +207,9 @@ function parcelaCartaoMistoMock(pagamentos) {
   return { parcela: { forma: cartoes[0].forma, cents: Math.round(Number(String(cartoes[0].valor).replace(",", ".")) * 100) } };
 }
 
+// Point configurada no preview (previewCfg.tefConfigurado === false simula loja sem maquininha integrada).
+const pointConfiguradaMock = () => previewCfg.tefConfigurado !== false;
+
 function calcularTotaisMock(itens, desconto = "0.00", tipoDesconto = "R$", pagamentos = null) {
   let subCents = 0;
   const itensHash = [];
@@ -566,8 +569,8 @@ window.pywebview = {
           desconto_max_sem_senha: "10.00",
           emitir_nfce_automatico: previewCfg.nfceMode === "pendente",
           nfce_configurada: true,
-          tef_configurado: true,
-          mp_point_device_id: "PAX_A910_DEV",
+          tef_configurado: pointConfiguradaMock(),
+          mp_point_device_id: pointConfiguradaMock() ? "PAX_A910_DEV" : "",
           pix_estatico_configurado: true,
           imprimir_direto: false,
         },
@@ -660,7 +663,7 @@ window.pywebview = {
           return fail("PERMISSION_DENIED", "Autorização de supervisor obrigatória para esta operação.");
         }
         // Misto: 1 parcela de cartão, valor da cobrança == parcela, tipo == forma e sem TEF prévio aprovado
-        const mistoTef = parcelaCartaoMistoMock(dadosVenda.pagamentos);
+        const mistoTef = pointConfiguradaMock() ? parcelaCartaoMistoMock(dadosVenda.pagamentos) : { parcela: null };
         if (mistoTef.erro) return fail("INVALID_INPUT", mistoTef.erro);
         if (mistoTef.parcela) {
           if (Math.round(valNum * 100) !== mistoTef.parcela.cents) {
@@ -754,7 +757,8 @@ window.pywebview = {
         return fail("INVALID_INPUT", "Cliente obrigatório para venda fiado.");
       }
       // Misto com parcela de cartão: só grava com 1 TEF aprovado deste checkout de valor igual (nada é invalidado/estornado)
-      const mistoFin = parcelaCartaoMistoMock(payload.pagamentos);
+      // Sem Point o Misto grava manual (sem exigência de TEF nem limite de parcelas de cartão)
+      const mistoFin = pointConfiguradaMock() ? parcelaCartaoMistoMock(payload.pagamentos) : { parcela: null };
       if (mistoFin.erro) return fail("INVALID_INPUT", mistoFin.erro);
       if (mistoFin.parcela && (ch.tefAprovados.length !== 1 || Math.round(Number(ch.tefAprovados[0].valor) * 100) !== mistoFin.parcela.cents)) {
         return fail("INVALID_INPUT", `Pagamento misto: aprove na maquininha a parcela de cartão de R$ ${(mistoFin.parcela.cents / 100).toFixed(2)} antes de finalizar.`);

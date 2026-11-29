@@ -240,3 +240,29 @@ def test_falha_pos_tef_estorna_e_grava_estornado_e_invalidado(db, ponte, monkeyp
     et = _etapas(db, cid)
     assert et[-2:] == ["estornado", "invalidado"] and "gravado" not in et
     assert len(mp.estornos) == 1 and _vendas(db) == 0
+
+
+def test_misto_com_cartao_sem_point_grava_manual(db, ponte):
+    """Sem device_id da Point: Misto com cartão grava manual (sem TEF), inclusive 2 parcelas de cartão."""
+    fazer, item = ponte
+    db.salvar_config_nota({"mp_point_device_id": ""})  # loja sem maquininha integrada
+    mp = _MPPoint()
+    b, _win = fazer(mp)
+    cid = b.pdv_iniciar_checkout()["data"]["checkout_id"]
+    res = b.pdv_finalizar_venda(_final(cid, item, _misto()))
+    assert res["ok"] is True, res
+    assert _vendas(db) == 1 and mp.criadas == 0 and mp.estornos == []
+    cid2 = b.pdv_iniciar_checkout()["data"]["checkout_id"]
+    dois = [{"forma": "Cartão Débito", "valor": "20.00"}, {"forma": "Cartão Crédito", "valor": "30.00"}]
+    assert b.pdv_finalizar_venda(_final(cid2, item, dois))["ok"] is True
+    assert _vendas(db) == 2
+
+
+def test_misto_com_cartao_point_configurada_sem_tef_e_recusado(db, ponte):
+    """Com Point configurada (device_id + MP) o Misto com cartão sem TEF aprovado é recusado."""
+    fazer, item = ponte
+    b, _win = fazer(_MPPoint())
+    cid = b.pdv_iniciar_checkout()["data"]["checkout_id"]
+    res = b.pdv_finalizar_venda(_final(cid, item, _misto()))
+    assert res["ok"] is False and "aprove na maquininha" in res["error"]["message"]
+    assert _vendas(db) == 0

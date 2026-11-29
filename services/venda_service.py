@@ -209,8 +209,9 @@ _logger_pdv = logging.getLogger("EstokeAoCubo.bridge.pdv")
 class PdvVendaService:
     """Acesso a dados da venda do PDV v2; serviços externos chegam por fábricas (getters)."""
 
-    def __init__(self, db, *, fiscal_service_getter=None, outbox_service_getter=None, printer_getter=None):
+    def __init__(self, db, *, fiscal_service_getter=None, outbox_service_getter=None, printer_getter=None, point_configurada_getter=None):
         self.db = db
+        self._point_configurada = point_configurada_getter
         self._fiscal_service = fiscal_service_getter
         self._outbox_service = outbox_service_getter
         self._printer = printer_getter
@@ -324,12 +325,15 @@ class PdvVendaService:
             "idempotente": False,
         }
 
-    # --- Pagamento Misto com cartão (TEF Point): no máximo 1 parcela de cartão por venda ---
+    # --- Pagamento Misto com cartão: com Point configurada passa pela Point (no máximo 1 parcela de cartão);
+    # sem Point segue manual, como antes (sem limite de parcelas de cartão) ---
     MSG_MISTO_UMA_PARCELA_CARTAO = "O pagamento misto aceita só uma parcela de cartão por venda."
 
     @classmethod
     def parcela_cartao_misto(cls, formas_usadas):
         """Parcela de cartão de um Misto (mais de uma forma) ou ``None``; 2+ cartões levantam erro.
+
+        Só deve ser chamada quando a Point está configurada (fluxo TEF); sem Point o Misto é manual.
 
         Cartão puro (uma única forma) não é Misto e mantém o comportamento de sempre.
         """
@@ -362,8 +366,17 @@ class PdvVendaService:
         if tef_aprovados:
             raise ValueError("A parcela de cartão deste pagamento misto já foi aprovada na maquininha.")
 
+    def point_configurada(self) -> bool:
+        """True se a Point está configurada para a loja (getter injetado); sem getter, False."""
+        return bool(self._point_configurada and self._point_configurada())
+
     def exigir_tef_misto(self, prep, tef_aprovados):
-        """Misto com parcela de cartão só grava com um TEF aprovado de valor igual à parcela."""
+        """Misto com cartão e Point configurada só grava com um TEF aprovado de valor igual à parcela.
+
+        Sem Point o Misto grava com a parcela de cartão manual, como antes (sem limite de parcelas).
+        """
+        if not self.point_configurada():
+            return
         parcela = self.parcela_cartao_misto(prep["formas_usadas"])
         if parcela is None:
             return

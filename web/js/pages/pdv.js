@@ -953,7 +953,8 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       pagamentos = stModal.misto
         .filter((p) => String(p.valor || "").trim() !== "" && !/^0+(?:\.0+)?$/.test(String(p.valor).trim()))
         .map((p) => ({ forma: p.forma, valor: p.valor }));
-      if (pagamentos.filter(ehCartaoPgto).length > 1) {
+      // Limite de 1 parcela de cartão vale só com a Point configurada (sem Point o Misto é manual, sem limite)
+      if (estadoPdv.aux?.config_pdv?.tef_configurado && pagamentos.filter(ehCartaoPgto).length > 1) {
         stModal.erro = MSG_MISTO_UMA_PARCELA_CARTAO;
         renderBox();
         return;
@@ -990,13 +991,9 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
       return;
     }
     // Misto com parcela de cartão: cobra na Point (valor = parcela) e só então grava; recusa volta ao Misto com as parcelas.
-    const pgCartaoMisto = stModal.forma === "Misto" && pagamentos.length > 1 ? pagamentos.find(ehCartaoPgto) : null;
+    // Mesma regra do cartão puro: Point configurada → Point; sem Point → lançamento manual (concluirNoBanco).
+    const pgCartaoMisto = stModal.forma === "Misto" && pagamentos.length > 1 && estadoPdv.aux?.config_pdv?.tef_configurado ? pagamentos.find(ehCartaoPgto) : null;
     if (pgCartaoMisto) {
-      if (!estadoPdv.aux?.config_pdv?.tef_configurado) {
-        stModal.erro = "A parcela de cartão do pagamento misto exige a maquininha Point configurada.";
-        renderBox();
-        return;
-      }
       await iniciarTef(pgCartaoMisto.valor, pagamentos, grantDescontoId, pgCartaoMisto.forma, 1);
       return;
     }
@@ -1192,7 +1189,7 @@ async function abrirModalPagamento(formaInicial = "Dinheiro") {
           statusMisto
         )
       );
-      corpo.append(h("p", { class: "muted", id: "pdv-misto-aviso-cartao" }, MSG_MISTO_UMA_PARCELA_CARTAO + " A parcela de cartão é cobrada na maquininha Point (1x) antes de gravar a venda."));
+      corpo.append(h("p", { class: "muted", id: "pdv-misto-aviso-cartao" }, (estadoPdv.aux?.config_pdv?.tef_configurado ? MSG_MISTO_UMA_PARCELA_CARTAO + " A parcela de cartão é cobrada na maquininha Point (1x) antes de gravar a venda." : "Point não configurada: a parcela de cartão é lançada manualmente (maquininha avulsa).")));
     } else if (stModal.forma === "Fiado") {
       corpo.append(
         estadoPdv.cliente === "Consumidor Final"

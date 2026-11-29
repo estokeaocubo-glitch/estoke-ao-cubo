@@ -96,7 +96,16 @@ class PdvDependenciasMixin:
             fiscal_service_getter=self._fiscal_service,
             outbox_service_getter=self._outbox_service,
             printer_getter=self._printer,
+            point_configurada_getter=self._point_configurada,
         )
+
+    def _point_configurada(self) -> bool:
+        """Mesmo critério do cartão puro: device_id em config_nota + Mercado Pago configurado."""
+        try:
+            self._tef().validar_configuracao_point()
+            return True
+        except ValueError:
+            return False
 
     def _tef(self) -> PdvTefService:
         return PdvTefService(
