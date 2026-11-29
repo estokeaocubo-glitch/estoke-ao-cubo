@@ -15,6 +15,9 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from bridge import BridgeError
+# Parse/formatação decimal moravam aqui até o bloco r2; a fonte única agora é services/pdv_calculo.py
+# (services não podem importar bridge). Os nomes antigos seguem exportados para servico_bridge/pdv_bridge.
+from services.pdv_calculo import fmt_dec as _fmt_dec, parse_decimal as _parse_decimal  # noqa: F401
 
 if TYPE_CHECKING:  # pragma: no cover
     from bridge import EstokeBridge
@@ -22,42 +25,6 @@ if TYPE_CHECKING:  # pragma: no cover
 logger = logging.getLogger("EstokeAoCubo.bridge.caixa")
 
 _Q2 = decimal.Decimal("0.01")
-
-
-def _parse_decimal(val: Any, campo: str, *, permitir_zero: bool = True) -> decimal.Decimal:
-    if isinstance(val, bool) or isinstance(val, float):
-        raise ValueError(f"'{campo}' deve ser enviado como texto decimal, nunca float/booleano.")
-    bruto = str(val if val is not None else "").strip().replace("R$", "").strip()
-    if "," in bruto:
-        # Formato pt-BR: "1.234,56" -> "1234.56"
-        bruto = bruto.replace(".", "").replace(",", ".")
-    if not bruto:
-        if permitir_zero:
-            return decimal.Decimal("0.00")
-        raise ValueError(f"Informe '{campo}'.")
-    try:
-        dec = decimal.Decimal(bruto)
-    except decimal.InvalidOperation as exc:
-        raise ValueError(f"Valor inválido para '{campo}'.") from exc
-    if not dec.is_finite():
-        raise ValueError(f"Valor inválido para '{campo}'.")
-    if permitir_zero:
-        if dec < decimal.Decimal("0"):
-            raise ValueError(f"'{campo}' não pode ser negativo.")
-    else:
-        if dec <= decimal.Decimal("0"):
-            raise ValueError(f"'{campo}' deve ser maior que zero.")
-    return dec.quantize(_Q2, rounding=decimal.ROUND_HALF_UP)
-
-
-def _fmt_dec(val: Any) -> str:
-    try:
-        dec = decimal.Decimal(str(val if val is not None else 0))
-        if not dec.is_finite():
-            return "0.00"
-        return str(dec.quantize(_Q2, rounding=decimal.ROUND_HALF_UP))
-    except (decimal.InvalidOperation, ValueError, TypeError):
-        return "0.00"
 
 
 class CaixaBridge:
