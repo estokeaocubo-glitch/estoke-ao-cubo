@@ -29,10 +29,11 @@ class ServicoService:
         self._outbox = outbox
 
     def _get_invoice_gen(self) -> Any:
-        if self._invoice_gen is None:
-            import invoice_generator
-            self._invoice_gen = invoice_generator
-        return self._invoice_gen
+        if self._invoice_gen is not None:
+            return self._invoice_gen
+        # Sem memoização em self: o service é instanciado a cada chamada da ponte.
+        import invoice_generator
+        return invoice_generator
 
     def registrar_os(
         self,

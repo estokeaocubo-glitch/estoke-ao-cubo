@@ -88,10 +88,11 @@ class AuthService:
         self._config = config_module
 
     def _get_config(self) -> Any:
-        if self._config is None:
-            import config as _cfg
-            self._config = _cfg
-        return self._config
+        if self._config is not None:
+            return self._config
+        # Sem memoização em self: o service é instanciado a cada chamada da ponte.
+        import config as _cfg
+        return _cfg
 
     @staticmethod
     def _extrair_perfil(usuario_ou_perfil: Any) -> str:
