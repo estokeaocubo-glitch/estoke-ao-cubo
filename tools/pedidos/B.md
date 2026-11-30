@@ -26,6 +26,7 @@ Métodos novos em `database.py`, migrações ou mudanças em arquivos congelados
 - **Stub usado:** as consultas de números foram refeitas em SQL no `RelatorioTelaService` com a loja da sessão; o pacote ainda chama o `Database` sem filtro.
 
 ## 5. Envio da cobrança de fiado por WhatsApp
+- **WhatsApp: adiado para depois do beta (decisão do Brian, 30/11).**
 - **O quê:** método/serviço do integrador que enfileire na Outbox a mensagem gerada por `relatorio_fiado_cobranca` (texto + PIX), com metadata `{"origem": "cobranca_fiado"}`, como o legado fazia via `_enviar_whatsapp_resiliente`.
 - **Stub usado:** a tela só gera e copia o texto e o PIX copia e cola (sem rede e sem enfileirar).
 

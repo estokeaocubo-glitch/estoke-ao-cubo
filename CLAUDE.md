@@ -10,7 +10,7 @@ Sistema de gestão/PDV para varejo, food service e serviços (desktop Windows).
 - O hook `reference-transaction` (instalar com `python tools/instalar_hooks.py`) bloqueia retrocesso ou exclusão da `feat/pywebview-v2`; liberar só com `ESTOKE_PERMITIR_RETROCESSO=1` e autorização do Brian.
 
 ## Stack
-- **Desktop:** Python 3 + CustomTkinter (`main.py` + `views/`).
+- **Desktop:** UI web PyWebView (`app_desktop.py` + `web/` + `bridge/`) é o padrão desde a F8a; o legado CustomTkinter (`main.py` + `views/`) só abre com `--ui=legacy`.
 - **API local:** Flask (`api_server.py`), sessões thread-safe.
 - **Banco:** SQLite criptografado (Fernet + DPAPI) em `database.py`; schema versionado em
   `migrations.py` (`LATEST_SCHEMA_VERSION`). Acesso protegido por `RLock`.
@@ -62,7 +62,7 @@ Use o venv do projeto `C:\dev\EstokeAoCubo\.venv` (Python 3.14, `requirements.tx
 $py = "C:\dev\EstokeAoCubo\.venv\Scripts\python.exe"
 $env:PYTHONUTF8 = "0"
 
-# Testes (baseline do Marco 4 em 30/11/2026: ~785 passam / 1 falha preexistente em
+# Testes (baseline da F8a em 30/11/2026: 815 passam (1 skipped) / 1 falha preexistente em
 # test_mercadopago_integration::test_01_carregamento_credenciais, que exige token real no .env)
 $env:ESTOKE_DATA_DIR = (New-Item -ItemType Directory -Force "$env:TEMP\estoke_pytest").FullName
 & $py -m pytest -q
@@ -128,7 +128,16 @@ lotes H1 e H2+H3 = migração v10) → F1b Lote 7 (estoque/kits/produção/troca
 ## Armadilhas conhecidas e decisões registradas
 - Versão: a fonte única é `services/updater.py` (`APP_VERSION`); `database.__version__` importa de lá.
   Ao subir versão, ainda sincronizar `build_local.py`, `crash_handler.py`, `version_info.txt` e `EstokeSetup.iss`.
-- Schema atual: `LATEST_SCHEMA_VERSION = 11`. Teste novo não fixa número de versão; use a constante.
+- Schema atual: `LATEST_SCHEMA_VERSION = 13`. Teste novo não fixa número de versão; use a constante.
+- **Cutover (F8a):** `python main.py` sem flag abre a UI web (`launcher.py` decide; `--ui=web` é sinônimo);
+  `python main.py --ui=legacy` abre o CustomTkinter; `--self-test` valida também o caminho web sem janela.
+- **Instância única (F8a):** `instancia_unica.py` (mutex nomeado no Windows derivado de `ESTOKE_DATA_DIR`;
+  arquivo `estoke.lock` fora do Windows). A 2ª abertura foca a janela "Estoke ao Cubo" e sai com 0.
+- **Reabrir após restaurar backup (F8a, `reinicio.py`):** `config_backup_restaurar` agenda o reinício (só no app real,
+  `reinicio.habilitar` em `app_desktop`): jobs, workers, `db.close`, libera o lock, `Popen` e fecha a janela.
+  Testes nunca relançam processo (reinício desabilitado sem `habilitar`).
+- **Loja no fiado e no histórico (F8a, v13):** `contas_receber.loja_id` e `historico.loja_id`; `db.current_loja_id`
+  (sessão/troca de loja) alimenta `registrar_alteracao` e `registrar_fiado`. `clientes` segue global (L6).
 - `servicos.data_conclusao` é gravada na 1ª entrada em status terminal e nunca é limpa (não há reabertura).
   DRE e comissões só contam OS terminal, pela data de conclusão.
 - A UI (`views/`) ainda não passa `loja_id` para contas a pagar: conta nova vai para a loja padrão

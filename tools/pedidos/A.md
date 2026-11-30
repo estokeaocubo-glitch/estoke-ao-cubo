@@ -21,6 +21,7 @@ Métodos novos em `database.py`, migrações ou mudanças em arquivos congelados
 - **Ainda pendente (opcional, `bridge/fachada_comum.py`):** `abrir_pasta(id)` para o botão "Abrir pasta" depois de gerar (o legado fazia `os.startfile` nas etiquetas). Hoje a tela só mostra o nome do arquivo.
 
 ## 4. Envio do pedido de compras por WhatsApp (Outbox)
+- **WhatsApp: adiado para depois do beta (decisão do Brian, 30/11).**
 
 - **O quê:** no legado, "Enviar Pedido WhatsApp (Fornecedor)" agrupava itens por fornecedor e chamava `outbox_service.enfileirar("whatsapp", {"telefone", "mensagem", "metadata": {"origem": "sugestao_compras", "fornecedor"}})`.
 - **Por quê não foi feito:** depende do canal WhatsApp/rede (fora do escopo e sem handler registrado no wiring da ponte); a regra do bloco era gerar só o texto.

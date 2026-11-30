@@ -32,3 +32,7 @@ Métodos novos em `database.py`, migrações ou mudanças em arquivos congelados
 ## 6. Menu não reflete o novo tipo de negócio sem recarregar
 - **O quê:** `config_nicho_salvar` grava `set_business_type` e emite `config_changed {dominio: "nicho"}`; o shell (`web/js/pages/shell.js`, congelado) não escuta esse evento.
 - **Pedido:** recarregar bootstrap/menu ao receber `config_changed` com `dominio == "nicho"`.
+
+## 7. TEF na comanda
+- **TEF na comanda: adiado para depois do beta.**
+- **O quê:** fechar comanda com cartão pela maquininha (TEF/Point) dentro da tela de comandas, hoje fora do escopo (a comanda fecha pelo PDV).
