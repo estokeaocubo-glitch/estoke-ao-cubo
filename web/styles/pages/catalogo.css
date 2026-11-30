@@ -187,6 +187,17 @@
   gap: var(--sp-1);
 }
 
+/* Compras: seletor segmentado da janela de análise */
+.pg-catalogo-seg {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+
+.pg-catalogo-seg > .btn[aria-pressed="true"] {
+  background: var(--active-bg);
+  border-color: var(--accent);
+}
+
 /* Modais da frente */
 .pg-catalogo-modal {
   max-height: calc(100vh - var(--sp-8));

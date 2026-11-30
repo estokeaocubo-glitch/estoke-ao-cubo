@@ -235,3 +235,19 @@ class FachadaCatalogoMixin:
     @requer_permissao("editar")
     def inventario_exportar_csv(self, sessao_id: Any, pasta_id: Any) -> Any:
         return self._est().inventario_exportar_csv(sessao_id, pasta_id)
+
+    # -- compras --
+    @safe_call
+    @requer_permissao("adicionar")
+    def compras_sugestao(self, dados: Any = None) -> Any:
+        return self._est().compras_sugestao(dados)
+
+    @safe_call
+    @requer_permissao("adicionar")
+    def compras_exportar_pdf(self, dados: Any, pasta_id: Any) -> Any:
+        return self._est().compras_exportar_pdf(dados, pasta_id)
+
+    @safe_call
+    @requer_permissao("adicionar")
+    def compras_pedidos(self, dados: Any = None) -> Any:
+        return self._est().compras_pedidos(dados)

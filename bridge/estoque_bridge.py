@@ -188,3 +188,22 @@ class EstoqueBridge:
         svc = self._inventario()
         sid = svc.sessao_da_loja(sessao_id, loja)["id"]
         return svc.exportar_csv(sid, loja, (int(user.get("id") or 0), sid) in self._reveladas, pasta)
+
+    # --- compras (sugestao_compras_dialog) ---
+    def _compras(self):
+        from services.compras_service import ComprasService
+
+        return ComprasService(self._root._db)
+
+    def compras_sugestao(self, dados: Any = None) -> dict:
+        _, loja = self._ctx()
+        return self._compras().sugestao_da_loja(dados, loja)
+
+    def compras_exportar_pdf(self, dados: Any, pasta_id: Any) -> dict:
+        _, loja = self._ctx()
+        pasta = self._root._arquivos().resolver(pasta_id, "pasta")
+        return self._compras().exportar_pdf_da_loja(dados, loja, pasta)
+
+    def compras_pedidos(self, dados: Any = None) -> dict:
+        _, loja = self._ctx()
+        return self._compras().pedidos_da_loja(dados, loja)

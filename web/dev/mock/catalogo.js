@@ -634,6 +634,73 @@ function secaoInventario(b) {
   };
 }
 
+// ---------------------------------------------------------------- COMPRAS
+function secaoCompras(b) {
+  const { proteger, produtos } = b;
+  const vendas30 = { 1: 45, 2: 20, 4: 30 }; // vendas dos últimos 30 dias por produto (a janela maior escala o giro)
+  const fornecedores = { 1: ["Têxtil Sul", "11999990000"], 2: ["Têxtil Sul", "11999990000"], 3: ["Armarinho Norte", ""], 4: ["Sem Fornecedor", ""] };
+  const parametros = (d) => {
+    const dd = d && typeof d === "object" ? d : {};
+    const janela = Number(String(dd.janela_dias ?? 30).trim());
+    if (![30, 60, 90].includes(janela)) throw new Error("Janela de análise inválida. Use 30, 60 ou 90 dias.");
+    const inteiro = (v, padrao) => {
+      const n = Number(String(v ?? "").trim());
+      return Number.isInteger(n) ? Math.min(365, Math.max(1, n)) : padrao;
+    };
+    return [janela, inteiro(dd.dias_cobertura ?? 15, 15), inteiro(dd.lead_time_dias ?? 7, 7)];
+  };
+  const calcular = (janela, cobertura, lead) => {
+    const itens = [];
+    for (const p of produtos.filter((x) => x.tipo_produto !== "insumo")) {
+      const vendas = (vendas30[p.id] || 0) * (janela / 30) * (janela === 30 ? 1 : 0.9);
+      const giro = vendas / janela;
+      const alvo = Math.max(p.estoque_minimo, Math.ceil(giro * (lead + cobertura) + p.estoque_minimo));
+      const qtd = Math.max(0, Math.ceil(alvo - p.quantidade));
+      if (qtd <= 0) continue;
+      const dias = giro > 0 ? Math.round((Math.max(0, p.quantidade) / giro) * 10) / 10 : p.quantidade <= 0 ? 0 : 999;
+      const prioridade = p.quantidade <= 0 || (giro > 0 && dias <= lead) ? "CRÍTICA" : p.quantidade < p.estoque_minimo ? "ALTA" : "NORMAL";
+      const [fnome, ftel] = fornecedores[p.id] || ["Sem Fornecedor", ""];
+      itens.push({ produto_id: p.id, nome: p.nome, codigo_barras: p.codigo_barras, categoria: p.categoria, estoque_atual: p.quantidade, estoque_minimo: p.estoque_minimo,
+        vendas_janela: Math.round(vendas * 100) / 100, janela_dias: janela, giro_diario: Math.round(giro * 1000) / 1000, lead_time_dias: lead, dias_cobertura: cobertura,
+        dias_estoque_restante: dias, estoque_alvo: alvo, qtd_sugerida: qtd, preco_compra: s2(p.preco_compra), custo_estimado: s2(qtd * p.preco_compra),
+        fornecedor_id: ftel ? 1 : null, fornecedor_nome: fnome, fornecedor_telefone: ftel, prioridade });
+    }
+    const ordem = { "CRÍTICA": 0, ALTA: 1, NORMAL: 2 };
+    return itens.sort((a, c) => ordem[a.prioridade] - ordem[c.prioridade] || c.qtd_sugerida - a.qtd_sugerida || a.nome.localeCompare(c.nome, "pt-BR"));
+  };
+  return {
+    compras_sugestao: proteger("adicionar", (d) => {
+      const [janela, cobertura, lead] = parametros(d);
+      const itens = calcular(janela, cobertura, lead);
+      const total = itens.reduce((a, i) => a + Number(i.custo_estimado), 0);
+      return { janela_dias: janela, dias_cobertura: cobertura, lead_time_dias: lead, itens,
+        resumo: { produtos: itens.length, unidades: itens.reduce((a, i) => a + i.qtd_sugerida, 0), custo_total: s2(total) } };
+    }),
+    compras_exportar_pdf: proteger("adicionar", (d, pastaId) => {
+      exigirIdArquivo(pastaId);
+      if (!calcular(...parametros(d)).length) throw new Error("Não há itens com necessidade de compra no momento.");
+      const nome = "sugestao_compras_20260101_120000.pdf";
+      return { arquivo: nome, mensagem: `Relatório de compras salvo na pasta escolhida: ${nome}` };
+    }),
+    compras_pedidos: proteger("adicionar", (d) => {
+      const grupos = new Map();
+      for (const i of calcular(...parametros(d))) {
+        const g = grupos.get(i.fornecedor_nome) || { fornecedor_id: i.fornecedor_id, fornecedor_nome: i.fornecedor_nome, fornecedor_telefone: i.fornecedor_telefone, itens: [], unidades: 0, custo: 0 };
+        g.itens.push(i);
+        g.unidades += i.qtd_sugerida;
+        g.custo += Number(i.custo_estimado);
+        grupos.set(i.fornecedor_nome, g);
+      }
+      if (!grupos.size) throw new Error("Não há itens para enviar pedido.");
+      return { pedidos: [...grupos.values()].sort((a, c) => c.custo - a.custo).map((g) => ({
+        fornecedor_id: g.fornecedor_id, fornecedor_nome: g.fornecedor_nome, fornecedor_telefone: g.fornecedor_telefone, tem_telefone: Boolean(g.fornecedor_telefone),
+        itens: g.itens.length, unidades: g.unidades, custo_total: s2(g.custo),
+        texto: ["Pedido de Reposição — Estoke Ao Cubo", `Fornecedor: *${g.fornecedor_nome}*`, "", "*Itens solicitados:*", ...g.itens.map((i) => `• ${i.qtd_sugerida}x ${i.nome}`), "", `Total de itens: ${g.unidades} un.`].join("\n"),
+      })) };
+    }),
+  };
+}
+
 // @@SECOES@@
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
@@ -645,6 +712,7 @@ export function criarMockCatalogo(ctx) {
     ...secaoCadastros(base),
     ...secaoProducao(base),
     ...secaoInventario(base),
+    ...secaoCompras(base),
     // @@SPREADS@@
   };
 }

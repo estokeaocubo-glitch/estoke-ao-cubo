@@ -11,6 +11,7 @@ import { renderTrocas, desmontarTrocas } from "./trocas.js";
 import { renderInsumos, desmontarInsumos } from "./insumos.js";
 import { renderProducao, desmontarProducao } from "./producao.js";
 import { renderInventario, desmontarInventario } from "./inventario.js";
+import { renderCompras, desmontarCompras } from "./compras.js";
 
 /** Registra a mesma tela para a ação real e para os apelidos do preview. */
 function registrar(chaves, tela) {
@@ -27,3 +28,4 @@ registrar(["trocas_dialog"], { render: renderTrocas, unmount: desmontarTrocas })
 registrar(["insumos_manager"], { render: renderInsumos, unmount: desmontarInsumos });
 registrar(["producao_dialog"], { render: renderProducao, unmount: desmontarProducao });
 registrar(["inventario_dialog"], { render: renderInventario, unmount: desmontarInventario });
+registrar(["sugestao_compras_dialog"], { render: renderCompras, unmount: desmontarCompras });

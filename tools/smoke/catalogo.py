@@ -271,6 +271,23 @@ def _inventario(h, c, base, tema, shot_dir):
     _esperar_texto(h, c, "Ajuste concluído com sucesso! 1 item(ns) atualizado(s) no estoque.")
 
 
+def _compras(h, c, base, tema, shot_dir):
+    _montar(h, c, base, tema, "sugestao_compras_dialog", "#pg-cmp-recalcular")
+    h.wait_selector(c, "#pg-cmp-tabela [data-produto-id]")
+    _esperar_texto(h, c, "CRÍTICA")
+    _clicar(c, "[data-janela='90']")
+    _esperar_texto(h, c, "giro dos últimos 90 dias")
+    _definir(c, "#pg-cmp-cobertura", "abc")
+    _clicar(c, "#pg-cmp-recalcular")
+    _esperar_texto(h, c, "produto(s)")
+    _clicar(c, "#pg-cmp-pdf")
+    _esperar_texto(h, c, "Relatório de compras salvo na pasta escolhida: sugestao_compras_")
+    _capturar(h, c, tema, shot_dir, "compras")
+    _clicar(c, "#pg-cmp-pedidos")
+    h.wait_selector(c, "[data-copiar]")
+    _esperar_texto(h, c, "O envio automático por WhatsApp ainda não está ligado nesta versão.")
+
+
 # @@TELAS@@
 
 TELAS = (
@@ -284,6 +301,7 @@ TELAS = (
     ("insumos", _insumos),
     ("producao", _producao),
     ("inventario", _inventario),
+    ("compras", _compras),
     # @@REGISTRO@@
 )
 
