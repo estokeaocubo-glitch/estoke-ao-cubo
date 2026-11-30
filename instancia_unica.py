@@ -28,10 +28,17 @@ _recurso: Any = None
 _backend_ativo: Optional[str] = None
 
 
+def pasta_resolvida(data_dir: Optional[str] = None) -> str:
+    """Pasta de dados em forma canônica: absoluta, sem ``..``/barra final, links e nomes curtos (8.3)
+    resolvidos e caixa normalizada. Sem argumento usa ESTOKE_DATA_DIR ou o padrão do app (paths.py),
+    então a mesma pasta escrita de formas diferentes dá sempre o mesmo valor."""
+    base = data_dir if data_dir else paths.get_app_data_path()
+    return os.path.normcase(os.path.realpath(os.path.abspath(base)))
+
+
 def nome_mutex(data_dir: Optional[str] = None) -> str:
-    """Nome do mutex: prefixo fixo + hash da pasta de dados (pasta diferente = instância diferente)."""
-    base = os.path.abspath(data_dir if data_dir else paths.get_app_data_path())
-    digest = hashlib.sha1(os.path.normcase(base).encode("utf-8")).hexdigest()[:16]
+    """Nome do mutex: prefixo fixo + hash da pasta de dados resolvida (pasta diferente = instância diferente)."""
+    digest = hashlib.sha1(pasta_resolvida(data_dir).encode("utf-8")).hexdigest()[:16]
     return "Local\\" + f"{paths.APP_DIR_NAME}_{digest}"
 
 
@@ -83,7 +90,7 @@ def adquirir(data_dir: Optional[str] = None, backend: Optional[str] = None) -> b
     global _backend_ativo
     if _recurso is not None:
         return True
-    pasta = os.path.abspath(data_dir if data_dir else paths.get_app_data_path())
+    pasta = pasta_resolvida(data_dir)
     escolhido = backend or ("mutex" if os.name == "nt" else "arquivo")
     ok = _adquirir_mutex(nome_mutex(pasta)) if escolhido == "mutex" else _adquirir_arquivo(pasta)
     if ok:

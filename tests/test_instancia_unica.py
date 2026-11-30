@@ -22,6 +22,27 @@ _FILHO = (
 )
 
 
+# Igual ao app (launcher/main): sem argumento, a pasta vem só de ESTOKE_DATA_DIR (ou do padrão).
+_FILHO_ENV = (
+    "import sys, instancia_unica as i\n"
+    "ok = i.adquirir(None, backend=BACKEND)\n"
+    "print('LOCK' if ok else 'JA_EXISTE', flush=True)\n"
+    "sys.stdin.readline()\n"
+    "i.liberar()\n"
+)
+
+
+def _filho_env(valor_env, backend=None):
+    """Processo real que lê a pasta de ESTOKE_DATA_DIR=valor_env (None = variável ausente: padrão)."""
+    env = dict(os.environ, PYTHONPATH=RAIZ)
+    env.pop("ESTOKE_DATA_DIR", None)
+    if valor_env is not None:
+        env["ESTOKE_DATA_DIR"] = valor_env
+    codigo = _FILHO_ENV.replace("BACKEND", repr(backend))
+    return subprocess.Popen([sys.executable, "-c", codigo], cwd=RAIZ, env=env, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True)
+
+
 def _filho(pasta, backend=None):
     args = [sys.executable, "-c", _FILHO, str(pasta)] + ([backend] if backend else [])
     env = dict(os.environ, PYTHONPATH=RAIZ)
@@ -97,3 +118,61 @@ def test_garantir_foca_janela_quando_ja_existe(monkeypatch, tmp_path):
     monkeypatch.setattr(instancia_unica, "focar_janela_existente", lambda titulo=instancia_unica.TITULO_JANELA: chamadas.append(titulo) or True)
     assert instancia_unica.garantir_instancia_unica(str(tmp_path)) is False
     assert chamadas == ["Estoke ao Cubo"]
+
+
+@pytest.mark.parametrize("backend", [None, "arquivo"])
+def test_mesma_pasta_escrita_de_formas_diferentes_so_uma_instancia(tmp_path, backend):
+    """ESTOKE_DATA_DIR com barra final, caixa diferente e ``..`` aponta para a mesma pasta: só 1 adquire."""
+    if backend is None and os.name != "nt":
+        pytest.skip("mutex nomeado é só do Windows")
+    pasta = tmp_path / "Dados"
+    pasta.mkdir()
+    formas = [str(pasta), str(pasta) + os.sep, str(pasta).upper() if os.name == "nt" else str(pasta),
+              str(tmp_path / "Dados" / ".." / "Dados")]
+    procs = []
+    try:
+        primeiro = _filho_env(formas[0], backend)
+        procs.append(primeiro)
+        assert _resposta(primeiro) == "LOCK"
+        for forma in formas[1:]:
+            outro = _filho_env(forma, backend)
+            procs.append(outro)
+            assert _resposta(outro) == "JA_EXISTE", forma
+    finally:
+        for proc in procs:
+            _encerrar(proc)
+
+
+def test_pastas_diferentes_via_env_adquirem_as_duas(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    p1, p2 = _filho_env(str(a)), _filho_env(str(b))
+    try:
+        assert _resposta(p1) == "LOCK"
+        assert _resposta(p2) == "LOCK"
+    finally:
+        _encerrar(p1)
+        _encerrar(p2)
+
+
+def test_nome_do_mutex_ignora_grafia_da_pasta(tmp_path):
+    base = tmp_path / "Dados"
+    base.mkdir()
+    esperado = instancia_unica.nome_mutex(str(base))
+    assert instancia_unica.nome_mutex(str(base) + os.sep) == esperado
+    assert instancia_unica.nome_mutex(str(base / ".." / "Dados")) == esperado
+    if os.name == "nt":
+        assert instancia_unica.nome_mutex(str(base).upper()) == esperado
+
+
+def test_nome_do_mutex_padrao_segue_o_env_resolvido(monkeypatch, tmp_path):
+    """Sem argumento o nome vem da pasta resolvida de ESTOKE_DATA_DIR; sem a variável, do padrão do app."""
+    monkeypatch.setenv("ESTOKE_DATA_DIR", str(tmp_path / "e1"))
+    n1 = instancia_unica.nome_mutex()
+    monkeypatch.setenv("ESTOKE_DATA_DIR", str(tmp_path / "e1") + os.sep)
+    assert instancia_unica.nome_mutex() == n1
+    monkeypatch.setenv("ESTOKE_DATA_DIR", str(tmp_path / "e2"))
+    assert instancia_unica.nome_mutex() != n1
+    monkeypatch.delenv("ESTOKE_DATA_DIR")
+    monkeypatch.setattr(instancia_unica.paths, "get_app_data_path", lambda *a: str(tmp_path / "padrao"))
+    assert instancia_unica.nome_mutex() == instancia_unica.nome_mutex(str(tmp_path / "padrao"))
