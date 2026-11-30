@@ -83,8 +83,23 @@ def _clientes(c, h, port, shot_dir, tema):
     h.wait_text(c, "100 pontos = R$ 10")
 
 
+# --------------------------------------------------------------------------- vendedores
+def _vendedores(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/vendedores", "#vend-nome")
+    h.wait_text(c, "Ana Souza")
+    _preencher(c, "#vend-nome", "Vendedor Smoke")
+    _preencher(c, "#vend-com", "4")
+    _enviar(c, "form.card")
+    h.wait_text(c, "Vendedor Smoke")
+    _foto(c, h, shot_dir, "vendedores", tema)
+    _clicar(c, "#tab-vend-desempenho")
+    h.wait_text(c, "Ana Souza")
+    _texto_em(c, ".pg-operacao-fid-card", "12 vendas")
+
+
 CENARIOS: list[tuple[str, Callable]] = [
     ("clientes", _clientes),
+    ("vendedores", _vendedores),
 ]
 
 

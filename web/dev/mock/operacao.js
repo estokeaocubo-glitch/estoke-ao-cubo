@@ -97,6 +97,69 @@ function mockClientes(ctx) {
   };
 }
 
+function mockVendedores(ctx) {
+  const { ok, fail, guardarSimulado } = ctx;
+  const guarda = () => guardarSimulado("vendedores");
+  let proximo = 3;
+  const vendedores = [
+    { id: 1, nome: "Ana Souza", horario_inicio: "08:00", horario_fim: "18:00", comissao: "5.00" },
+    { id: 2, nome: "Carlos Lima", horario_inicio: "12:00", horario_fim: "22:00", comissao: "3.50" },
+  ];
+  const HORARIO = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const horario = (v, padrao) => {
+    const t = String(v || "").trim() || padrao;
+    return HORARIO.test(t) ? { t } : { erro: fail("INVALID_INPUT", "Horário inválido. Use HH:MM (ex.: 08:00).") };
+  };
+  const agora = () => new Date().toTimeString().slice(0, 5);
+  return {
+    async vendedor_listar() {
+      const err = guarda();
+      if (err) return err;
+      const turno = vendedores.find((v) => v.horario_inicio <= agora() && v.horario_fim > agora());
+      return ok({ vendedores: vendedores.map((v) => ({ ...v })), no_turno: turno ? turno.nome : "" });
+    },
+    async vendedor_criar(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (!payload || typeof payload !== "object") return fail("INVALID_INPUT", "Dados inválidos.");
+      if (typeof payload.comissao === "number" || typeof payload.comissao === "boolean") return fail("INVALID_INPUT", 'Comissão deve ser enviada como texto (ex.: "5.00").');
+      const com = String(payload.comissao ?? "").trim().replace(",", ".");
+      if (com && Number.isNaN(Number(com))) return fail("INVALID_INPUT", "Comissão inválida.");
+      if (com && Number(com) < 0) return fail("INVALID_INPUT", "Comissão não pode ser negativa.");
+      const nome = String(payload.nome || "").trim();
+      if (!nome) return fail("INVALID_INPUT", "Informe o nome.");
+      const ini = horario(payload.horario_inicio, "08:00");
+      if (ini.erro) return ini.erro;
+      const fim = horario(payload.horario_fim, "18:00");
+      if (fim.erro) return fim.erro;
+      vendedores.push({ id: proximo++, nome, horario_inicio: ini.t, horario_fim: fim.t, comissao: fmt(com || 0) });
+      return ok({ mensagem: "Vendedor adicionado." });
+    },
+    async vendedor_desativar(vendedorId) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(vendedorId, "vendedor_id", ctx);
+      if (id.erro) return id.erro;
+      const i = vendedores.findIndex((v) => v.id === id.valor);
+      if (i < 0) return fail("INVALID_INPUT", "Vendedor não encontrado.");
+      vendedores.splice(i, 1);
+      return ok({ id: id.valor, mensagem: "Vendedor desativado." });
+    },
+    async vendedor_desempenho(dias = 30) {
+      const err = guarda();
+      if (err) return err;
+      const d = inteiro(dias, "dias", ctx);
+      if (d.erro) return d.erro;
+      if (d.valor < 1 || d.valor > 365) return fail("INVALID_INPUT", "Período deve ficar entre 1 e 365 dias.");
+      const base = [["Ana Souza", 12, 1840.5, 702.3, 5], ["Carlos Lima", 7, 960, 310, 3.5]];
+      return ok({
+        dias: d.valor,
+        itens: base.map(([vendedor, n, total, lucro, pct]) => ({ vendedor, num_vendas: n, total_vendido: fmt(total), total_lucro: fmt(lucro), comissao_pct: fmt(pct), comissao_valor: fmt((total * pct) / 100) })),
+      });
+    },
+  };
+}
+
 // O mock-bridge usa slugs no menu; reescrevo as ações para as chaves reais das telas registradas e
 // acrescento os itens que só existem em alguns nichos ou ainda não estão no menu real (ver tools/pedidos/C.md).
 function menuComAcoesReais(ctx) {
@@ -131,5 +194,6 @@ export function criarMockOperacao(ctx) {
   return {
     get_sidebar_menu: menuComAcoesReais(ctx),
     ...mockClientes(ctx),
+    ...mockVendedores(ctx),
   };
 }

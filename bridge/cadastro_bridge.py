@@ -47,6 +47,22 @@ def _inteiro(valor: Any, campo: str) -> int:
         raise ValueError(f"'{campo}' inválido.") from None
 
 
+def _comissao(valor: Any) -> Any:
+    """Comissão (%) chega como texto; float/bool são recusados como no resto da ponte."""
+    if isinstance(valor, (bool, float)):
+        raise ValueError("Comissão deve ser enviada como texto (ex.: \"5.00\").")
+    texto = str(valor if valor is not None else "").strip().replace(",", ".")
+    if texto:
+        try:
+            if float(texto) < 0:
+                raise ValueError("Comissão não pode ser negativa.")
+        except ValueError as exc:
+            if "negativa" in str(exc):
+                raise
+            raise ValueError("Comissão inválida.") from None
+    return texto
+
+
 def _dados(payload: Any) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("Dados inválidos.")
@@ -149,3 +165,59 @@ class CadastroBridge:
             for r in self._cad().listar_fidelidade_clientes()
         ]
         return {"itens": itens, "regra": REGRA_FIDELIDADE}
+
+    # -- vendedores ----------------------------------------------------------------
+    @staticmethod
+    def _vendedor_dto(r: dict) -> dict:
+        return {
+            "id": int(r.get("id") or 0),
+            "nome": _txt(r.get("nome")),
+            "horario_inicio": _txt(r.get("horario_inicio")),
+            "horario_fim": _txt(r.get("horario_fim")),
+            "comissao": fmt_dec(_limpo(r.get("comissao"))),
+        }
+
+    def vendedor_listar(self) -> dict:
+        loja = self._loja_id()
+        svc = self._cad()
+        return {
+            "vendedores": [self._vendedor_dto(r) for r in svc.listar_vendedores(loja_id=loja)],
+            "no_turno": svc.vendedor_no_turno(loja_id=loja),
+        }
+
+    def vendedor_criar(self, payload: Any) -> dict:
+        d = _dados(payload)
+        loja = self._loja_id()
+        self._cad().adicionar_vendedor(
+            d.get("nome"), d.get("horario_inicio"), d.get("horario_fim"), _comissao(d.get("comissao")), loja_id=loja
+        )
+        self._emitir("vendedor", "criado")
+        return {"mensagem": "Vendedor adicionado."}
+
+    def vendedor_desativar(self, vendedor_id: Any) -> dict:
+        vid = _inteiro(vendedor_id, "vendedor_id")
+        loja = self._loja_id()
+        svc = self._cad()
+        if vid not in {int(r.get("id") or 0) for r in svc.listar_vendedores(loja_id=loja)}:
+            raise ValueError("Vendedor não encontrado.")
+        svc.remover_vendedor(vid)
+        self._emitir("vendedor", "desativado")
+        return {"id": vid, "mensagem": "Vendedor desativado."}
+
+    def vendedor_desempenho(self, dias: Any = 30) -> dict:
+        self._root._session.require_user()
+        qtd = _inteiro(dias, "dias")
+        if not 1 <= qtd <= 365:
+            raise ValueError("Período deve ficar entre 1 e 365 dias.")
+        itens = [
+            {
+                "vendedor": r["vendedor"],
+                "num_vendas": r["num_vendas"],
+                "total_vendido": fmt_dec(r["total_vendido"]),
+                "total_lucro": fmt_dec(r["total_lucro"]),
+                "comissao_pct": fmt_dec(r["comissao_pct"]),
+                "comissao_valor": fmt_dec(r["comissao_valor"]),
+            }
+            for r in self._cad().desempenho_vendedores(qtd)
+        ]
+        return {"dias": qtd, "itens": itens}

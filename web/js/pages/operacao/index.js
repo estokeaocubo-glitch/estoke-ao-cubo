@@ -2,5 +2,7 @@
 // Chave = `acao` do item do menu (BOTAO_ACAO_MAP em services/nicho_service.py); o unmount para timers/polling.
 import { registrarTela } from "../../telas/registro.js";
 import { renderClientes, desmontarClientes } from "./clientes.js";
+import { renderVendedores, desmontarVendedores } from "./vendedores.js";
 
 registrarTela("clientes_manager", { render: renderClientes, unmount: desmontarClientes });
+registrarTela("vendedores_dialog", { render: renderVendedores, unmount: desmontarVendedores });

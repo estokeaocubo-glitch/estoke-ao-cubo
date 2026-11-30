@@ -73,3 +73,24 @@ class FachadaOperacaoMixin:
     @_permissao("clientes")
     def cliente_fidelidade(self) -> dict:
         return self._op_cadastro().cliente_fidelidade()
+
+    # -- vendedores (chave "vendedores") --
+    @safe_call
+    @_permissao("vendedores")
+    def vendedor_listar(self) -> dict:
+        return self._op_cadastro().vendedor_listar()
+
+    @safe_call
+    @_permissao("vendedores")
+    def vendedor_criar(self, payload: Any) -> dict:
+        return self._op_cadastro().vendedor_criar(payload)
+
+    @safe_call
+    @_permissao("vendedores")
+    def vendedor_desativar(self, vendedor_id: Any) -> dict:
+        return self._op_cadastro().vendedor_desativar(vendedor_id)
+
+    @safe_call
+    @_permissao("vendedores")
+    def vendedor_desempenho(self, dias: Any = 30) -> dict:
+        return self._op_cadastro().vendedor_desempenho(dias)

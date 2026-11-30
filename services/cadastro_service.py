@@ -11,6 +11,7 @@ Contrato de serviço (F1b Lote 8A):
 from __future__ import annotations
 
 import logging
+import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
@@ -19,6 +20,17 @@ logger = logging.getLogger("EstokeAoCubo.services.cadastro")
 _CENTAVOS = Decimal("0.01")
 # Peso hierárquico dos perfis (nível de módulo: o service não guarda estado em self)
 _PESO_PERFIL = {"admin": 3, "gerente": 2, "vendedor": 1, "caixa": 1}
+
+
+_HORARIO_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _validar_horario(valor: Any, padrao: str) -> str:
+    """Horário HH:MM (vazio vira o padrão); levanta ValueError com a mensagem da tela."""
+    texto = str(valor or "").strip() or padrao
+    if not _HORARIO_RE.match(texto):
+        raise ValueError("Horário inválido. Use HH:MM (ex.: 08:00).")
+    return texto
 
 
 def _df_to_records(df: Any) -> list[dict[str, Any]]:
@@ -235,8 +247,8 @@ class CadastroService:
             com_dec = Decimal("0.00")
         self.db.adicionar_vendedor(
             nome_limpo,
-            str(horario_inicio or "08:00").strip() or "08:00",
-            str(horario_fim or "18:00").strip() or "18:00",
+            _validar_horario(horario_inicio, "08:00"),
+            _validar_horario(horario_fim, "18:00"),
             float(com_dec),
             loja_id=loja_id,
         )
@@ -256,8 +268,8 @@ class CadastroService:
         self.db.atualizar_vendedor(
             int(vendedor_id),
             nome_limpo,
-            str(horario_inicio or "08:00").strip(),
-            str(horario_fim or "18:00").strip(),
+            _validar_horario(horario_inicio, "08:00"),
+            _validar_horario(horario_fim, "18:00"),
             float(com_dec),
         )
 
@@ -269,6 +281,28 @@ class CadastroService:
 
     def vendas_por_vendedor(self, dias: int = 30) -> list[dict[str, Any]]:
         return _df_to_records(self.db.vendas_por_vendedor(dias=int(dias)))
+
+    def desempenho_vendedores(self, dias: int = 30) -> list[dict[str, Any]]:
+        """Vendas por vendedor nos últimos ``dias`` com a comissão calculada (Decimal, 2 casas)."""
+        comissao_por_nome = {
+            str(v.get("nome") or ""): _parse_decimal_opcional(v.get("comissao"))
+            for v in self.listar_vendedores(apenas_ativos=False)
+        }
+        saida: list[dict[str, Any]] = []
+        for r in self.vendas_por_vendedor(dias):
+            total = _parse_decimal_opcional(r.get("total_vendido"))
+            pct = comissao_por_nome.get(str(r.get("vendedor") or ""), Decimal("0.00"))
+            saida.append(
+                {
+                    "vendedor": str(r.get("vendedor") or ""),
+                    "num_vendas": int(r.get("num_vendas") or 0),
+                    "total_vendido": total,
+                    "total_lucro": _parse_decimal_opcional(r.get("total_lucro")),
+                    "comissao_pct": pct,
+                    "comissao_valor": (total * pct / Decimal("100")).quantize(_CENTAVOS, rounding=ROUND_HALF_UP),
+                }
+            )
+        return saida
 
     # ------------------------------------------------------------------
     # Estabelecimento (Tarefas Operacionais)
