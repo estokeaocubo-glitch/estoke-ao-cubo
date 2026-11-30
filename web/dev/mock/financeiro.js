@@ -5,7 +5,6 @@
 const VALOR_MAXIMO = 999999999.99;
 const CATEGORIAS_GASTO = ["Material", "Transporte", "Serviços", "Aluguel", "Outro"];
 const TIPOS_GASTO = ["Variável", "Fixo"];
-const ACOES_SIDEBAR = { SALDO: "saldo_dialog", GASTOS: "gastos_dialog", "CONTAS PAGAR": "contas_pagar_dialog" };
 
 const dinheiro = (n) => (Math.round((Number(n) + Number.EPSILON) * 100) / 100).toFixed(2);
 
@@ -87,28 +86,7 @@ export function criarMockFinanceiro(ctx) {
   };
   const avisar = (area, acao) => emitMock("financeiro_changed", { area, acao, loja_id: 1 });
 
-  // No preview o menu falso usa slug como `acao`; aqui ele passa a usar a ação real do BOTAO_ACAO_MAP
-  // (as chaves registradas em pages/financeiro/index.js). Veja o pedido em tools/pedidos/B.md.
-  const menuBase = window.pywebview?.api?.get_sidebar_menu;
-  const menu = menuBase
-    ? {
-        async get_sidebar_menu() {
-          const res = await menuBase();
-          if (!res?.ok) return res;
-          for (const secao of res.data.secoes || []) {
-            for (const item of secao.itens || []) {
-              const acao = ACOES_SIDEBAR[item.texto];
-              if (acao) item.acao = acao;
-            }
-          }
-          return res;
-        },
-      }
-    : {};
-
   return {
-    ...menu,
-
     // ---- Gastos ----
     async gasto_listar() {
       const err = guardarSimulado("gastos"); if (err) return err;
