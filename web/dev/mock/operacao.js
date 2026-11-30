@@ -411,12 +411,25 @@ function mockComandas(ctx, rest) {
       rest.itens.splice(rest.itens.indexOf(i.it), 1);
       return detalhe(r.c);
     },
-    async comanda_fechar(comandaId) {
+    async comanda_fechar(comandaId, dados) {
       const err = guarda();
       if (err) return err;
       const r = aberta(comandaId);
       if (r.erro) return r.erro;
-      return fail("NOT_IMPLEMENTED", "O fechamento da comanda com pagamento ainda não está disponível nesta versão. Use o PDV.");
+      // D5: espelha a ponte (forma válida, Misto soma igual ao total, dinheiro como texto)
+      const d = dados || {};
+      const formas = ["Dinheiro", "PIX", "Cartão Débito", "Cartão Crédito", "Fiado", "Misto"];
+      if (!formas.includes(d.forma_pagamento)) return fail("INVALID_INPUT", "Forma de pagamento inválida para fechar a comanda.");
+      const cent = (v) => Math.round(Number(String(v ?? "0").replace(",", ".")) * 100) || 0;
+      const sub = cent(rest.total(r.c.id));
+      const taxa = d.aplicar_taxa_10 === true ? Math.round(sub * 0.1) : 0;
+      const total = Math.max(sub + taxa - cent(d.desconto), 0);
+      if (d.forma_pagamento === "Misto") {
+        const soma = Object.values(d.pagamentos || {}).reduce((a, v) => a + cent(v), 0);
+        if (soma !== total) return fail("INVALID_INPUT", `A soma dos pagamentos (R$ ${(soma / 100).toFixed(2)}) deve ser igual ao total cobrado (R$ ${(total / 100).toFixed(2)}).`);
+      }
+      r.c.status = "fechada";
+      return ok({ comanda_id: r.c.id, mensagem: "Comanda fechada com sucesso!", total_final: (total / 100).toFixed(2), taxa_servico: (taxa / 100).toFixed(2), forma_pagamento: d.forma_pagamento, nfce: null });
     },
   };
 }

@@ -157,8 +157,8 @@ class FachadaOperacaoMixin:
 
     @safe_call
     @requer_permissao("mesas")
-    def comanda_fechar(self, comanda_id: Any) -> dict:
-        return self._op_restaurante().comanda_fechar(comanda_id)
+    def comanda_fechar(self, comanda_id: Any, payload: Any = None) -> dict:
+        return self._op_restaurante().comanda_fechar(comanda_id, payload)
 
     @safe_call
     @requer_permissao("mesas")

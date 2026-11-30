@@ -3,8 +3,8 @@
 Sub-ponte do restaurante da Frente C (Marco 4): mesas, comandas e cozinha.
 
 Regras: sem SQL nem regra de negócio (tudo no ``RestauranteService``); operador e loja vêm sempre
-de ``self._root._session``; dinheiro sai como texto decimal. Fechar comanda com pagamento NÃO mora
-aqui: reaproveita o PDV e fica para o integrador (D5), ver ``comanda_fechar``.
+de ``self._root._session``; dinheiro sai como texto decimal. Fechar comanda (D5) usa o RestauranteService com os serviços
+fiscal/Outbox do PDV, com NFC-e pós-venda.
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ logger = logging.getLogger("EstokeAoCubo.bridge.restaurante")
 AREAS_MESA = ("Salão", "Varanda", "Área Externa", "VIP", "Balcão")
 
 
+FORMAS_FECHAMENTO = ("Dinheiro", "PIX", "Cartão Débito", "Cartão Crédito", "Fiado", "Misto")
 COLUNAS_COZINHA = ("Recebido", "Preparando", "Pronto")
 _PROXIMO = {"Recebido": "Preparando", "Preparando": "Pronto", "Pronto": "Entregue"}
 
@@ -185,10 +186,40 @@ class RestauranteBridge:
         self._emitir("comanda", "item_removido")
         return self.comanda_obter(comanda_id)
 
-    def comanda_fechar(self, comanda_id: Any) -> dict:
-        """Fechamento com pagamento reaproveita o PDV: fica para o integrador (D5)."""
-        self._rest().comanda_aberta_da_loja(comanda_id, self._loja_id())
-        raise BridgeError("NOT_IMPLEMENTED", "O fechamento da comanda com pagamento ainda não está disponível nesta versão. Use o PDV.")
+    def comanda_fechar(self, comanda_id: Any, payload: Any = None) -> dict:
+        """D5: fecha a comanda com pagamento pelo mesmo serviço fiscal/Outbox do PDV (NFC-e pós-venda)."""
+        loja = self._loja_id()
+        c = self._rest().comanda_aberta_da_loja(comanda_id, loja)
+        d = _dados(payload)
+        forma = _txt(d.get("forma_pagamento"))
+        if forma not in FORMAS_FECHAMENTO:
+            raise ValueError("Forma de pagamento inválida para fechar a comanda.")
+        pagamentos = d.get("pagamentos") if forma == "Misto" else None
+        if pagamentos is not None and not isinstance(pagamentos, dict):
+            raise ValueError("Pagamentos por forma inválidos.")
+        for v in (pagamentos or {}).values():
+            if isinstance(v, (float, bool)):
+                raise ValueError("Valores de pagamento devem ser texto decimal.")
+        desconto = d.get("desconto") or "0"
+        if isinstance(desconto, (float, bool)):
+            raise ValueError("Desconto deve ser texto decimal.")
+        pdv = self._root._pdv  # serviços fiscal/Outbox resolvidos como no PDV (mocks injetáveis nos testes)
+        res = self._rest().fechar_comanda(
+            comanda_id=int(c["id"]), forma_pagamento=forma, aplicar_taxa_10=d.get("aplicar_taxa_10") is True,
+            desconto=desconto, observacao=_txt(d.get("observacao"))[:200], loja_id=loja, pagamentos=pagamentos,
+            emitir_nfce=d.get("emitir_nfce") is True, fiscal_service=pdv._fiscal_service(),
+            outbox_service=pdv._outbox_service(), consumidor_cpf_cnpj=_txt(d.get("cpf_cnpj"))[:18],
+        )
+        self._emitir("comanda", "fechada")
+        self._root._events.emit("caixa_changed", {"acao": "venda", "loja_id": loja})
+        nfce = res.get("nfce") or None
+        return {
+            "comanda_id": int(c["id"]), "mensagem": _txt(res.get("mensagem")),
+            "subtotal": fmt_dec(res.get("subtotal")), "taxa_servico": fmt_dec(res.get("taxa_servico")),
+            "desconto": fmt_dec(res.get("desconto")), "total_final": fmt_dec(res.get("total_final")),
+            "forma_pagamento": forma, "transacao_id": _txt(res.get("transacao_id")),
+            "nfce": {k: _txt(nfce.get(k)) for k in ("status", "numero", "mensagem_sefaz")} if isinstance(nfce, dict) else None,
+        }
 
     # -- cozinha -------------------------------------------------------------------
     def cozinha_listar(self) -> dict:

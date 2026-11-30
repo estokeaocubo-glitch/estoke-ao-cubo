@@ -249,3 +249,12 @@
   border: var(--border);
 }
 
+
+/* D5: modal de fechamento da comanda cabe em 1366x768 (rola por dentro se precisar) */
+.pg-operacao-modal {
+  max-height: 92vh;
+  overflow-y: auto;
+}
+.pg-operacao-misto[hidden] {
+  display: none;
+}

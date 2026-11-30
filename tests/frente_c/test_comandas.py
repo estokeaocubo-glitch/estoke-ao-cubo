@@ -68,11 +68,25 @@ def test_listas_abertas_e_historico(admin):
     assert cid in [c["id"] for c in lista["historico"]]
 
 
-def test_fechar_avisa_sem_fechar(admin):
+def test_fechar_comanda_com_pagamento_d5(admin, produto, isolated_db):
+    """D5: fechar grava a venda pelo RestauranteService (fiscal/Outbox do PDV) e tira a comanda das abertas."""
     cid = ok(admin.comanda_nova("delivery"))["comanda_id"]
-    err = falha(admin.comanda_fechar(cid), "NOT_IMPLEMENTED")
-    assert "fechamento da comanda" in err["message"]
+    ok(admin.comanda_item_adicionar(cid, {"produto_id": produto, "quantidade": "2"}))
+    # entrada inválida
+    assert falha(admin.comanda_fechar(cid, {"forma_pagamento": "Bitcoin"}), "INVALID_INPUT")
+    assert falha(admin.comanda_fechar(cid, {"forma_pagamento": "Dinheiro", "desconto": 1.5}), "INVALID_INPUT")
+    assert falha(admin.comanda_fechar(cid, {"forma_pagamento": "Misto", "pagamentos": {"dinheiro": "5.00"}}), "INVALID_INPUT")
     assert [c["id"] for c in ok(admin.comanda_listar())["abertas"]] == [cid]
+    # Misto com taxa de 10%: 15.00 + 1.50 = 16.50
+    res = ok(admin.comanda_fechar(cid, {
+        "forma_pagamento": "Misto", "aplicar_taxa_10": True,
+        "pagamentos": {"dinheiro": "10.00", "pix": "6.50"}, "emitir_nfce": False,
+    }))
+    assert res["total_final"] == "16.50" and res["taxa_servico"] == "1.50" and res["nfce"] is None
+    assert ok(admin.comanda_listar())["abertas"] == []
+    assert falha(admin.comanda_fechar(cid, {"forma_pagamento": "Dinheiro"}), "INVALID_INPUT")  # já fechada
+    venda = isolated_db.conn.execute("SELECT COUNT(*) FROM vendas WHERE transacao_id = ?", (res["transacao_id"],)).fetchone()[0]
+    assert venda >= 1
 
 
 def test_comanda_de_mesa_mostra_numero(admin):

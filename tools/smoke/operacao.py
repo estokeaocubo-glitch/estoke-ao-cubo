@@ -157,11 +157,23 @@ def _comandas(c, h, port, shot_dir, tema):
       return tops.length === 3 && Math.max(...tops) - Math.min(...tops) < 3 && getComputedStyle(ul).paddingLeft === '0px'; })()""")
     _clicar(c, "[data-produto-id='2'] .btn-primary")  # adiciona Biscoito Integral
     _texto_em(c, "#cmd-total", "R$ 64.50")
-    _clicar(c, "#cmd-fechar")  # fechamento com pagamento é do integrador: só avisa
-    h.wait_text(c, "fechamento da comanda")
     _foto(c, h, shot_dir, "comandas", tema)
-    _clicar(c, "#cmd-voltar")
-    _esperar(c, "!!document.querySelector('#cmd-abertas')")
+    # D5: fechar abre o modal de pagamento; Misto com taxa de 10% (64.50 + 6.45 = 70.95)
+    _clicar(c, "#cmd-fechar")
+    _esperar(c, "!!document.querySelector('#cmd-fechar-total')")
+    _texto_em(c, "#cmd-fechar-total", "R$ 64,50")
+    c.eval_js("""(() => { const f = document.querySelector('#cmd-forma'); f.value = 'Misto'; f.dispatchEvent(new Event('change'));
+      const t = document.querySelector('#cmd-taxa'); t.checked = true; t.dispatchEvent(new Event('change'));
+      const d = document.querySelector('#cmd-misto-dinheiro'); d.value = '50,00'; d.dispatchEvent(new Event('input'));
+      const p = document.querySelector('#cmd-misto-pix'); p.value = '20,95'; p.dispatchEvent(new Event('input')); })()""")
+    _texto_em(c, "#cmd-fechar-total", "R$ 70,95")
+    _foto(c, h, shot_dir, "comandas_fechar", tema)
+    _clicar(c, "#cmd-fechar-confirmar")
+    _esperar(c, "!document.querySelector('#cmd-fechar-total') || !!document.querySelector('.pg-operacao-modal .alert-danger:not([hidden])')")
+    erro = c.eval_js("(document.querySelector('.pg-operacao-modal .alert-danger:not([hidden])') || {}).textContent || ''")
+    assert not erro, f"Fechar comanda falhou no preview: {erro}"
+    # volta para a lista (sem abertas, a aba mostra o estado vazio) e a comanda aparece no histórico
+    _esperar(c, "!!document.querySelector('#tab-cmd-historico') && !document.querySelector('#cmd-itens')")
     _clicar(c, "#tab-cmd-historico")
     _esperar(c, "!!document.querySelector('#cmd-historico')")
 
