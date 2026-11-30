@@ -238,7 +238,7 @@ ROTEIROS: list[tuple[str, str, str, Callable[[Any, Any], None]]] = [
 def rodar(port: int, shot_dir: pathlib.Path, h: Any) -> None:
     """Executa todos os roteiros da frente com um Chrome novo; levanta AssertionError em qualquer falha."""
     base = f"http://127.0.0.1:{port}/dev/preview.html"
-    p, wurl, _ = h.start_chrome(f"{base}?perfil=admin&theme=light&route=/inicio&caixa=aberto&clean=1", 1366, 768)
+    p, wurl, _ = h.start_chrome("about:blank", 1366, 768)  # a única carga é a do _navegar
     c = h.CDPClient(wurl)
     try:
         c.call("Runtime.enable")

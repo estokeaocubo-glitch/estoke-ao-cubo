@@ -295,7 +295,7 @@ CENARIOS: list[tuple[str, Callable]] = [
 
 def rodar(port: int, shot_dir: pathlib.Path, h) -> None:
     shot_dir = pathlib.Path(shot_dir)
-    proc, ws_url, _ = h.start_chrome(_url(port, "light", "/inicio"), 1366, 768)
+    proc, ws_url, _ = h.start_chrome("about:blank", 1366, 768)  # a única carga é a do _navegar
     c = h.CDPClient(ws_url)
     try:
         c.call("Runtime.enable")

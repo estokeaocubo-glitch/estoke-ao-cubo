@@ -71,13 +71,20 @@ class LocalHTTP(socketserver.ThreadingMixIn, http.server.HTTPServer):
     request_queue_size = 128
 
 
+# Tempos coerentes entre si (o app só precisa ficar "pronto" uma vez por navegação; cada seletor depois
+# disso é rápido). Máquina carregada (outros agentes/pytest em paralelo) deixa o Chrome 3-5x mais lento.
+CDP_TIMEOUT_S = 30.0  # resposta de um comando CDP (navegação incluída)
+CHROME_BOOT_TIMEOUT_S = 40.0  # Chrome headless com perfil novo até expor a porta de depuração
+APP_PRONTO_TIMEOUT_S = 40.0  # documento novo carregado e "Carregando Preview…" substituído pelo shell
+
+
 class CDPClient:
     def __init__(self, ws_url: str) -> None:
         assert ws_url.startswith("ws://")
         rest = ws_url[5:]
         host_port, path = rest.split("/", 1)
         host, port_s = host_port.split(":")
-        self.sock = socket.create_connection((host, int(port_s)), timeout=15)
+        self.sock = socket.create_connection((host, int(port_s)), timeout=CDP_TIMEOUT_S)
         key = base64.b64encode(os.urandom(16)).decode()
         req = (
             f"GET /{path} HTTP/1.1\r\n"
@@ -226,6 +233,20 @@ def start_chrome(url: str, width: int, height: int):
             "--headless=new",
             "--disable-gpu",
             "--no-sandbox",
+            # Perfil novo a cada abertura: sem primeira execução, rede em segundo plano nem atualizador de
+            # componentes disputando CPU/disco com a carga do app.
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-sync",
+            "--disable-extensions",
+            # Janela headless pode ser tratada como oculta/ocluída: timers e rAF ficam estrangulados e o
+            # boot do app (módulos ES + animações) demora ou trava em "Carregando Preview…".
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-features=CalculateNativeWinOcclusion,Translate",
             f"--remote-debugging-port={dbg_port}",
             f"--user-data-dir={profile_dir}",
             f"--window-size={width},{height}",
@@ -235,7 +256,7 @@ def start_chrome(url: str, width: int, height: int):
         stderr=subprocess.DEVNULL,
     )
     _CHROMES_ABERTOS.append(proc)
-    deadline = time.monotonic() + 25.0
+    deadline = time.monotonic() + CHROME_BOOT_TIMEOUT_S
     ws_url = None
     while time.monotonic() < deadline:
         try:
@@ -280,7 +301,11 @@ def wait_selector(cdp: CDPClient, sel: str, timeout: float = 8.0) -> None:
         if ok:
             return
         time.sleep(0.1)
-    raise AssertionError(f"Seletor não apareceu: {sel}")
+    try:
+        estado = cdp.eval_js("document.readyState + ' | boot=' + Boolean(document.querySelector('#app .boot'))")
+    except Exception as exc:  # diagnóstico nunca mascara a falha original
+        estado = f"indisponível ({exc})"
+    raise AssertionError(f"Seletor não apareceu: {sel} (estado da página: {estado})")
 
 
 def wait_text(cdp: CDPClient, text: str, timeout: float = 8.0) -> None:
@@ -476,10 +501,32 @@ def _capturar_4_temas(c: CDPClient, shot_dir: pathlib.Path, prefixo: str) -> Non
             print(f"SHOT_OK {out}", flush=True)
 
 
+def aguardar_app_pronto(c: CDPClient, timeout: float = APP_PRONTO_TIMEOUT_S) -> None:
+    """Espera o DOCUMENTO NOVO (marca ``__smoke_nav`` do anterior sumiu) terminar de carregar e o shell
+    trocar o "Carregando Preview…". Só depois disso o tempo de cada seletor é medido: a carga do primeiro
+    módulo (importações ES em cascata, Chrome frio) deixa de ser confundida com tela que não renderiza."""
+    deadline = time.monotonic() + timeout
+    estado = ""
+    while time.monotonic() < deadline:
+        try:
+            estado = c.eval_js(
+                "(window.__smoke_nav === undefined && document.readyState === 'complete' "
+                "&& !document.querySelector('#app .boot')) ? 'ok' : "
+                "('nav=' + window.__smoke_nav + ' ready=' + document.readyState)"
+            )
+        except RuntimeError:  # contexto destruído no meio da troca de documento: tentar de novo
+            estado = "troca de documento"
+        if estado == "ok":
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"App não ficou pronto em {timeout:.0f}s (último estado: {estado})")
+
+
 def _navegar(c: CDPClient, url: str, selector: str) -> None:
     c.console_errors.clear()
+    c.eval_js("window.__smoke_nav = 1")  # sumirá quando o documento novo substituir este
     c.call("Page.navigate", {"url": url})
-    time.sleep(0.25)
+    aguardar_app_pronto(c)
     wait_selector(c, selector, timeout=12.0)
 
 
@@ -884,7 +931,7 @@ def run_frentes(port: int, shot_dir: pathlib.Path) -> None:
     import importlib.util
 
     base = f"http://127.0.0.1:{port}/dev/preview.html"
-    p, wurl, _ = start_chrome(f"{base}?perfil=admin&theme=light&route=/inicio&caixa=aberto&clean=1", 1366, 768)
+    p, wurl, _ = start_chrome("about:blank", 1366, 768)  # só uma carga da página (a do _navegar)
     c = CDPClient(wurl)
     try:
         c.call("Runtime.enable")

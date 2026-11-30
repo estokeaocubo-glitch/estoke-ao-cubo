@@ -431,7 +431,7 @@ def rodar(port: int, shot_dir: pathlib.Path, h) -> None:
     base = f"http://127.0.0.1:{port}/dev/preview.html"
     for nome, funcao in TELAS:
         for tema in TEMAS:
-            p, wurl, _ = h.start_chrome(_url(base, tema, "/inicio"), 1366, 768)
+            p, wurl, _ = h.start_chrome("about:blank", 1366, 768)  # a única carga é a do _navegar
             c = h.CDPClient(wurl)
             try:
                 c.call("Runtime.enable")
