@@ -99,8 +99,10 @@ class SonhosService:
         # Validações estritas
         if not usuario_id or not isinstance(usuario_id, int):
             raise DreamValidationError("ID de usuário inválido ou ausente.")
-        if not titulo or len(titulo) < 3 or len(titulo) > 100:
-            raise DreamValidationError("O título deve ter entre 3 e 100 caracteres.")
+        if not titulo or len(titulo) < 3:
+            raise DreamValidationError("O título deve ter pelo menos 3 caracteres.")
+        if len(titulo) > 100:
+            raise DreamValidationError("O título deve ter no máximo 100 caracteres.")
         if not descricao or len(descricao) < 10:
             raise DreamValidationError("A descrição deve possuir pelo menos 10 caracteres.")
 
