@@ -220,7 +220,7 @@ class CadastroBridge:
                 "comissao_pct": fmt_dec(r["comissao_pct"]),
                 "comissao_valor": fmt_dec(r["comissao_valor"]),
             }
-            for r in self._cad().desempenho_vendedores(qtd)
+            for r in self._cad().desempenho_vendedores(qtd, loja_id=self._loja_id())
         ]
         return {"dias": qtd, "itens": itens}
 
@@ -326,15 +326,18 @@ class CadastroBridge:
             raise ValueError(f"Prioridade inválida. Use: {', '.join(PRIORIDADES_TAREFA)}.")
         self._cad().adicionar_tarefa_estabelecimento(d.get("area_local"), d.get("tarefa"), prioridade, loja_id=self._loja_id())
         self._emitir("tarefa", "criada")
+        self._root._events.emit("metas_changed", {"acao": "criada"})
         return {"mensagem": "Tarefa adicionada!"}
 
     def estabelecimento_avancar(self, tarefa_id: Any) -> dict:
         tid = _inteiro(tarefa_id, "tarefa_id")
         status = self._cad().avancar_status_tarefa(tid, self._loja_id())
         self._emitir("tarefa", "status")
+        self._root._events.emit("metas_changed", {"acao": "status", "id": tid})
         return {"id": tid, "status": status}
 
     def estabelecimento_remover(self, tarefa_id: Any) -> dict:
         tid = self._cad().remover_tarefa_da_loja(_inteiro(tarefa_id, "tarefa_id"), self._loja_id())
         self._emitir("tarefa", "removida")
+        self._root._events.emit("metas_changed", {"acao": "removida", "id": tid})
         return {"id": tid, "mensagem": "Tarefa removida."}

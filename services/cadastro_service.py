@@ -279,17 +279,39 @@ class CadastroService:
     def vendedor_no_turno(self, loja_id: int | None = None) -> str:
         return str(self.db.vendedor_no_turno(loja_id=loja_id) or "")
 
-    def vendas_por_vendedor(self, dias: int = 30) -> list[dict[str, Any]]:
-        return _df_to_records(self.db.vendas_por_vendedor(dias=int(dias)))
+    def vendas_por_vendedor(self, dias: int = 30, loja_id: int | None = None) -> list[dict[str, Any]]:
+        """Resumo por vendedor; com ``loja_id`` só entram vendas daquela loja (SQL aqui: database.py não filtra loja)."""
+        if loja_id is None:
+            return _df_to_records(self.db.vendas_por_vendedor(dias=int(dias)))
+        import datetime as _dt
 
-    def desempenho_vendedores(self, dias: int = 30) -> list[dict[str, Any]]:
-        """Vendas por vendedor nos últimos ``dias`` com a comissão calculada (Decimal, 2 casas)."""
-        comissao_por_nome = {
-            str(v.get("nome") or ""): _parse_decimal_opcional(v.get("comissao"))
-            for v in self.listar_vendedores(apenas_ativos=False)
-        }
+        limite = (_dt.datetime.now() - _dt.timedelta(days=int(dias))).isoformat()
+        cur = self.db.conn.execute(
+            """SELECT vendedor, COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) AS num_vendas,
+                      SUM(valor_total - desconto) AS total_vendido, SUM(lucro) AS total_lucro
+               FROM vendas WHERE vendedor != '' AND vendedor IS NOT NULL AND loja_id = ?
+               AND data_venda >= ? AND status = 'Concluída'
+               GROUP BY vendedor ORDER BY total_vendido DESC""",
+            (int(loja_id), limite),
+        )
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, linha)) for linha in cur.fetchall()]
+
+    def desempenho_vendedores(self, dias: int = 30, loja_id: int | None = None) -> list[dict[str, Any]]:
+        """Vendas por vendedor nos últimos ``dias`` com a comissão calculada (Decimal, 2 casas).
+
+        Com ``loja_id`` as vendas e a comissão vêm só da loja; a venda guarda apenas o nome do vendedor,
+        então o mapa é montado a partir dos cadastros da própria loja, ordenados por id (o mais antigo vence
+        em nome repetido), sem misturar com vendedores homônimos de outras lojas.
+        """
+        comissao_por_nome: dict[str, Decimal] = {}
+        cadastros = sorted(
+            self.listar_vendedores(apenas_ativos=False, loja_id=loja_id), key=lambda v: int(v.get("id") or 0)
+        )
+        for v in cadastros:
+            comissao_por_nome.setdefault(str(v.get("nome") or ""), _parse_decimal_opcional(v.get("comissao")))
         saida: list[dict[str, Any]] = []
-        for r in self.vendas_por_vendedor(dias):
+        for r in self.vendas_por_vendedor(dias, loja_id=loja_id):
             total = _parse_decimal_opcional(r.get("total_vendido"))
             pct = comissao_por_nome.get(str(r.get("vendedor") or ""), Decimal("0.00"))
             saida.append(

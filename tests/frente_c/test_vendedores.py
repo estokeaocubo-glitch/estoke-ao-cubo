@@ -91,8 +91,8 @@ def test_desempenho_com_comissao(admin, isolated_db):
         (77.0, 7.0, agora, "Cancelada"),
     ):
         cur.execute(
-            "INSERT INTO vendas (produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, vendedor) "
-            "VALUES (NULL, 1, ?, ?, ?, 'PIX', 'X', ?, 0, 'Ana')",
+            "INSERT INTO vendas (produto_id, quantidade, valor_total, data_venda, lucro, forma_pagamento, cliente, status, desconto, vendedor, loja_id) "
+            "VALUES (NULL, 1, ?, ?, ?, 'PIX', 'X', ?, 0, 'Ana', 1)",
             (valor, data, lucro, status),
         )
     isolated_db.conn.commit()
