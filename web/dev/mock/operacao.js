@@ -311,11 +311,118 @@ function menuComEstabelecimento(ctx) {
   };
 }
 
+// Fluxo de status de um item de comanda (igual ao do RestauranteService).
+const PROXIMO = { Recebido: "Preparando", Preparando: "Pronto", Pronto: "Entregue" };
+const TIPOS_SEM_MESA = { balcao: "balcão", "balcão": "balcão", delivery: "delivery", retirada: "retirada" };
+
+function mockComandas(ctx, rest) {
+  const { ok, fail, guardarSimulado } = ctx;
+  const guarda = () => guardarSimulado("mesas");
+  const mesaNumero = (c) => rest.mesas.find((m) => m.id === c.mesa_id)?.numero ?? null;
+  const resumo = (c) => ({
+    id: c.id,
+    tipo: c.tipo_atendimento,
+    mesa_numero: mesaNumero(c),
+    cliente: c.cliente,
+    garcom: c.garcom,
+    abertura: String(c.data_abertura).slice(0, 16).replace("T", " "),
+    status: c.status,
+    total: fmt(rest.total(c.id)),
+  });
+  const aberta = (valor) => {
+    const id = inteiro(valor, "comanda_id", ctx);
+    if (id.erro) return id;
+    const c = rest.comandas.find((x) => x.id === id.valor);
+    if (!c) return { erro: fail("INVALID_INPUT", "Comanda não encontrada.") };
+    if (c.status !== "aberta") return { erro: fail("INVALID_INPUT", "Comanda não encontrada ou já fechada.") };
+    return { c };
+  };
+  const detalhe = (c) =>
+    ok({
+      comanda: resumo(c),
+      itens: rest.itens
+        .filter((i) => i.comanda_id === c.id)
+        .map((i) => ({ id: i.id, produto_nome: i.produto_nome, quantidade: i.quantidade, subtotal: fmt(i.quantidade * Number(i.preco_unitario)), observacao: i.observacao, status: i.status, proximo_status: PROXIMO[i.status] || "" })),
+      cardapio: rest.produtos.map((p) => ({ id: p.id, nome: p.nome, preco: fmt(p.preco), estoque: 10, categoria: p.categoria })),
+    });
+  const item = (c, valor) => {
+    const id = inteiro(valor, "item_id", ctx);
+    if (id.erro) return id;
+    const it = rest.itens.find((x) => x.id === id.valor && x.comanda_id === c.id);
+    return it ? { it } : { erro: fail("INVALID_INPUT", "Item não encontrado.") };
+  };
+  return {
+    async comanda_listar() {
+      const err = guarda();
+      if (err) return err;
+      return ok({ abertas: rest.comandas.filter((c) => c.status === "aberta").map(resumo), historico: [...rest.comandas].reverse().map(resumo) });
+    },
+    async comanda_nova(tipo) {
+      const err = guarda();
+      if (err) return err;
+      const t = TIPOS_SEM_MESA[String(tipo || "").trim().toLowerCase()];
+      if (!t) return fail("INVALID_INPUT", "Tipo de atendimento inválido. Use: Balcão, Delivery ou Retirada.");
+      const c = { id: rest.proxComanda++, mesa_id: null, tipo_atendimento: t, cliente: "Consumidor Final", data_abertura: rest.agora(), data_fechamento: "", status: "aberta", garcom: "" };
+      rest.comandas.push(c);
+      return ok({ comanda_id: c.id });
+    },
+    async comanda_obter(comandaId) {
+      const err = guarda();
+      if (err) return err;
+      const r = aberta(comandaId);
+      return r.erro || detalhe(r.c);
+    },
+    async comanda_item_adicionar(comandaId, payload) {
+      const err = guarda();
+      if (err) return err;
+      const r = aberta(comandaId);
+      if (r.erro) return r.erro;
+      if (!payload || typeof payload !== "object") return fail("INVALID_INPUT", "Dados inválidos.");
+      const prod = rest.produtos.find((p) => String(p.id) === String(payload.produto_id));
+      if (!prod) return fail("INVALID_INPUT", "Produto não encontrado.");
+      const q = Number.parseInt(payload.quantidade, 10);
+      const qtd = Number.isNaN(q) ? 1 : q;
+      if (qtd < 1) return fail("INVALID_INPUT", "Quantidade do item deve ser maior que zero.");
+      rest.itens.push({ id: rest.proxItem++, comanda_id: r.c.id, produto_id: prod.id, produto_nome: prod.nome, quantidade: qtd, preco_unitario: prod.preco, observacao: String(payload.observacao || "").slice(0, 200), status: "Recebido", data_hora: rest.agora() });
+      return detalhe(r.c);
+    },
+    async comanda_item_avancar(comandaId, itemId) {
+      const err = guarda();
+      if (err) return err;
+      const r = aberta(comandaId);
+      if (r.erro) return r.erro;
+      const i = item(r.c, itemId);
+      if (i.erro) return i.erro;
+      if (!PROXIMO[i.it.status]) return fail("INVALID_INPUT", "Item já entregue.");
+      i.it.status = PROXIMO[i.it.status];
+      return detalhe(r.c);
+    },
+    async comanda_item_remover(comandaId, itemId) {
+      const err = guarda();
+      if (err) return err;
+      const r = aberta(comandaId);
+      if (r.erro) return r.erro;
+      const i = item(r.c, itemId);
+      if (i.erro) return i.erro;
+      rest.itens.splice(rest.itens.indexOf(i.it), 1);
+      return detalhe(r.c);
+    },
+    async comanda_fechar(comandaId) {
+      const err = guarda();
+      if (err) return err;
+      const r = aberta(comandaId);
+      if (r.erro) return r.erro;
+      return fail("NOT_IMPLEMENTED", "O fechamento da comanda com pagamento ainda não está disponível nesta versão. Use o PDV.");
+    },
+  };
+}
+
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
 export function criarMockOperacao(ctx) {
   const rest = criarEstadoRestaurante();
   return {
     ...mockMesas(ctx, rest),
+    ...mockComandas(ctx, rest),
     get_sidebar_menu: menuComEstabelecimento(ctx),
     ...mockClientes(ctx),
     ...mockVendedores(ctx),

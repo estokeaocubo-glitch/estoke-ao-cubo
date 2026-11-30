@@ -141,3 +141,12 @@
 .pg-operacao-mesa-reservada .pg-operacao-status {
   color: var(--warning);
 }
+
+/* comandas (linhas e cartões) */
+.pg-operacao-comanda {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}

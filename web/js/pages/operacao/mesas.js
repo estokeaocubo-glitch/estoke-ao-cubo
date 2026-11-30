@@ -1,5 +1,6 @@
 // Mesas (ação "mesas_manager"): mapa por área, criação em lote, remoção e abertura/consulta de comanda.
 import { h, clear, toast, call, on, criarCiclo, cabecalho, alertaErro, vazio, campo, entrada, mostrarErro, confirmar, ganchos } from "./comum.js";
+import { navigate } from "../../router.js";
 
 const ROTULO_STATUS = { livre: "Livre", ocupada: "Ocupada", reservada: "Reservada" };
 
@@ -113,9 +114,9 @@ async function abrir(m) {
   const res = await call("mesa_abrir_comanda", m.id);
   if (!ciclo?.ativo()) return;
   if (!res.ok) return toast(res.error?.message || "Não foi possível abrir a comanda.", "danger");
-  if (ganchos.abrirComanda) ganchos.abrirComanda(res.data.comanda_id);
-  else toast(`Comanda #${res.data.comanda_id} ${res.data.nova ? "aberta" : "em andamento"}.`, "success");
-  if (res.data.nova) await recarregar();
+  // abre a comanda no editor da tela Comandas (mesma rota do menu)
+  ganchos.comandaAlvo = res.data.comanda_id;
+  navigate("/m/comandas");
 }
 
 async function remover(m) {

@@ -123,3 +123,39 @@ class FachadaOperacaoMixin:
     @requer_permissao("mesas")
     def mesa_abrir_comanda(self, mesa_id: Any) -> dict:
         return self._op_restaurante().mesa_abrir_comanda(mesa_id)
+
+    # -- restaurante: comandas e cozinha (chave "mesas", a mesma do legado) --
+    @safe_call
+    @requer_permissao("mesas")
+    def comanda_listar(self) -> dict:
+        return self._op_restaurante().comanda_listar()
+
+    @safe_call
+    @requer_permissao("mesas")
+    def comanda_nova(self, tipo: Any) -> dict:
+        return self._op_restaurante().comanda_nova(tipo)
+
+    @safe_call
+    @requer_permissao("mesas")
+    def comanda_obter(self, comanda_id: Any) -> dict:
+        return self._op_restaurante().comanda_obter(comanda_id)
+
+    @safe_call
+    @requer_permissao("mesas")
+    def comanda_item_adicionar(self, comanda_id: Any, payload: Any) -> dict:
+        return self._op_restaurante().comanda_item_adicionar(comanda_id, payload)
+
+    @safe_call
+    @requer_permissao("mesas")
+    def comanda_item_avancar(self, comanda_id: Any, item_id: Any) -> dict:
+        return self._op_restaurante().comanda_item_avancar(comanda_id, item_id)
+
+    @safe_call
+    @requer_permissao("mesas")
+    def comanda_item_remover(self, comanda_id: Any, item_id: Any) -> dict:
+        return self._op_restaurante().comanda_item_remover(comanda_id, item_id)
+
+    @safe_call
+    @requer_permissao("mesas")
+    def comanda_fechar(self, comanda_id: Any) -> dict:
+        return self._op_restaurante().comanda_fechar(comanda_id)

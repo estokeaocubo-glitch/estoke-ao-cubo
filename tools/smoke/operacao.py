@@ -59,6 +59,14 @@ def _foto(c, h, shot_dir: pathlib.Path, tela: str, tema: str) -> None:
     h._fixar_tema_e_capturar(c, tema, shot_dir / f"pg_operacao_{tela}_1366x768_{tema}.png", f"operacao {tela}")
 
 
+def _ativo(c, rota: str) -> None:
+    """O item marcado (aria-current) na sidebar/topbar tem de ser o da tela, nunca o "Início"."""
+    seletor = ".nav-item[aria-current=\"page\"], .tb-btn[aria-current=\"page\"]"
+    _esperar(c, f"!!document.querySelector('{seletor}')")
+    atual = c.eval_js(f"(() => {{ const e = document.querySelector('{seletor}'); return e ? e.dataset.href : ''; }})()")
+    assert atual == "#" + rota, f"Item ativo esperado {'#' + rota!r}, veio {atual!r}"
+
+
 def _abrir(c, h, port: int, tema: str, rota: str, seletor: str, **kw) -> None:
     c.call("Emulation.setDeviceMetricsOverride", {"width": 1366, "height": 768, "deviceScaleFactor": 1, "mobile": False})
     try:
@@ -67,6 +75,7 @@ def _abrir(c, h, port: int, tema: str, rota: str, seletor: str, **kw) -> None:
         # diagnóstico: mostra o que a tela exibiu e os erros de console antes de falhar
         corpo = c.eval_js("(document.querySelector('#content') || document.body).innerText.slice(0, 300)")
         raise AssertionError(f"{rota}: seletor {seletor} ausente. Conteúdo: {corpo!r}. Console: {c.console_errors}") from None
+    _ativo(c, rota)
     time.sleep(0.3)
 
 
@@ -123,14 +132,34 @@ def _mesas(c, h, port, shot_dir, tema):
     _js(c, "document.querySelector('#mesa-area').value = 'Varanda'")
     _enviar(c, "form.card")
     _esperar(c, "document.querySelectorAll('.pg-operacao-mesa').length === 5")
-    _clicar(c, "[data-mesa-id='2'] .btn-primary")  # abrir comanda em mesa livre
-    h.wait_text(c, "Comanda #2")
-    _esperar(c, "!!document.querySelector('[data-mesa-id=\"2\"].pg-operacao-mesa-ocupada')")
     _foto(c, h, shot_dir, "mesas", tema)
+    _clicar(c, "[data-mesa-id='2'] .btn-primary")  # abrir comanda em mesa livre: vai para o editor em /m/comandas
+    _esperar(c, "!!document.querySelector('#cmd-cardapio')")
+    h.wait_text(c, "Comanda #2")
+    _ativo(c, "/m/comandas")
+
+
+# --------------------------------------------------------------------------- comandas
+def _comandas(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/comandas", "#cmd-abertas", nicho="restaurante")
+    h.wait_text(c, "Comanda #1")
+    _clicar(c, "[data-comanda-id='1'] .btn-primary")  # editar
+    _esperar(c, "!!document.querySelector('#cmd-itens')")
+    _texto_em(c, "#cmd-total", "R$ 54.50")
+    _clicar(c, "[data-produto-id='2'] .btn-primary")  # adiciona Biscoito Integral
+    _texto_em(c, "#cmd-total", "R$ 64.50")
+    _clicar(c, "#cmd-fechar")  # fechamento com pagamento é do integrador: só avisa
+    h.wait_text(c, "fechamento da comanda")
+    _foto(c, h, shot_dir, "comandas", tema)
+    _clicar(c, "#cmd-voltar")
+    _esperar(c, "!!document.querySelector('#cmd-abertas')")
+    _clicar(c, "#tab-cmd-historico")
+    _esperar(c, "!!document.querySelector('#cmd-historico')")
 
 
 CENARIOS: list[tuple[str, Callable]] = [
     ("mesas", _mesas),
+    ("comandas", _comandas),
     ("anota_tudo", _anota_tudo),
     ("clientes", _clientes),
     ("vendedores", _vendedores),

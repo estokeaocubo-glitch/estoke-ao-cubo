@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from bridge import BridgeError
@@ -21,6 +22,13 @@ if TYPE_CHECKING:  # pragma: no cover
 logger = logging.getLogger("EstokeAoCubo.bridge.restaurante")
 
 AREAS_MESA = ("Salão", "Varanda", "Área Externa", "VIP", "Balcão")
+
+
+_PROXIMO = {"Recebido": "Preparando", "Preparando": "Pronto", "Pronto": "Entregue"}
+
+
+def _proximo(status: str) -> str:
+    return _PROXIMO.get(status, "")
 
 
 def _limpo(valor: Any) -> Any:
@@ -105,3 +113,78 @@ class RestauranteBridge:
         res = self._rest().abrir_comanda_da_mesa(_inteiro(mesa_id, "mesa_id"), self._loja_id())
         self._emitir("comanda", "aberta" if res["nova"] else "consultada")
         return res
+
+    # -- comandas ------------------------------------------------------------------
+    @staticmethod
+    def _comanda_resumo(c: dict, mesa_numero: Any = None) -> dict:
+        mesa = _limpo(mesa_numero if mesa_numero is not None else c.get("mesa_numero"))
+        return {
+            "id": int(c["id"]),
+            "tipo": _txt(c.get("tipo_atendimento")) or "mesa",
+            "mesa_numero": int(mesa) if mesa is not None else None,
+            "cliente": _txt(c.get("cliente")) or "Consumidor Final",
+            "garcom": _txt(c.get("garcom")),
+            "abertura": _txt(c.get("data_abertura"))[:16].replace("T", " "),
+            "status": _txt(c.get("status")),
+            "total": fmt_dec(_limpo(c.get("total"))),
+        }
+
+    def comanda_listar(self) -> dict:
+        loja = self._loja_id()
+        rest = self._rest()
+        return {
+            "abertas": [self._comanda_resumo(c) for c in rest.listar_comandas_abertas(loja_id=loja)],
+            # o legado pede 30 DIAS de histórico (o segundo argumento é `dias`)
+            "historico": [self._comanda_resumo(c) for c in rest.listar_comandas_historico(30, loja_id=loja)],
+        }
+
+    def comanda_nova(self, tipo: Any) -> dict:
+        cid = self._rest().abrir_comanda_sem_mesa(tipo, self._loja_id())
+        self._emitir("comanda", "aberta")
+        return {"comanda_id": cid}
+
+    def comanda_obter(self, comanda_id: Any) -> dict:
+        loja = self._loja_id()
+        rest = self._rest()
+        c = rest.comanda_aberta_da_loja(comanda_id, loja)
+        mesa_numero = None
+        if c.get("mesa_id"):
+            mesa_numero = next((m["numero"] for m in rest.listar_mesas(loja_id=loja) if m["id"] == c["mesa_id"]), None)
+        itens = [
+            {
+                "id": int(i["id"]),
+                "produto_nome": _txt(i.get("produto_nome")),
+                "quantidade": int(i.get("quantidade") or 0),
+                "subtotal": fmt_dec(Decimal(str(i.get("quantidade") or 0)) * Decimal(str(i.get("preco_unitario") or 0))),
+                "observacao": _txt(i.get("observacao")),
+                "status": _txt(i.get("status")),
+                "proximo_status": _proximo(_txt(i.get("status"))),
+            }
+            for i in rest.listar_itens_comanda(int(c["id"]))
+        ]
+        cardapio = [
+            {"id": int(p["id"]), "nome": _txt(p.get("nome")), "preco": fmt_dec(_limpo(p.get("preco"))), "estoque": _limpo(p.get("quantidade")), "categoria": _txt(p.get("categoria"))}
+            for p in rest.listar_produtos_vendaveis()
+        ]
+        return {"comanda": self._comanda_resumo(c, mesa_numero), "itens": itens, "cardapio": cardapio}
+
+    def comanda_item_adicionar(self, comanda_id: Any, payload: Any) -> dict:
+        d = _dados(payload)
+        self._rest().adicionar_produto_na_comanda(comanda_id, d.get("produto_id"), d.get("quantidade"), d.get("observacao"), self._loja_id())
+        self._emitir("comanda", "item_adicionado")
+        return self.comanda_obter(comanda_id)
+
+    def comanda_item_avancar(self, comanda_id: Any, item_id: Any) -> dict:
+        self._rest().avancar_item_da_comanda(comanda_id, item_id, self._loja_id())
+        self._emitir("comanda", "item_status")
+        return self.comanda_obter(comanda_id)
+
+    def comanda_item_remover(self, comanda_id: Any, item_id: Any) -> dict:
+        self._rest().remover_item_da_comanda(comanda_id, item_id, self._loja_id())
+        self._emitir("comanda", "item_removido")
+        return self.comanda_obter(comanda_id)
+
+    def comanda_fechar(self, comanda_id: Any) -> dict:
+        """Fechamento com pagamento reaproveita o PDV: fica para o integrador (D5)."""
+        self._rest().comanda_aberta_da_loja(comanda_id, self._loja_id())
+        raise BridgeError("NOT_IMPLEMENTED", "O fechamento da comanda com pagamento ainda não está disponível nesta versão. Use o PDV.")

@@ -203,5 +203,5 @@ export function formatarDia(iso) {
   return a && m && d ? `${d}/${m}/${a}` : String(iso);
 }
 
-/** Ganchos entre telas (evita import circular): o editor de comanda registra `abrirComanda(id)`. */
-export const ganchos = { abrirComanda: null };
+/** Ganchos entre telas (evita import circular): Mesas deixa em `comandaAlvo` a comanda que a tela Comandas deve abrir. */
+export const ganchos = { comandaAlvo: null };

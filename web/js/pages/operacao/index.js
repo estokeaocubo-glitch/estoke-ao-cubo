@@ -5,8 +5,10 @@ import { renderClientes, desmontarClientes } from "./clientes.js";
 import { renderVendedores, desmontarVendedores } from "./vendedores.js";
 import { renderAnotaTudo, desmontarAnotaTudo } from "./anota_tudo.js";
 import { renderMesas, desmontarMesas } from "./mesas.js";
+import { renderComandas, desmontarComandas } from "./comandas.js";
 
 registrarTela("mesas_manager", { render: renderMesas, unmount: desmontarMesas });
+registrarTela("comandas_dialog", { render: renderComandas, unmount: desmontarComandas });
 registrarTela("anota_tudo_dialog", { render: renderAnotaTudo, unmount: desmontarAnotaTudo });
 registrarTela("clientes_manager", { render: renderClientes, unmount: desmontarClientes });
 registrarTela("vendedores_dialog", { render: renderVendedores, unmount: desmontarVendedores });

@@ -18,6 +18,10 @@ logger = logging.getLogger("EstokeAoCubo.services.restaurante")
 _CENTAVOS = Decimal("0.01")
 
 
+# tipos de atendimento sem mesa aceitos (chave normalizada -> valor gravado, como no legado)
+_TIPOS_SEM_MESA = {"balcao": "balcão", "balcão": "balcão", "delivery": "delivery", "retirada": "retirada"}
+
+
 def _df_to_records(df: Any) -> list[dict[str, Any]]:
     """Converte DataFrame (ou lista) para list[dict] preservando vazio como []."""
     if df is None:
@@ -327,3 +331,73 @@ class RestauranteService:
     def remover_mesa_da_loja(self, mesa_id: Any, loja_id: int | None) -> None:
         mesa = self.obter_mesa(mesa_id, loja_id)
         self.remover_mesa(int(mesa["id"]))
+
+    # -- comandas e cozinha por loja --
+    FLUXO_ITEM = ("Recebido", "Preparando", "Pronto", "Entregue")
+
+    def comanda_da_loja(self, comanda_id: Any, loja_id: int | None) -> dict[str, Any]:
+        """Comanda da loja informada ou ValueError (impede ler/alterar comanda de outra loja)."""
+        try:
+            cid = int(comanda_id)
+        except (TypeError, ValueError):
+            raise ValueError("Comanda inválida.") from None
+        c = self.get_comanda(cid)
+        dono = c.get("loja_id") if c else None
+        if not c or (loja_id is not None and dono is not None and int(dono) != int(loja_id)):
+            raise ValueError("Comanda não encontrada.")
+        return c
+
+    def comanda_aberta_da_loja(self, comanda_id: Any, loja_id: int | None) -> dict[str, Any]:
+        c = self.comanda_da_loja(comanda_id, loja_id)
+        if str(c.get("status") or "") != "aberta":
+            raise ValueError("Comanda não encontrada ou já fechada.")
+        return c
+
+    def abrir_comanda_sem_mesa(self, tipo: Any, loja_id: int | None) -> int:
+        chave = str(tipo or "").strip().lower()
+        if chave not in _TIPOS_SEM_MESA:
+            raise ValueError("Tipo de atendimento inválido. Use: Balcão, Delivery ou Retirada.")
+        return self.abrir_comanda(mesa_id=None, tipo_atendimento=_TIPOS_SEM_MESA[chave], loja_id=loja_id)
+
+    def listar_produtos_vendaveis(self) -> list[dict[str, Any]]:
+        return _df_to_records(self.db.listar_produtos_vendaveis())
+
+    def adicionar_produto_na_comanda(
+        self, comanda_id: Any, produto_id: Any, quantidade: Any, observacao: Any, loja_id: int | None
+    ) -> None:
+        """Adiciona item com nome e preço lidos do cadastro (o cliente não informa preço)."""
+        self.comanda_aberta_da_loja(comanda_id, loja_id)
+        try:
+            pid = int(produto_id)
+        except (TypeError, ValueError):
+            raise ValueError("Produto inválido.") from None
+        prod = next((p for p in self.listar_produtos_vendaveis() if int(p["id"]) == pid), None)
+        if not prod:
+            raise ValueError("Produto não encontrado.")
+        self.adicionar_item_comanda(int(comanda_id), pid, prod["nome"], quantidade, prod["preco"], str(observacao or "")[:200])
+
+    def _item_da_comanda(self, comanda_id: Any, item_id: Any, loja_id: int | None) -> dict[str, Any]:
+        self.comanda_aberta_da_loja(comanda_id, loja_id)
+        try:
+            iid = int(item_id)
+        except (TypeError, ValueError):
+            raise ValueError("Item inválido.") from None
+        for it in self.listar_itens_comanda(int(comanda_id)):
+            if int(it["id"]) == iid:
+                return it
+        raise ValueError("Item não encontrado.")
+
+    def remover_item_da_comanda(self, comanda_id: Any, item_id: Any, loja_id: int | None) -> None:
+        self.remover_item_comanda(int(self._item_da_comanda(comanda_id, item_id, loja_id)["id"]))
+
+    def avancar_item_da_comanda(self, comanda_id: Any, item_id: Any, loja_id: int | None) -> str:
+        it = self._item_da_comanda(comanda_id, item_id, loja_id)
+        return self._avancar(it, int(it["id"]))
+
+    def _avancar(self, item: dict[str, Any], item_id: int) -> str:
+        status = str(item.get("status") or "")
+        if status not in self.FLUXO_ITEM[:-1]:
+            raise ValueError("Item já entregue.")
+        proximo = self.FLUXO_ITEM[self.FLUXO_ITEM.index(status) + 1]
+        self.atualizar_status_item_comanda(item_id, proximo)
+        return proximo
