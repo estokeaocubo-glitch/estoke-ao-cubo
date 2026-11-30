@@ -96,3 +96,19 @@ class FachadaFinanceiroMixin:
     @_exige("contas_pagar")
     def conta_pagar_cancelar(self, conta_id: Any) -> Any:
         return _financeiro(self).conta_pagar_cancelar(conta_id)
+
+    # -- DRE, fluxo de caixa e comissões (permissão "ver_relatorio", como o login de admin do legado) --
+    @safe_call
+    @_exige("ver_relatorio")
+    def dre_obter(self, periodo: Any = "mes") -> Any:
+        return _financeiro(self).dre_obter(periodo)
+
+    @safe_call
+    @_exige("ver_relatorio")
+    def dre_fluxo_caixa(self, dias: Any = 90) -> Any:
+        return _financeiro(self).dre_fluxo_caixa(dias)
+
+    @safe_call
+    @_exige("ver_relatorio")
+    def dre_comissoes(self, periodo: Any = "mes") -> Any:
+        return _financeiro(self).dre_comissoes(periodo)

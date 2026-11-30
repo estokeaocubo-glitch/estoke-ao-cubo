@@ -97,10 +97,26 @@ def _acao_contas_pagar(c: Any, h: Any) -> None:
     _limpar_toasts(c)
 
 
+def _acao_dre(c: Any, h: Any) -> None:
+    h.wait_text(c, "RESULTADO LÍQUIDO")
+    c.eval_js("document.querySelector('.seg button[data-valor=ano]').click()")
+    h.wait_text(c, "Ano Atual")
+    _clicar(c, "#pgf-dre-aba-fluxo")
+    h.wait_text(c, "Saldo projetado")
+    c.eval_js("document.querySelector('.seg button[data-valor=\"30\"]').click()")
+    h.wait_text(c, "Média diária de vendas")
+    _clicar(c, "#pgf-dre-aba-comissoes")
+    h.wait_text(c, "Total Geral")
+    assert "vendedor removido" in _texto(c), "vendedor removido não sinalizado"
+    c.eval_js("document.querySelector('.seg button[data-valor=semana]').click()")
+    h.wait_text(c, "Comissões de Serviços")
+
+
 ROTEIROS: list[tuple[str, str, str, Callable[[Any, Any], None]]] = [
     ("gastos", "/m/gastos", "#pgf-gasto-valor", _acao_gastos),
     ("saldo", "/m/saldo", "#pgf-saldo-entrada", _acao_saldo),
     ("contas_pagar", "/m/contas-pagar", "#pgf-cp-total", _acao_contas_pagar),
+    ("dre", "/t/dre", "#pgf-dre-aba-dre", _acao_dre),
 ]
 
 

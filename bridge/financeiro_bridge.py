@@ -35,6 +35,11 @@ class FinanceiroBridge:
 
         return ContasPagarService(self._root._db)
 
+    def _dre(self):
+        from services.dre_service import DreService
+
+        return DreService(self._root._db)
+
     def _avisar(self, area: str, acao: str, loja_id: int) -> None:
         self._root._events.emit("financeiro_changed", {"area": area, "acao": acao, "loja_id": loja_id})
 
@@ -95,3 +100,13 @@ class FinanceiroBridge:
         res = self._contas().cancelar(conta_id, loja)
         self._avisar("contas_pagar", "cancelada", loja)
         return res
+
+    # -- DRE, fluxo de caixa e comissões ---------------------------------------
+    def dre_obter(self, periodo: Any = "mes") -> dict:
+        return self._dre().dre(periodo, self._loja())
+
+    def dre_fluxo_caixa(self, dias: Any = 90) -> dict:
+        return self._dre().fluxo(dias, self._loja())
+
+    def dre_comissoes(self, periodo: Any = "mes") -> dict:
+        return self._dre().comissoes(periodo, self._loja())

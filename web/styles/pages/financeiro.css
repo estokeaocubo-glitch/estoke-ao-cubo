@@ -23,3 +23,22 @@
 .pg-financeiro-linha-sel {
   background: var(--active-bg);
 }
+
+.pg-financeiro-dre-linha {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  border-bottom: var(--border);
+  font-size: var(--fs-md);
+}
+
+.pg-financeiro-dre-forte {
+  font-weight: 700;
+}
+
+.pg-financeiro-dre-recuo {
+  padding-left: var(--sp-5);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}

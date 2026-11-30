@@ -215,5 +215,61 @@ export function criarMockFinanceiro(ctx) {
       avisar("contas_pagar", "cancelada");
       return ok({ mensagem: "Conta cancelada." });
     },
+
+    // ---- DRE, fluxo de caixa e comissões ----
+    async dre_obter(periodo = "mes") {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      const per = String(periodo || "mes");
+      if (!["mes", "trimestre", "ano"].includes(per)) return fail("INVALID_INPUT", "Período inválido (mes, trimestre ou ano).");
+      const k = { mes: 1, trimestre: 3, ano: 12 }[per];
+      const hoje0 = new Date();
+      const mesIni = per === "mes" ? hoje0.getMonth() : per === "trimestre" ? Math.floor(hoje0.getMonth() / 3) * 3 : 0;
+      const p2 = (n) => String(n).padStart(2, "0");
+      const vendas = 4200 * k, servicos = 650 * k, deducoes = 130 * k, cmv = 1900 * k, custoServ = 210 * k;
+      const fixas = 420 * k, variaveis = 310 * k;
+      const bruta = vendas + servicos, liquida = bruta - deducoes, lucroBruto = liquida - cmv - custoServ, resultado = lucroBruto - fixas - variaveis;
+      return ok({
+        periodo: per, inicio: `${hoje0.getFullYear()}-${p2(mesIni + 1)}-01`, fim: hojeISO(),
+        receita_bruta: dinheiro(bruta), receita_vendas: dinheiro(vendas), receita_servicos: dinheiro(servicos), deducoes: dinheiro(deducoes),
+        receita_liquida: dinheiro(liquida), cmv: dinheiro(cmv), custo_servicos: dinheiro(custoServ), custo_total: dinheiro(cmv + custoServ),
+        lucro_bruto: dinheiro(lucroBruto), despesas_fixas: dinheiro(fixas), despesas_variaveis: dinheiro(variaveis), despesas_total: dinheiro(fixas + variaveis),
+        resultado_operacional: dinheiro(resultado), contas_pagas: "0.00", resultado_liquido: dinheiro(resultado),
+        margem_bruta: dinheiro((lucroBruto / liquida) * 100), margem_liquida: dinheiro((resultado / liquida) * 100),
+      });
+    },
+    async dre_fluxo_caixa(dias = 90) {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      if (typeof dias === "boolean" || (typeof dias === "number" && !Number.isInteger(dias)) || ![30, 60, 90].includes(Number(String(dias).trim()))) return fail("INVALID_INPUT", "Horizonte inválido (30, 60 ou 90 dias).");
+      const n = Number(dias);
+      const base = [];
+      for (const c of contas.filter((x) => x.status === "Pendente")) {
+        if (c.data_vencimento >= hojeISO() && c.data_vencimento <= somarDias(hojeISO(), n)) base.push({ data: c.data_vencimento, tipo: "saida", descricao: c.descricao, v: -c.valor });
+      }
+      base.push({ data: somarDias(hojeISO(), 7), tipo: "saida_fixa", descricao: "Aluguel da loja", v: -420 });
+      for (let d = 1; d <= n; d += 7) base.push({ data: somarDias(hojeISO(), d), tipo: "projecao_vendas", descricao: "Projeção vendas (semana)", v: 980 });
+      base.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+      const rotulos = { saida: "Saída", saida_fixa: "Saída fixa", entrada: "Entrada", projecao_vendas: "Projeção de vendas" };
+      let acc = saldo();
+      return ok({
+        dias: n, saldo_atual: dinheiro(saldo()), media_diaria_vendas: dinheiro(140),
+        projecao: base.map((i) => { acc += i.v; return { data: i.data, tipo: i.tipo, tipo_rotulo: rotulos[i.tipo], descricao: i.descricao, valor: dinheiro(i.v), saldo_acumulado: dinheiro(acc) }; }),
+      });
+    },
+    async dre_comissoes(periodo = "mes") {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      const per = String(periodo || "mes");
+      if (!["semana", "mes", "ano"].includes(per)) return fail("INVALID_INPUT", "Período inválido (semana, mes ou ano).");
+      const k = { semana: 1, mes: 4, ano: 48 }[per];
+      return ok({
+        periodo: per, periodo_inicio: hojeISO(),
+        vendas: [
+          { vendedor: "Lucas", taxa_comissao: "5.00", num_vendas: 6 * k, faturamento: dinheiro(900 * k), lucro: dinheiro(380 * k), comissao: dinheiro(45 * k) },
+          { vendedor: "Marina", taxa_comissao: "3.50", num_vendas: 4 * k, faturamento: dinheiro(700 * k), lucro: dinheiro(290 * k), comissao: dinheiro(24.5 * k) },
+          { vendedor: "Beto (vendedor removido)", taxa_comissao: "0.00", num_vendas: 1, faturamento: "80.00", lucro: "30.00", comissao: "0.00" },
+        ],
+        servicos: [{ vendedor: "Marina", taxa_comissao: "3.50", num_servicos: 2 * k, faturamento: dinheiro(260 * k), comissao: dinheiro(9.1 * k) }],
+        total_vendas: dinheiro(69.5 * k), total_servicos: dinheiro(9.1 * k), total: dinheiro(78.6 * k),
+      });
+    },
   };
 }
