@@ -73,6 +73,30 @@ def bridge(isolated_db):
     b._shutdown()
 
 
+def _metodos_dos_mixins() -> set[str]:
+    """Métodos públicos declarados nos mixins bridge/fachada_*.py (Marco 4)."""
+    from bridge.fachada_catalogo import FachadaCatalogoMixin
+    from bridge.fachada_comum import FachadaComumMixin
+    from bridge.fachada_financeiro import FachadaFinanceiroMixin
+    from bridge.fachada_operacao import FachadaOperacaoMixin
+
+    return {
+        n for m in (FachadaComumMixin, FachadaCatalogoMixin, FachadaFinanceiroMixin, FachadaOperacaoMixin)
+        for n, v in vars(m).items() if not n.startswith("_") and callable(v)
+    }
+
+
+class TestMixinsDasFrentes:
+    def test_metodos_dos_mixins_exigem_login_quando_nao_publicos(self, bridge):
+        """Todo método não público de mixin recusa chamada sem sessão (antes de olhar os argumentos)."""
+        for nome in sorted(_metodos_dos_mixins()):
+            metodo = getattr(bridge, nome)
+            if getattr(metodo, "_bridge_access", None) == "publico":
+                continue
+            res = metodo()
+            assert res["ok"] is False and res["error"]["code"] == "NOT_AUTHENTICATED", (nome, res)
+
+
 class TestIntrospeccaoEContratoDecoradores:
     def test_todo_metodo_publico_tem_decorador_acesso(self, bridge):
         sem_decorador = []
@@ -113,8 +137,8 @@ class TestPermissoesPorMetodo:
 
         protegidos = []
         for nome in sorted(dir(bridge)):
-            if nome.startswith("_"):
-                continue
+            if nome.startswith("_") or nome in _metodos_dos_mixins():
+                continue  # métodos das frentes (Marco 4) têm matriz própria em tests/frente_*/
             attr = getattr(bridge, nome)
             if getattr(attr, "_bridge_access", None) == "protegido":
                 protegidos.append((nome, getattr(attr, "_bridge_permissao")))

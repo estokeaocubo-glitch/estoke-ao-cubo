@@ -277,17 +277,22 @@ function slugify(t) {
   return String(t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
 }
 
+// Espelha BOTAO_ACAO_MAP (services/nicho_service.py) e PERMISSAO_MAP (services/auth_service.py):
+// [texto do botão, chave de permissão, ação]. As telas das frentes são registradas pela ação.
 function menuParaPerfil() {
   const itens = [
-    ["Operação", [["CAIXA", "caixa"], ["ANOTA TUDO", "vender"], ["MESAS", "mesas"], ["ETIQUETAS", "etiquetas"]]],
-    ["Catálogo", [["KITS", "kits"], ["INVENTÁRIO", "editar"], ["COMPRAS", "adicionar"], ["CLIENTES", "clientes"], ["VENDEDORES", "vendedores"]]],
-    ["Financeiro", [["SALDO", "gastos"], ["GASTOS", "gastos"], ["CONTAS PAGAR", "contas_pagar"]]],
-    ["Sistema & IA", [["CONFIG", "ver_config"], ["CHAT IA", "chat_ia"]]],
+    ["Operação", [["CAIXA", "caixa", "caixa_dialog"], ["ANOTA TUDO", "vender", "anota_tudo_dialog"], ["MESAS", "mesas", "mesas_manager"],
+      ["COMANDAS", "mesas", "comandas_dialog"], ["COZINHA", "mesas", "cozinha_dialog"], ["TROCAS", "vender", "trocas_dialog"], ["ETIQUETAS", "etiquetas", "etiquetas_dialog"]]],
+    ["Catálogo", [["REPOSIÇÃO", "adicionar", "lista_reposicao"], ["KITS", "kits", "kit_manager"], ["INVENTÁRIO", "editar", "inventario_dialog"],
+      ["COMPRAS", "adicionar", "sugestao_compras_dialog"], ["CATEGORIAS", "categorias", "categorias_manager"], ["FORNECEDORES", "fornecedores", "fornecedores_manager"],
+      ["INSUMOS", "insumos", "insumos_manager"], ["PRODUÇÃO", "producao", "producao_dialog"], ["CLIENTES", "clientes", "clientes_manager"], ["VENDEDORES", "vendedores", "vendedores_dialog"]]],
+    ["Financeiro", [["SALDO", "gastos", "saldo_dialog"], ["GASTOS", "gastos", "gastos_dialog"], ["CONTAS PAGAR", "contas_pagar", "contas_pagar_dialog"]]],
+    ["Sistema & IA", [["CONFIG", "ver_config", "config_dialog"], ["CHAT IA", "chat_ia", "chat_ai"]]],
   ];
   const secoes = itens.map(([titulo, list]) => ({
     id: slugify(titulo),
     titulo,
-    itens: list.map(([texto, chave]) => ({ id: slugify(texto), texto, acao: slugify(texto), permitido: temChave(chave) })),
+    itens: list.map(([texto, chave, acao]) => ({ id: slugify(texto), texto, acao, permitido: temChave(chave) })),
   }));
   const topbar = [
     ["ADICIONAR", "adicionar"], ["VENDER", "vender"], ["SERVIÇO", "vender"],

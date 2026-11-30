@@ -188,6 +188,30 @@ def start_server():
     return srv, srv.server_address[1]
 
 
+# Todo Chrome headless aberto pelo harness é encerrado na saída do processo (mesmo após assert
+# ou exceção), para não deixar chrome.exe órfão consumindo memória entre rodadas.
+_CHROMES_ABERTOS: list = []
+
+
+def _encerrar_chromes_abertos() -> None:
+    for proc in list(_CHROMES_ABERTOS):
+        try:
+            if proc.poll() is None:
+                if sys.platform == "win32":
+                    # /T derruba também os processos-filho (renderer, GPU) do Chrome
+                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=10)
+                else:
+                    proc.kill()
+        except Exception:
+            pass
+    _CHROMES_ABERTOS.clear()
+
+
+import atexit  # noqa: E402
+
+atexit.register(_encerrar_chromes_abertos)
+
+
 def start_chrome(url: str, width: int, height: int):
     # Porta livre para remote debugging
     s = socket.socket()
@@ -210,6 +234,7 @@ def start_chrome(url: str, width: int, height: int):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    _CHROMES_ABERTOS.append(proc)
     deadline = time.monotonic() + 25.0
     ws_url = None
     while time.monotonic() < deadline:
@@ -233,13 +258,19 @@ def start_chrome(url: str, width: int, height: int):
 def close_chrome(cdp: CDPClient, proc: subprocess.Popen) -> None:
     cdp.close()
     try:
-        proc.terminate()
-        proc.wait(timeout=3)
+        if sys.platform == "win32" and proc.poll() is None:
+            # terminate() no Windows só derruba o processo principal e deixa renderers órfãos
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=10)
+        else:
+            proc.terminate()
+        proc.wait(timeout=5)
     except Exception:
         try:
             proc.kill()
         except Exception:
             pass
+    if proc in _CHROMES_ABERTOS:
+        _CHROMES_ABERTOS.remove(proc)
 
 
 def wait_selector(cdp: CDPClient, sel: str, timeout: float = 8.0) -> None:
