@@ -212,3 +212,17 @@ class ProducaoService:
                 raise ValueError("Ficha técnica não encontrada.")
             self.remover_ficha(fid)
         return {"mensagem": "Ficha técnica removida!"}
+
+    def painel_producao(self, loja_id) -> dict:
+        with self.db._lock:
+            return {
+                "fichas": self._registros(self.db.listar_fichas_tecnicas(loja_id=int(loja_id))),
+                "producoes": self._registros(self.db.listar_producoes(30, loja_id=int(loja_id))),
+            }
+
+    def produzir_da_loja(self, ficha_id, quantidade, observacao, loja_id) -> dict:
+        with self.db._lock:
+            fid = self._ficha_da_loja(ficha_id, loja_id)
+            if fid is None and self._id_ou_none(ficha_id) is not None:
+                raise ValueError("Ficha técnica não encontrada.")
+            return {"mensagem": self.produzir(fid, quantidade, observacao, loja_id=int(loja_id))}

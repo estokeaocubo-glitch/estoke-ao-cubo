@@ -183,3 +183,19 @@ class FachadaCatalogoMixin:
     @requer_permissao("insumos")
     def insumo_ficha_remover(self, ficha_id: Any) -> Any:
         return self._est().ficha_remover(ficha_id)
+
+    # -- produção --
+    @safe_call
+    @requer_permissao("producao")
+    def producao_painel(self) -> Any:
+        return self._est().producao_painel()
+
+    @safe_call
+    @requer_permissao("producao")
+    def producao_ficha_itens(self, ficha_id: Any) -> Any:
+        return self._est().ficha_itens(ficha_id)
+
+    @safe_call
+    @requer_permissao("producao")
+    def producao_registrar(self, dados: Any) -> Any:
+        return self._est().producao_registrar(dados)

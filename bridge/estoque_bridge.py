@@ -109,3 +109,14 @@ class EstoqueBridge:
         res = self._producao().remover_ficha_da_loja(ficha_id, loja)
         self._emitir("ficha", "removida")
         return res
+
+    def producao_painel(self) -> dict:
+        _, loja = self._ctx()
+        return self._producao().painel_producao(loja)
+
+    def producao_registrar(self, dados: Any) -> dict:
+        _, loja = self._ctx()
+        d = _dict_obrigatorio(dados)
+        res = self._producao().produzir_da_loja(d.get("ficha_id"), d.get("quantidade"), d.get("observacao"), loja)
+        self._emitir("producao", "registrada")
+        return res

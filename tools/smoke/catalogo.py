@@ -229,6 +229,21 @@ def _insumos(h, c, base, tema, shot_dir):
     _capturar(h, c, tema, shot_dir, "insumos")
 
 
+def _producao(h, c, base, tema, shot_dir):
+    _montar(h, c, base, tema, "producao_dialog", "#pg-prod-produzir")
+    h.wait_selector(c, "#pg-prod-insumos li")
+    _clicar(c, "#pg-prod-produzir")
+    _esperar_texto(h, c, "Quantidade inválida.")
+    _definir(c, "#pg-prod-qtd", "500")
+    _clicar(c, "#pg-prod-produzir")
+    _esperar_texto(h, c, "Insumo 'Açúcar' insuficiente.")
+    _definir(c, "#pg-prod-qtd", "50")
+    _definir(c, "#pg-prod-obs", "Lote da manhã")
+    _clicar(c, "#pg-prod-produzir")
+    _esperar_texto(h, c, "50 unidades de 'Caneca Personalizada' produzidas com sucesso!")
+    _esperar_texto(h, c, "Lote da manhã")
+    _capturar(h, c, tema, shot_dir, "producao")
+
 
 # @@TELAS@@
 
@@ -241,6 +256,7 @@ TELAS = (
     ("fornecedores", _fornecedores),
     ("trocas", _trocas),
     ("insumos", _insumos),
+    ("producao", _producao),
     # @@REGISTRO@@
 )
 

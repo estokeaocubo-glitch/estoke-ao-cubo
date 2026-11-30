@@ -494,6 +494,26 @@ function secaoProducao(b) {
       mudou("ficha", "removida");
       return { mensagem: "Ficha técnica removida!" };
     }),
+    producao_painel: proteger("producao", () => ({ fichas: fichas.map(fichaResumo), producoes: producoes.map((x) => ({ ...x })) })),
+    producao_ficha_itens: proteger("producao", (id) => { const f = fichaPorId(id); return { ficha: { id: f.id, nome: f.nome, rendimento: f.rendimento }, itens: itensFicha(f) }; }),
+    producao_registrar: proteger("producao", (d) => {
+      exigirDict(d);
+      if (!idValido(d.ficha_id)) throw new Error("Selecione uma ficha técnica.");
+      const qtd = Number(String(d.quantidade ?? "").trim());
+      if (!Number.isInteger(qtd) || qtd <= 0) throw new Error("Quantidade inválida.");
+      const f = fichaPorId(d.ficha_id);
+      const mult = qtd / f.rendimento;
+      for (const it of f.itens) {
+        const ins = insumoPorId(it.insumo_id);
+        if (ins.quantidade < it.quantidade * mult) throw new Error(`Insumo '${ins.nome}' insuficiente. Precisa: ${(it.quantidade * mult).toFixed(2)}, Tem: ${ins.quantidade}`);
+      }
+      for (const it of f.itens) insumoPorId(it.insumo_id).quantidade -= it.quantidade * mult;
+      const prod = produtos.find((p) => p.id === f.produto_id);
+      prod.quantidade += qtd;
+      producoes.unshift({ id: producoes.length + 1, data: hoje(), quantidade_produzida: qtd, observacao: txt(d.observacao), loja_id: 1, ficha_nome: f.nome, produto_nome: prod.nome });
+      mudou("producao", "registrada");
+      return { mensagem: `${qtd} unidades de '${prod.nome}' produzidas com sucesso!` };
+    }),
   };
 }
 
