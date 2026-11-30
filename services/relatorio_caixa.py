@@ -249,7 +249,7 @@ _SQL_FECHAMENTO = """
            COALESCE(c.valor_fechamento_calculado, 0), COALESCE(c.valor_fechamento_declarado, c.valor_fechamento, 0),
            COALESCE(c.diferenca, 0), COALESCE(c.observacao, '')
     FROM caixa c LEFT JOIN usuarios u ON u.id = c.usuario_id
-    WHERE c.status = 'fechado' AND c.loja_id = ?"""
+    WHERE c.status = 'fechado' AND (c.loja_id = ? OR c.loja_id IS NULL)"""
 _CAMPOS = (
     "id", "data_abertura", "data_fechamento", "operador", "valor_abertura", "total_vendas", "total_dinheiro", "total_pix",
     "total_cartao", "total_fiado", "total_sangrias", "total_suprimentos", "esperado", "informado", "diferenca", "observacao",

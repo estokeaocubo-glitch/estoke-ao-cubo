@@ -113,3 +113,22 @@
 .pg-financeiro-tabela th.num {
   white-space: nowrap;
 }
+
+/* Tabelas largas (fechamentos de caixa): células compactas para a coluna PDF caber em 1366px. */
+.pg-financeiro-tabela-compacta table {
+  width: 100%;
+}
+
+.pg-financeiro-tabela-compacta th,
+.pg-financeiro-tabela-compacta td {
+  padding: 8px 6px;
+  font-size: var(--fs-sm);
+}
+
+.pg-financeiro-tabela-compacta th:last-child,
+.pg-financeiro-tabela-compacta td:last-child {
+  position: sticky;
+  right: 0;
+  white-space: nowrap;
+  background: var(--surface, inherit);
+}

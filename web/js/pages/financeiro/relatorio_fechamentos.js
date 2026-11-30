@@ -55,10 +55,10 @@ export async function painelFechamentos(painel, ctx) {
           ["Esperado", (c) => formatBRL(c.esperado), true],
           ["Informado", (c) => formatBRL(c.informado), true],
           ["Diferença", (c) => valorColorido(c.diferenca), true],
-          ["PDF", (c) => h("button", { class: "btn", type: "button", dataset: { pdf: String(c.id) }, "aria-label": `Gerar PDF do caixa ${c.id}`, onClick: () => gerarPdf(c) }, "PDF")],
+          ["PDF", (c) => h("button", { class: "btn btn-sm", type: "button", dataset: { pdf: String(c.id) }, "aria-label": `Gerar PDF do caixa ${c.id}`, onClick: () => gerarPdf(c) }, "PDF")],
         ],
         d.itens,
-        { caption: "Fechamentos de caixa", id: "pgf-rel-fech-tabela" }
+        { caption: "Fechamentos de caixa", id: "pgf-rel-fech-tabela", classe: "pg-financeiro-tabela-compacta" }
       ),
       d.truncado ? h("p", { class: "page-sub" }, "Mostrando os 200 fechamentos mais recentes.") : null
     )

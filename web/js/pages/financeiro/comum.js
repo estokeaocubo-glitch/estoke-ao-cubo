@@ -235,10 +235,10 @@ export function pedirTexto({ titulo, descricao, rotulo, confirmarTexto = "Contin
 }
 
 /** Tabela padrão (cabeçalho + linhas); colunas: [titulo, (linha) => conteudo, numerica?]. Dados entram via textContent. */
-export function tabela(colunas, linhas, { caption = "", id = "" } = {}) {
+export function tabela(colunas, linhas, { caption = "", id = "", classe = "" } = {}) {
   return h(
     "div",
-    { class: "table-wrap pg-financeiro-tabela" },
+    { class: `table-wrap pg-financeiro-tabela${classe ? ` ${classe}` : ""}` },
     h(
       "table",
       { class: "data-table", id: id || undefined },

@@ -61,3 +61,11 @@ def test_pdf_do_fechamento(bridge, isolated_db, tmp_path):
     assert res["arquivo"].startswith(f"fechamento_caixa_{cid}_") and res["arquivo"].endswith(".pdf")
     assert (destino / res["arquivo"]).read_bytes().startswith(b"%PDF")  # observação com marcação não derruba o ReportLab
     assert len(list(destino.iterdir())) == 1
+
+
+def test_fechamento_sem_loja_aparece_como_nas_demais_consultas(bridge, isolated_db):
+    legado = _fechado(isolated_db)
+    isolated_db.conn.execute("UPDATE caixa SET loja_id = NULL WHERE id = ?", (legado,))
+    isolated_db.conn.commit()
+    logar_admin(bridge)
+    assert [c["id"] for c in ok(bridge.relatorio_fechamentos("todos"))["itens"]] == [legado]
