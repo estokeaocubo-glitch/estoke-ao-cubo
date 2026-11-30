@@ -7,3 +7,5 @@ Métodos novos em `database.py`, migrações ou mudanças em arquivos congelados
 - **Por quê:** o swarm manda usar `@requer_permissao(chave)`, mas a lista é fechada nos métodos do Marco 3.
 - **Alternativa aplicada (Frente C):** `bridge/fachada_operacao.py` define `_permissao(chave)`, que aplica `requer_permissao(chave)` (mesma checagem e mesmo `PERMISSION_DENIED`) e marca o método como `"autenticado"` na introspecção. A chave segue em `_bridge_permissao`. A recusa por perfil é coberta em `tests/frente_c/*`.
 - **Pedido ao integrador:** abrir a lista do teste para os mixins das frentes (ex.: ignorar métodos definidos em `Fachada*Mixin` ou montar `chamadas` por frente). Depois disso, trocar `_permissao` por `requer_permissao` (alteração de uma linha, o decorador é o único ponto).
+
+- **Resolvido pelo integrador:** o teste aceita `@requer_permissao` em mixins; a fachada voltou a usar `requer_permissao` direto (`_permissao` removido).

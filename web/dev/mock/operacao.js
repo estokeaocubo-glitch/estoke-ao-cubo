@@ -2,18 +2,6 @@
 // Só a frente dona edita este arquivo. Cada método espelha o contrato e as validações da ponte real
 // e devolve o envelope { ok, data, error } pelos helpers recebidos em `ctx`.
 
-const slug = (t) => String(t || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
-
-// ação do menu (BOTAO_ACAO_MAP) por texto do botão; o menu do mock-bridge usa slugs, então refaço aqui.
-const ACAO_POR_TEXTO = {
-  CLIENTES: "clientes_manager",
-  VENDEDORES: "vendedores_dialog",
-  "ANOTA TUDO": "anota_tudo_dialog",
-  MESAS: "mesas_manager",
-  CONFIG: "config_dialog",
-  "CHAT IA": "chat_ai",
-};
-
 const fmt = (n) => (Math.round(Number(n) * 100) / 100).toFixed(2);
 
 function inteiro(valor, campo, ctx) {
@@ -308,31 +296,17 @@ function mockMesas(ctx, rest) {
   };
 }
 
-// O mock-bridge usa slugs no menu; reescrevo as ações para as chaves reais das telas registradas e
-// acrescento os itens que só existem em alguns nichos ou ainda não estão no menu real (ver tools/pedidos/C.md).
-function menuComAcoesReais(ctx) {
+// O menu do mock-bridge já usa as ações reais. Só acrescento o que o menu real não tem:
+// ESTABELECIMENTO (o legado não tem botão para ele; ver tools/pedidos/C.md) para poder abrir a tela no preview.
+function menuComEstabelecimento(ctx) {
   const base = window.pywebview.api.get_sidebar_menu;
-  const perfil = ctx.previewCfg.perfil;
-  const admin = perfil === "admin";
-  const gestor = admin || perfil === "gerente";
+  const gestor = ["admin", "gerente"].includes(ctx.previewCfg.perfil);
   return async function get_sidebar_menu() {
     const res = await base.call(window.pywebview.api);
     if (!res.ok) return res;
     const menu = JSON.parse(JSON.stringify(res.data));
-    for (const secao of menu.secoes) {
-      for (const item of secao.itens) if (ACAO_POR_TEXTO[item.texto]) item.acao = ACAO_POR_TEXTO[item.texto];
-    }
-    const operacao = menu.secoes.find((s) => s.titulo === "Operação");
-    if (operacao && ctx.previewCfg.nicho === "restaurante") {
-      for (const [texto, acao] of [["COMANDAS", "comandas_dialog"], ["COZINHA", "cozinha_dialog"]]) {
-        operacao.itens.push({ id: slug(texto), texto, acao, permitido: gestor });
-      }
-    }
     const sistema = menu.secoes.find((s) => s.titulo === "Sistema & IA");
-    if (sistema) {
-      sistema.itens.push({ id: "estabelecimento", texto: "ESTABELECIMENTO", acao: "estabelecimento_manager", permitido: gestor });
-      sistema.itens.push({ id: "lojas-e-usuarios", texto: "LOJAS E USUÁRIOS", acao: "lojas_usuarios_dialog", permitido: admin });
-    }
+    if (sistema) sistema.itens.push({ id: "estabelecimento", texto: "ESTABELECIMENTO", acao: "estabelecimento_manager", permitido: gestor });
     return ctx.ok(menu);
   };
 }
@@ -342,7 +316,7 @@ export function criarMockOperacao(ctx) {
   const rest = criarEstadoRestaurante();
   return {
     ...mockMesas(ctx, rest),
-    get_sidebar_menu: menuComAcoesReais(ctx),
+    get_sidebar_menu: menuComEstabelecimento(ctx),
     ...mockClientes(ctx),
     ...mockVendedores(ctx),
     ...mockAnotacoes(ctx),
