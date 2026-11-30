@@ -218,3 +218,13 @@ class CatalogoBridge:
         res = self._produtos().imagens_lote_confirmar(pasta, loja)
         self._emitir("produto", "atualizado")
         return res
+
+    # --- QR do produto (ação da tela LISTA) ---
+    def produto_qr(self, produto_id: Any) -> dict:
+        _, loja = self._ctx()
+        return self._etiquetas().qr_produto(produto_id, loja)
+
+    def produto_qr_salvar_png(self, produto_id: Any, pasta_id: Any) -> dict:
+        _, loja = self._ctx()
+        pasta = self._root._arquivos().resolver(pasta_id, "pasta")  # caminho cru é recusado
+        return self._etiquetas().qr_salvar_png(produto_id, loja, pasta)

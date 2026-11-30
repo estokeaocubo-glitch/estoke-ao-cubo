@@ -1,5 +1,6 @@
 // Tela LISTA (topbar, chave "t:lista"): abas Produtos e Tarefas. A aba Gastos fica para depois (D3).
 import { h, clear, toast, call, on, cabecalho, abas, campo, entrada, dinheiro, selecao, alerta, mostrar, msgErro, vazio, debounce, fmtNum, fmtQtd, icone, lerDinheiro, escolherArquivo, modal, confirmar, fecharModais } from "./ui.js";
+import { abrirQrProduto } from "./imagens_qr.js";
 
 const STATUS = ["Todos", "Pendente", "Em Progresso", "Concluído"];
 const PRIORIDADES = ["Baixa", "Média", "Alta"];
@@ -71,8 +72,9 @@ async function carregar() {
   corpo.append(produto ? tabelaProdutos(itens) : tabelaTarefas(itens));
 }
 
-function acoesLinha(editar, remover, rotulo) {
+function acoesLinha(editar, remover, rotulo, qr = null) {
   return h("div", { class: "pg-catalogo-acoes" },
+    qr ? h("button", { class: "btn btn-ghost btn-icon", type: "button", dataset: { acao: "qr" }, "aria-label": `QR Code de ${rotulo}`, onClick: qr }, icone("qr", 16)) : null,
     h("button", { class: "btn", type: "button", dataset: { acao: "editar" }, "aria-label": `Editar ${rotulo}`, onClick: editar }, icone("editar", 16), "Editar"),
     h("button", { class: "btn btn-ghost btn-icon", type: "button", dataset: { acao: "remover" }, "aria-label": `Remover ${rotulo}`, onClick: remover }, icone("lixeira", 16)));
 }
@@ -86,7 +88,7 @@ function tabelaProdutos(itens) {
       h("td", {}, p.categoria || "—"),
       h("td", { class: "num" }, h("span", { class: `pg-catalogo-qtd pg-catalogo-qtd-${nivel}` }, fmtQtd(p.quantidade))),
       h("td", { class: "num" }, `R$ ${fmtNum(p.preco)}`),
-      h("td", {}, acoesLinha(() => editarProduto(p), () => removerItem("produto", p.id, "Remover este produto?", p.nome), p.nome)));
+      h("td", {}, acoesLinha(() => editarProduto(p), () => removerItem("produto", p.id, "Remover este produto?", p.nome), p.nome, () => abrirQrProduto(p))));
   });
   return h("div", { class: "table-wrap" }, h("table", { class: "data-table", "aria-label": "Produtos" },
     h("thead", {}, h("tr", {}, ["Produto", "Categoria", "Estoque", "Preço", "Ações"].map((t, i) => h("th", { scope: "col", class: i === 2 || i === 3 ? "num" : "" }, t)))), h("tbody", {}, linhas)));

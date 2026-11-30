@@ -284,7 +284,7 @@ class FachadaCatalogoMixin:
     def importar_nfe_confirmar(self, arquivo_id: Any, dados: Any = None) -> Any:
         return self._cat().importar_nfe_confirmar(arquivo_id, dados)
 
-    # -- imagens em lote (ADICIONAR) --
+    # -- imagens em lote (ADICIONAR) e QR do produto (LISTA) --
     @safe_call
     @requer_permissao("adicionar")
     def imagens_lote_analisar(self, pasta_id: Any) -> Any:
@@ -294,3 +294,13 @@ class FachadaCatalogoMixin:
     @requer_permissao("adicionar")
     def imagens_lote_confirmar(self, pasta_id: Any) -> Any:
         return self._cat().imagens_lote_confirmar(pasta_id)
+
+    @safe_call
+    @requer_permissao("editar")
+    def produto_qr(self, produto_id: Any) -> Any:
+        return self._cat().produto_qr(produto_id)
+
+    @safe_call
+    @requer_permissao("editar")
+    def produto_qr_salvar_png(self, produto_id: Any, pasta_id: Any) -> Any:
+        return self._cat().produto_qr_salvar_png(produto_id, pasta_id)

@@ -223,3 +223,17 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* QR do produto: fundo branco fixo para o leitor, em qualquer tema */
+.pg-catalogo-qr-area {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3, 12px);
+}
+.pg-catalogo-qr {
+  width: 250px;
+  height: 250px;
+  max-width: 100%;
+  background: white;
+  border-radius: 8px;
+}

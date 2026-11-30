@@ -9,6 +9,7 @@ resolvida pela ponte (identificador opaco -> caminho); este módulo nunca recebe
 from __future__ import annotations
 
 import datetime
+import json
 import logging
 import os
 import shutil
@@ -16,7 +17,7 @@ import tempfile
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from services.inventario_service import caminho_novo_na_pasta
+from services.inventario_service import caminho_novo_na_pasta, gravar_na_pasta
 from services.pdv_calculo import fmt_dec
 
 logger = logging.getLogger("EstokeAoCubo.services.etiqueta")
@@ -169,3 +170,66 @@ class EtiquetaService:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return {"gerados": total, "arquivos": nomes[:20], "total_arquivos": len(nomes), "mensagem": f"{total} etiqueta(s) gerada(s) na pasta escolhida."}
+
+    # ------------------------------------------------------------- QR do produto
+    def _qr(self, produto_id: Any, loja_id: int) -> tuple[Any, dict[str, Any]]:
+        """Monta o QR (payload JSON do legado) de um produto da loja; devolve (objeto qrcode, dados)."""
+        try:
+            import qrcode
+        except ImportError:
+            raise ValueError("A biblioteca 'qrcode' não está instalada.") from None
+        if produto_id is None or isinstance(produto_id, bool):
+            raise ValueError("Selecione um produto.")
+        try:
+            pid = int(produto_id)
+        except (TypeError, ValueError):
+            raise ValueError("Selecione um produto.") from None
+        with self.db._lock:
+            r = self.db.conn.execute(
+                "SELECT nome, preco, COALESCE(codigo_barras, '') FROM produtos WHERE id = ? AND (loja_id = ? OR loja_id IS NULL)",
+                (pid, int(loja_id)),
+            ).fetchone()
+        if r is None:
+            raise ValueError("Produto não encontrado.")
+        try:
+            preco = Decimal(str(r[1] if r[1] is not None else 0))
+        except InvalidOperation:
+            preco = Decimal(0)
+        nome = r[0] or "Produto"
+        payload = {"nome": nome, "preco": float(preco), "codigo_barras": r[2] or ""}  # formato lido por leitores externos (legado)
+        qr = qrcode.QRCode(version=1, error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=8, border=2)
+        qr.add_data(json.dumps(payload, ensure_ascii=False))
+        qr.make(fit=True)
+        return qr, {"nome": nome, "preco": fmt_dec(preco), "codigo_barras": r[2] or ""}
+
+    @staticmethod
+    def _svg(qr: Any) -> str:
+        """SVG só com atributos de apresentação (sem style), compatível com CSP estrita."""
+        matriz = qr.get_matrix()  # já inclui a borda branca
+        n = len(matriz)
+        tracos: list[str] = []
+        for y, linha in enumerate(matriz):
+            x = 0
+            while x < n:
+                if linha[x]:
+                    ini = x
+                    while x < n and linha[x]:
+                        x += 1
+                    tracos.append(f"M{ini} {y}h{x - ini}v1h-{x - ini}z")
+                else:
+                    x += 1
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" width="250" height="250" shape-rendering="crispEdges">'
+            f'<rect width="{n}" height="{n}" fill="#ffffff"/><path fill="#000000" d="{"".join(tracos)}"/></svg>'
+        )
+
+    def qr_produto(self, produto_id: Any, loja_id: int) -> dict[str, Any]:
+        qr, dados = self._qr(produto_id, loja_id)
+        return {**dados, "svg": self._svg(qr)}
+
+    def qr_salvar_png(self, produto_id: Any, loja_id: int, pasta: str) -> dict[str, Any]:
+        """Grava o PNG do QR na pasta escolhida (nome inédito) e devolve só o nome do arquivo."""
+        qr, dados = self._qr(produto_id, loja_id)
+        img = qr.make_image(fill_color="black", back_color="white")
+        nome = gravar_na_pasta(pasta, f"qrcode_{dados['nome']}", "png", lambda alvo: img.save(alvo))
+        return {"arquivo": nome, "mensagem": f"QR Code salvo na pasta escolhida: {nome}"}

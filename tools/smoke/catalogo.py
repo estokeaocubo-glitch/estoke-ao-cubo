@@ -347,6 +347,17 @@ def _imagens_lote(h, c, base, tema, shot_dir):
     _esperar_texto(h, c, "3 imagens associadas aos produtos com sucesso!")
 
 
+def _qr_produto(h, c, base, tema, shot_dir):
+    h._navegar(c, _url(base, tema, "/t/lista"), "[data-prod-id]")
+    _clicar(c, "[data-prod-id='1'] [data-acao='qr']")
+    h.wait_selector(c, "#pg-qr-area svg")
+    ruim = c.eval_js("document.querySelectorAll('#pg-qr-area [style], #pg-qr-area script, #pg-qr-area [onload]').length")
+    assert ruim == 0, "SVG do QR com style/script/evento"
+    _capturar(h, c, tema, shot_dir, "qr_produto")
+    _clicar(c, "#pg-qr-salvar")
+    _esperar_texto(h, c, "QR Code salvo na pasta escolhida: qrcode_")
+
+
 # @@TELAS@@
 
 TELAS = (
@@ -365,6 +376,7 @@ TELAS = (
     ("importar_csv", _importar_csv),
     ("importar_nfe", _importar_nfe),
     ("imagens_lote", _imagens_lote),
+    ("qr_produto", _qr_produto),
     # @@REGISTRO@@
 )
 

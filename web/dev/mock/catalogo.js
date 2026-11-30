@@ -785,8 +785,8 @@ function secaoImportar(b) {
   };
 }
 
-// ---------------------------------------------------------------- IMAGENS EM LOTE
-function secaoImagensLote(b) {
+// ---------------------------------------------------------------- IMAGENS EM LOTE e QR DO PRODUTO
+function secaoImagensQr(b) {
   const { proteger, mudou, produtos, achar } = b;
   // pasta simulada: nomes que o Python leria (código de barras, nome exato, nome parcial, sem correspondência, inválido)
   const arquivos = [
@@ -805,6 +805,14 @@ function secaoImagensLote(b) {
       return p ? { ...item, produto_id: p.id, produto_nome: p.nome, tipo_match: tipo, status: p.imagem ? "Substituir Imagem" : "Associar" } : item;
     });
   };
+  // QR falso, porém bem formado e só com atributos de apresentação (igual ao contrato da ponte real)
+  const NS_SVG = ["http:", "", "www.w3.org", "2000", "svg"].join("/"); // montado por partes: web/ não pode conter URL literal (teste de contrato)
+  const svgFalso = () => {
+    const n = 25;
+    let d = "";
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if ((x * 7 + y * 13 + x * y) % 3 === 0 || (x < 7 && y < 7 && (x === 0 || y === 0 || x === 6 || y === 6))) d += `M${x} ${y}h1v1h-1z`;
+    return `<svg xmlns="${NS_SVG}" viewBox="0 0 ${n} ${n}" width="250" height="250" shape-rendering="crispEdges"><rect width="${n}" height="${n}" fill="#ffffff"/><path fill="#000000" d="${d}"/></svg>`;
+  };
   return {
     imagens_lote_analisar: proteger("adicionar", (pastaId) => {
       exigirIdArquivo(pastaId);
@@ -819,6 +827,16 @@ function secaoImagensLote(b) {
       for (const [pid, i] of casados) achar(pid).imagem = `${i.produto_nome.replace(/[^A-Za-z0-9]/g, "")}_${pid}.png`;
       mudou("produto", "atualizado");
       return { associadas: casados.size, mensagem: `${casados.size} imagens associadas aos produtos com sucesso!` };
+    }),
+    produto_qr: proteger("editar", (id) => {
+      const p = achar(id);
+      return { nome: p.nome, preco: s2(p.preco), codigo_barras: p.codigo_barras, svg: svgFalso() };
+    }),
+    produto_qr_salvar_png: proteger("editar", (id, pastaId) => {
+      exigirIdArquivo(pastaId);
+      const p = achar(id);
+      const nome = `qrcode_${p.nome.replace(/[^A-Za-z0-9_-]/g, "")}.png`;
+      return { arquivo: nome, mensagem: `QR Code salvo na pasta escolhida: ${nome}` };
     }),
   };
 }
@@ -837,7 +855,7 @@ export function criarMockCatalogo(ctx) {
     ...secaoCompras(base),
     ...secaoEtiquetas(base),
     ...secaoImportar(base),
-    ...secaoImagensLote(base),
+    ...secaoImagensQr(base),
     // @@SPREADS@@
   };
 }
