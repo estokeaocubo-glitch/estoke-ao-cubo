@@ -279,8 +279,10 @@ export async function toggleFullscreen() {
 export function marcarAtivo(href) {
   if (!refs) return;
   refs.shell.querySelectorAll(".nav-item, .tb-btn[data-href]").forEach((el) => {
-    if (el.dataset.href === href) el.setAttribute("aria-current", "page");
-    else el.removeAttribute("aria-current");
+    if (el.dataset.href === href) {
+      el.setAttribute("aria-current", "page");
+      if (el.classList.contains("nav-item")) el.scrollIntoView({ block: "nearest" });
+    } else el.removeAttribute("aria-current");
   });
 }
 

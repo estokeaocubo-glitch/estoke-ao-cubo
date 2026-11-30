@@ -3,7 +3,7 @@ import { h, mount, toast } from "./dom.js";
 import { call, on } from "./bridge-client.js";
 import { getState, setState, applyTheme } from "./state.js";
 import { inicializarEfeitos, persistirEfeitosPendentes } from "./effects.js";
-import { route, setGuard, start, navigate } from "./router.js";
+import { route, setGuard, start, navigate, resolve } from "./router.js";
 import { bind, getScope, setScope, isEditable } from "./hotkeys.js";
 import { renderLogin } from "./pages/login.js";
 import { renderFirstAccess } from "./pages/first-access.js";
@@ -14,7 +14,7 @@ import { renderServico } from "./pages/servico.js";
 import {
   mountShell, isShellMounted, unmountShell, renderHome, renderPlaceholder, toggleFullscreen, marcarAtivo,
 } from "./pages/shell.js";
-import { montarTela, desmontarTelaAtual } from "./telas/registro.js";
+import { montarTela, desmontarTelaAtual, registrarTela } from "./telas/registro.js";
 // Marco 4: cada frente registra suas telas ao ser importada (ver web/js/telas/registro.js).
 import "./pages/catalogo/index.js";
 import "./pages/financeiro/index.js";
@@ -99,6 +99,20 @@ route("/login", () => {
 });
 
 route("/inicio", () => comShell(renderHome));
+// Núcleo registrado por ação: botões de nicho (ORDEM SERVIÇO, AJUSTES / ATELIÊ, BANHO & TOSA, LEITOR RÁPIDO...)
+// caem nas mesmas telas que CAIXA, SERVIÇO e VENDER (BOTAO_ACAO_MAP em services/nicho_service.py).
+registrarTela("caixa_dialog", { render: (content) => renderCaixa(content) });
+registrarTela("servico_dialog", { render: (content) => renderServico(content) });
+registrarTela("sell_product_dialog", { render: () => navigate("/t/vender", { replace: true }) });
+
+// Pedido C6: trocar o tipo de negócio na Config muda o menu; remonta o shell na rota atual.
+on("config_changed", (dados) => {
+  if (dados?.dominio !== "nicho" || !isShellMounted()) return;
+  desmontarTelaAtual();
+  unmountShell();
+  resolve();
+});
+
 route("/m/:slug", ({ slug }) => {
   if (slug === "caixa") {
     return comShell(() => {
