@@ -6,9 +6,9 @@ Smoke da Frente A (catálogo/estoque) no preview (web/dev/preview.html + mock-br
 harness). Para cada tela: abre no preview, exercita a ação principal, exige console limpo e grava
 ``pg_catalogo_<tela>_1366x768_<tema>.png`` em light e dark.
 
-Rotas: itens da sidebar existem no menu do mock (KITS, INVENTÁRIO, COMPRAS, ETIQUETAS) e abrem por
-``/m/<slug>``; o menu do mock não tem os demais botões, então essas telas são montadas pelo registro
-(``montarTela``), que é exatamente o caminho que o main.js usa em produção.
+Rotas: o menu do mock já traz as ações reais (kit_manager, lista_reposicao, categorias_manager, ...), então
+todas as telas da sidebar abrem pela rota real ``/m/<slug>`` e as da topbar por ``/t/<slug>``, o mesmo caminho do
+main.js. Cada abertura confere que o item ativo da sidebar/topbar (``aria-current="page"``) é o da tela.
 """
 from __future__ import annotations
 
@@ -36,20 +36,26 @@ def _clicar(c, seletor: str) -> None:
     c.eval_js(f"document.querySelector({json.dumps(seletor)}).click()")
 
 
-def _montar(h, c, base: str, tema: str, chave: str, seletor: str) -> None:
-    """Abre o shell no início e monta a tela registrada por `chave` (mesmo caminho do main.js)."""
-    h._navegar(c, _url(base, tema, "/inicio"), ".topbar .tb-btn")
-    time.sleep(0.3)
-    c.eval_js(
-        "(async () => { const r = await import('/js/telas/registro.js'); "
-        f"r.montarTela({json.dumps(chave)}, document.getElementById('content'), {{}}); return true; }})()"
-    )
-    h.wait_selector(c, seletor)
+def _ativo(c, href: str) -> None:
+    """O item marcado (aria-current) na sidebar/topbar tem de ser o da tela, nunca o "Início"."""
+    atual = c.eval_js("(() => { const e = document.querySelector('.nav-item[aria-current=\"page\"], .tb-btn[aria-current=\"page\"]'); return e ? e.dataset.href : ''; })()")
+    assert atual == href, f"Item ativo esperado {href!r}, veio {atual!r}"
+
+
+def _abrir(h, c, base: str, tema: str, rota: str, seletor: str) -> None:
+    """Abre a tela pela rota real (/m/<slug> da sidebar ou /t/<slug> da topbar) e confere o item ativo."""
+    h._navegar(c, _url(base, tema, rota), seletor)
+    _ativo(c, "#" + rota)
 
 
 def _capturar(h, c, tema: str, shot_dir: pathlib.Path, tela: str) -> None:
     c.eval_js("const t = document.querySelector('#toasts'); if (t) t.innerHTML = '';")
     h._fixar_tema_e_capturar(c, tema, shot_dir / f"pg_catalogo_{tela}_1366x768_{tema}.png", f"catalogo {tela}")
+
+
+def _fechar_topo(c) -> None:
+    """Fecha só o modal do topo da pilha (o último aberto)."""
+    c.eval_js("(() => { const b = document.querySelectorAll(\".pg-catalogo-modal button[aria-label='Fechar']\"); b[b.length - 1].click(); })()")
 
 
 def _sem_erros(c, rotulo: str) -> None:
@@ -66,13 +72,32 @@ def _esperar_texto(h, c, texto: str) -> None:
 
 # ---------------------------------------------------------------- telas
 def _adicionar(h, c, base, tema, shot_dir):
-    h._navegar(c, _url(base, tema, "/t/adicionar"), "#pg-add-nome")
+    _abrir(h, c, base, tema, "/t/adicionar", "#pg-add-nome")
     h.wait_selector(c, "[data-prod-id]")
-    # produto existente: seleciona e repõe estoque
+    # produto existente: sem seleção, quantidade inválida, depois seleciona e repõe estoque (mensagens do legado)
+    _clicar(c, "#pg-add-estoque")
+    _esperar_texto(h, c, "Selecione um produto da lista.")
+    _definir(c, "#pg-add-busca", "zzzz-inexistente")
+    time.sleep(0.6)
+    _esperar_texto(h, c, "Nenhum produto encontrado com esses filtros.")
+    _definir(c, "#pg-add-busca", "")
+    time.sleep(0.6)
+    h.wait_selector(c, "[data-prod-id]")
     _clicar(c, "[data-prod-id='2']")
+    _definir(c, "#pg-add-qtd", "0")
+    _clicar(c, "#pg-add-estoque")
+    _esperar_texto(h, c, "Informe uma quantidade válida.")
     _definir(c, "#pg-add-qtd", "5")
     _clicar(c, "#pg-add-estoque")
-    _esperar_texto(h, c, "Estoque atualizado: +5 em 'Tecido Malha 1m'.")
+    _esperar_texto(h, c, "+5 unidades adicionadas a 'Tecido Malha 1m'! Novo estoque: 8")
+    # precificação: margem padrão 20 e modal "Cálculo Realizado" com custo base e fórmula
+    assert c.eval_js("document.querySelector('#pg-add-margem').value") == "20", "margem padrão deve ser 20"
+    _definir(c, "#pg-add-compra", "80,00")
+    _clicar(c, "#pg-add-ia")
+    _esperar_texto(h, c, "Cálculo Realizado")
+    _esperar_texto(h, c, "Custo Base: R$ 80,00")
+    _esperar_texto(h, c, "Fórmula:")
+    _clicar(c, ".pg-catalogo-modal button[aria-label='Fechar']")
     # produto novo: validação (nome vazio) e cadastro
     _clicar(c, "#pg-add-confirmar")
     _esperar_texto(h, c, "Nome é obrigatório")
@@ -81,14 +106,18 @@ def _adicionar(h, c, base, tema, shot_dir):
     _definir(c, "#pg-add-compra", "20,00")
     _definir(c, "#pg-add-venda", "39,90")
     h.wait_selector(c, "#pg-add-lucro:not(:empty)")
+    _esperar_texto(h, c, "Markup:")
     _clicar(c, "#pg-add-confirmar")
     _esperar_texto(h, c, "Produto cadastrado com sucesso!")
     _capturar(h, c, tema, shot_dir, "adicionar")
 
 
 def _lista(h, c, base, tema, shot_dir):
-    h._navegar(c, _url(base, tema, "/t/lista"), "[data-prod-id]")
+    _abrir(h, c, base, tema, "/t/lista", "[data-prod-id]")
     _esperar_texto(h, c, "4 itens")
+    h.wait_selector(c, "[data-prod-id='1'] img")
+    assert c.eval_js("(() => { const i = document.querySelector(\"[data-prod-id='1'] img\"); return i.complete && i.naturalWidth > 0 && i.getBoundingClientRect().width === 40 && i.getBoundingClientRect().height === 40; })()"), "miniatura 40x40 não carregou"
+    assert c.eval_js("getComputedStyle([...document.querySelectorAll('th')].find((e) => e.textContent === 'Ações')).textAlign") == "right", "cabeçalho Ações deve alinhar à direita"
     _definir(c, "#pg-lista-busca", "camiseta")
     time.sleep(0.6)
     _esperar_texto(h, c, "1 item")
@@ -96,6 +125,10 @@ def _lista(h, c, base, tema, shot_dir):
     time.sleep(0.6)
     _clicar(c, "[data-prod-id='1'] [data-acao='editar']")
     h.wait_selector(c, "#pg-ed-salvar")
+    _clicar(c, "#pg-ed-sugerir")
+    _esperar_texto(h, c, "Cálculo Realizado")
+    _esperar_texto(h, c, "Custo Base:")
+    _fechar_topo(c)
     _definir(c, "#pg-ed-qtd", "30")
     _clicar(c, "#pg-ed-salvar")
     _esperar_texto(h, c, "Produto atualizado!")
@@ -109,7 +142,7 @@ def _lista(h, c, base, tema, shot_dir):
 
 
 def _kits(h, c, base, tema, shot_dir):
-    h._navegar(c, _url(base, tema, "/m/kits"), "#pg-kit-nome")
+    _abrir(h, c, base, tema, "/m/kits", "#pg-kit-nome")
     h.wait_selector(c, "[data-kit-id]")
     _clicar(c, "#pg-kit-salvar")
     _esperar_texto(h, c, "Defina um nome para o kit.")
@@ -127,16 +160,19 @@ def _kits(h, c, base, tema, shot_dir):
 
 
 def _reposicao(h, c, base, tema, shot_dir):
-    _montar(h, c, base, tema, "lista_reposicao", "#pg-repo-copiar")
+    _abrir(h, c, base, tema, "/m/reposicao", "#pg-repo-copiar")
     h.wait_selector(c, "[data-prod-id]")
     _esperar_texto(h, c, "repor 2")
     _clicar(c, "#pg-repo-atualizar")
     h.wait_selector(c, "[data-prod-id]")
     _capturar(h, c, tema, shot_dir, "reposicao")
+    _clicar(c, "#pg-repo-compras")
+    h.wait_selector(c, "#pg-cmp-recalcular")
+    _ativo(c, "#/m/compras")
 
 
 def _categorias(h, c, base, tema, shot_dir):
-    _montar(h, c, base, tema, "categorias_manager", "#pg-cat-nova")
+    _abrir(h, c, base, tema, "/m/categorias", "#pg-cat-nova")
     h.wait_selector(c, "[data-cat='Material']")
     _clicar(c, "#pg-cat-add")
     _esperar_texto(h, c, "Digite um nome para a categoria.")
@@ -161,7 +197,7 @@ def _categorias(h, c, base, tema, shot_dir):
 
 
 def _fornecedores(h, c, base, tema, shot_dir):
-    _montar(h, c, base, tema, "fornecedores_manager", "#pg-forn-add")
+    _abrir(h, c, base, tema, "/m/fornecedores", "#pg-forn-add")
     h.wait_selector(c, "[data-forn-id]")
     _clicar(c, "#pg-forn-add")
     _esperar_texto(h, c, "Preencha todos os campos.")
@@ -179,7 +215,7 @@ def _fornecedores(h, c, base, tema, shot_dir):
 
 
 def _trocas(h, c, base, tema, shot_dir):
-    _montar(h, c, base, tema, "trocas_dialog", "#pg-troca-confirmar")
+    _abrir(h, c, base, tema, "/m/trocas", "#pg-troca-confirmar")
     h.wait_selector(c, "#pg-troca-dev option")
     _definir(c, "#pg-troca-qtd-dev", "0")
     _clicar(c, "#pg-troca-confirmar")
@@ -200,7 +236,7 @@ def _trocas(h, c, base, tema, shot_dir):
 
 
 def _insumos(h, c, base, tema, shot_dir):
-    _montar(h, c, base, tema, "insumos_manager", "[data-insumo-id]")
+    _abrir(h, c, base, tema, "/m/insumos", "[data-insumo-id]")
     _esperar_texto(h, c, "BAIXO")
     _clicar(c, "[data-aba='baixa']")
     h.wait_selector(c, "#pg-ins-baixar")
@@ -230,7 +266,7 @@ def _insumos(h, c, base, tema, shot_dir):
 
 
 def _producao(h, c, base, tema, shot_dir):
-    _montar(h, c, base, tema, "producao_dialog", "#pg-prod-produzir")
+    _abrir(h, c, base, tema, "/m/producao", "#pg-prod-produzir")
     h.wait_selector(c, "#pg-prod-insumos li")
     _clicar(c, "#pg-prod-produzir")
     _esperar_texto(h, c, "Quantidade inválida.")
@@ -246,7 +282,7 @@ def _producao(h, c, base, tema, shot_dir):
 
 
 def _inventario(h, c, base, tema, shot_dir):
-    _montar(h, c, base, tema, "inventario_dialog", "#pg-inv-scan")
+    _abrir(h, c, base, tema, "/m/inventario", "#pg-inv-scan")
     h.wait_selector(c, "#pg-inv-sessao option[value]")
     _definir(c, "#pg-inv-scan", "999")
     _clicar(c, "#pg-inv-registrar")
@@ -272,7 +308,7 @@ def _inventario(h, c, base, tema, shot_dir):
 
 
 def _compras(h, c, base, tema, shot_dir):
-    _montar(h, c, base, tema, "sugestao_compras_dialog", "#pg-cmp-recalcular")
+    _abrir(h, c, base, tema, "/m/compras", "#pg-cmp-recalcular")
     h.wait_selector(c, "#pg-cmp-tabela [data-produto-id]")
     _esperar_texto(h, c, "CRÍTICA")
     _clicar(c, "[data-janela='90']")
@@ -289,7 +325,7 @@ def _compras(h, c, base, tema, shot_dir):
 
 
 def _etiquetas(h, c, base, tema, shot_dir):
-    _montar(h, c, base, tema, "etiquetas_dialog", "#pg-etq-gerar")
+    _abrir(h, c, base, tema, "/m/etiquetas", "#pg-etq-gerar")
     h.wait_selector(c, "#pg-etq-tabela [data-prod-id]")
     _clicar(c, "#pg-etq-gerar")
     _esperar_texto(h, c, "Selecione ao menos um produto.")
@@ -304,7 +340,7 @@ def _etiquetas(h, c, base, tema, shot_dir):
 
 
 def _importar_csv(h, c, base, tema, shot_dir):
-    h._navegar(c, _url(base, tema, "/t/adicionar"), "#pg-add-imp-csv")
+    _abrir(h, c, base, tema, "/t/adicionar", "#pg-add-imp-csv")
     _clicar(c, "#pg-add-imp-csv")
     h.wait_selector(c, "#pg-imp-procurar")
     _clicar(c, "#pg-imp-procurar")
@@ -317,7 +353,7 @@ def _importar_csv(h, c, base, tema, shot_dir):
 
 
 def _importar_nfe(h, c, base, tema, shot_dir):
-    h._navegar(c, _url(base, tema, "/t/adicionar"), "#pg-add-imp-nfe")
+    _abrir(h, c, base, tema, "/t/adicionar", "#pg-add-imp-nfe")
     _clicar(c, "#pg-add-imp-nfe")
     h.wait_selector(c, "#pg-nfe-procurar")
     _clicar(c, "#pg-nfe-procurar")
@@ -334,7 +370,7 @@ def _importar_nfe(h, c, base, tema, shot_dir):
 
 
 def _imagens_lote(h, c, base, tema, shot_dir):
-    h._navegar(c, _url(base, tema, "/t/adicionar"), "#pg-add-imp-img")
+    _abrir(h, c, base, tema, "/t/adicionar", "#pg-add-imp-img")
     _clicar(c, "#pg-add-imp-img")
     h.wait_selector(c, "#pg-img-procurar")
     _clicar(c, "#pg-img-procurar")
@@ -348,7 +384,7 @@ def _imagens_lote(h, c, base, tema, shot_dir):
 
 
 def _qr_produto(h, c, base, tema, shot_dir):
-    h._navegar(c, _url(base, tema, "/t/lista"), "[data-prod-id]")
+    _abrir(h, c, base, tema, "/t/lista", "[data-prod-id]")
     _clicar(c, "[data-prod-id='1'] [data-acao='qr']")
     h.wait_selector(c, "#pg-qr-area svg")
     ruim = c.eval_js("document.querySelectorAll('#pg-qr-area [style], #pg-qr-area script, #pg-qr-area [onload]').length")
