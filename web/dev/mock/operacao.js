@@ -703,7 +703,7 @@ function mockConfig(ctx) {
       if (err) return err;
       if (texto(confirmacao) !== "RESTAURAR") return invalido("Confirmação obrigatória: digite RESTAURAR para restaurar.");
       if (!backups.some((b) => b.nome === nome)) return invalido("Backup não encontrado.");
-      return ok({ mensagem: "Backup restaurado. Feche e abra o Estoke novamente para concluir a restauração.", reabrir: true });
+      return ok({ mensagem: "Backup restaurado. Reiniciando…", reabrir: true, reiniciando: true });
     },
     async config_relatorio_exportar(tipo, periodo, pasta = null) {
       const err = guarda();

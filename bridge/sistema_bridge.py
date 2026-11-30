@@ -14,6 +14,7 @@ import logging
 import threading
 from typing import TYPE_CHECKING, Any
 
+import reinicio
 from bridge import BridgeError
 from bridge.cadastro_bridge import _dados, _inteiro, _txt
 
@@ -150,6 +151,8 @@ class SistemaBridge:
         self._operador()
         res = self._cfg().backup_restaurar(nome, confirmacao)
         self._root._events.emit("config_changed", {"dominio": "backup", "acao": "restaurado"})
+        if reinicio.agendar_se_habilitado(self._root):  # C2: encerra em ordem e relança o app; a SPA mostra "Reiniciando…"
+            res = {**res, "mensagem": "Backup restaurado. Reiniciando…", "reiniciando": True}
         return res
 
     def config_relatorio_exportar(self, tipo: Any, periodo: Any, pasta: Any = None) -> dict:

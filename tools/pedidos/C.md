@@ -10,7 +10,8 @@ Métodos novos em `database.py`, migrações ou mudanças em arquivos congelados
 
 - **Resolvido pelo integrador:** o teste aceita `@requer_permissao` em mixins; a fachada voltou a usar `requer_permissao` direto (`_permissao` removido).
 
-## 2. Reinício do app depois de restaurar backup (main.py / app_desktop.py, congelados)
+## 2. [ATENDIDO na F8a] Reinício do app depois de restaurar backup (main.py / app_desktop.py, congelados)
+- **Atendimento (F8a):** `reinicio.py` encerra em ordem (jobs, workers, monitor, `db.close`), libera o lock de instância única, relança com `subprocess.Popen` (congelado: só `sys.executable`) e fecha a janela. `config_backup_restaurar` agenda o reinício só no app real (`bridge._habilitar_reinicio` em `app_desktop`), mantém a confirmação dupla e devolve `reiniciando: true`; a SPA mostra "Reiniciando…".
 - **O quê:** o legado fecha o app após `db.restaurar_backup` (`_on_closing(confirmar=False)`). A ponte NÃO fecha a janela: `config_backup_restaurar` devolve `{mensagem, reabrir: true}` e emite `config_changed {dominio: "backup", acao: "restaurado"}`. A tela mostra o aviso "feche e abra o Estoke novamente".
 - **Pedido ao integrador:** ligar o encerramento/reinício controlado do app ao evento `config_changed` (dominio `backup`) ou ao retorno `reabrir`.
 - **Stub:** só o aviso na tela.

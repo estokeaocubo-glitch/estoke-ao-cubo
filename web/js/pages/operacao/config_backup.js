@@ -93,8 +93,8 @@ export async function montarBackup(pai, ciclo) {
               const r = await call("config_backup_restaurar", b.nome, palavra.value);
               if (!r.ok) return mostrarErro(err, r, "Não foi possível restaurar o backup.");
               fechar();
-              estado.aviso = r.data.mensagem; // a janela não fecha sozinha: o operador reabre o Estoke
-              if (ciclo.ativo()) await recarregar();
+              estado.aviso = r.data.reiniciando ? "Reiniciando…" : r.data.mensagem; // com reinício automático a janela fecha e o app reabre sozinho
+              if (!r.data.reiniciando && ciclo.ativo()) await recarregar();
             });
           },
         },

@@ -184,6 +184,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 3
 
     import database
+    import reinicio
     from bridge import EstokeBridge
 
     db = database.Database()
@@ -204,6 +205,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         text_select=True,
     )
     bridge._bind_window(window)
+    reinicio.habilitar(bridge, workers.stop)
     if hasattr(window, "events") and hasattr(window.events, "closing"):
         window.events.closing += bridge._on_window_closing
 
