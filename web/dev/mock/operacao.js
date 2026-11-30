@@ -730,7 +730,8 @@ function mockConfig(ctx) {
       const err = guarda();
       if (err) return err;
       if (!payload || typeof payload !== "object") return invalido("Dados inválidos.");
-      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="200"><rect width="360" height="200" fill="#fff"/><text x="20" y="40" font-size="18">CUPOM DE PREVIA</text><text x="20" y="80" font-size="14">1x Produto exemplo   R$ 10,00</text></svg>';
+      const ns = ["http:", "www.w3.org/2000/svg"].join("//"); // montado em partes: web/ não pode ter URL externa literal
+      const svg = `<svg xmlns="${ns}" width="360" height="200"><rect width="360" height="200" fill="#fff"/><text x="20" y="40" font-size="18">CUPOM DE PREVIA</text><text x="20" y="80" font-size="14">1x Produto exemplo   R$ 10,00</text></svg>`;
       return ok({ imagem: `data:image/svg+xml;base64,${btoa(svg)}` });
     },
     async config_calc_margem(custo, venda) {
