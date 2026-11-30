@@ -1,5 +1,5 @@
 // Tela ADICIONAR (topbar, chave "t:adicionar"): repor estoque de produto existente e cadastrar produto novo.
-import { h, clear, toast, call, on, cabecalho, campo, entrada, dinheiro, selecao, alerta, mostrar, msgErro, vazio, debounce, fmtNum, icone, lerDinheiro, escolherArquivo, modal } from "./ui.js";
+import { h, clear, toast, call, on, cabecalho, campo, entrada, dinheiro, selecao, alerta, mostrar, msgErro, vazio, debounce, fmtNum, icone, lerDinheiro, escolherArquivo, mostrarCalculo } from "./ui.js";
 import { abrirImportarCsv, abrirImportarNfe } from "./importar.js";
 import { abrirImagensLote } from "./imagens_qr.js";
 
@@ -66,12 +66,12 @@ function painelExistente() {
   const btn = h("button", { class: "btn btn-primary", type: "button", id: "pg-add-estoque" }, "Adicionar ao estoque");
   btn.addEventListener("click", async () => {
     mostrar(erro, "");
-    if (!est.selecionado) return mostrar(erro, "Selecione um produto na lista.");
+    if (!est.selecionado) return mostrar(erro, "Selecione um produto da lista.");
     btn.disabled = true;
     const res = await call("produto_adicionar_estoque", est.selecionado.id, qtd.value.trim());
     btn.disabled = false;
     if (!res.ok) return mostrar(erro, msgErro(res));
-    toast(res.data.mensagem, "success");
+    toast(res.data.mensagem.replace("\n", " "), "success");  // o toast é de uma linha só
     qtd.value = "";
     est.selecionado = null;
     rotuloSel.textContent = "Nenhum produto selecionado.";
@@ -97,7 +97,10 @@ async function carregarExistentes() {
   if (!est) return;
   clear(lista);
   if (!res.ok) return lista.append(vazio(msgErro(res, "Erro ao listar produtos.")));
-  if (!res.data.itens.length) return lista.append(vazio("Nenhum produto encontrado."));
+  if (!res.data.itens.length) {
+    const filtrado = Boolean(cat.value || sub.value || busca.value.trim());
+    return lista.append(vazio(filtrado ? "Nenhum produto encontrado com esses filtros." : "Nenhum produto cadastrado."));
+  }
   for (const p of res.data.itens) {
     const ativo = est.selecionado?.id === p.id;
     lista.append(
@@ -134,7 +137,7 @@ function painelNovo() {
     subsub: selecao([["", "(nenhuma)"]], "", { id: "pg-add-subsub" }),
     horas: entrada({ id: "pg-add-horas", [NUM]: "decimal", value: "0" }),
     vhora: dinheiro({ id: "pg-add-vhora", value: "0,00" }),
-    margem: entrada({ id: "pg-add-margem", [NUM]: "decimal", value: "30" }),
+    margem: entrada({ id: "pg-add-margem", [NUM]: "decimal", value: "20" }),
     risco: entrada({ id: "pg-add-risco", [NUM]: "decimal", value: "10" }),
   };
   est.form = f;
@@ -186,7 +189,7 @@ function painelNovo() {
   if (extras.has("unidade")) {
     f.unidade = selecao(o.unidades, "un", { id: "pg-add-un" });
     f.precoPeso = dinheiro({ id: "pg-add-pp" });
-    blocos.push(h("div", { class: "grid-2" }, campo("Unidade de medida", f.unidade), campo("Preço por unid./kg (R$)", f.precoPeso)));
+    blocos.push(h("div", { class: "grid-2" }, campo("Unidade de medida", f.unidade), campo(o.nicho === "padaria_acougue" ? "Preço por Kg (R$)" : "Preço por Unid/Kg (R$)", f.precoPeso)));
   }
   if (extras.has("tamanhos_pmgg")) {
     f.pmgg = ["p", "m", "g", "gg"].map((k) => [k, entrada({ id: `pg-add-e${k}`, [NUM]: "numeric", placeholder: "0" })]);
@@ -243,14 +246,14 @@ function limparNovo(form) {
   est.variacoes = [];
   est.raiz.querySelector("#pg-add-img-nome").textContent = "Nenhuma imagem selecionada.";
   est.raiz.querySelector("#pg-add-lucro").textContent = "";
-  est.raiz.querySelector("#pg-add-var-lista")?.replaceChildren();
+  est.reiniciarVariacoes?.();  // volta às linhas iniciais (sapato 26, calça 34)
   est.form.nome.focus();
 }
 
 function blocoVariacoes() {
   const lista = h("div", { class: "stack", id: "pg-add-var-lista" });
-  const adicionar = (tipo) => {
-    const v = { tipo, tam: entrada({ placeholder: tipo === "sapato" ? "Nº" : "Tam", "aria-label": `Tamanho (${tipo})` }), qtd: entrada({ [NUM]: "numeric", placeholder: "Qtd", "aria-label": `Quantidade (${tipo})` }) };
+  const adicionar = (tipo, padrao = "") => {
+    const v = { tipo, tam: entrada({ placeholder: tipo === "sapato" ? "Nº" : "Tam", value: padrao, "aria-label": `Tamanho (${tipo})` }), qtd: entrada({ [NUM]: "numeric", placeholder: "Qtd", "aria-label": `Quantidade (${tipo})` }) };
     est.variacoes.push(v);
     const linha = h("div", { class: "pg-catalogo-linha" }, h("span", { class: "badge" }, tipo === "sapato" ? "Sapato" : "Calça"), v.tam, v.qtd,
       h("button", { class: "btn btn-ghost btn-icon", type: "button", "aria-label": "Remover variação", onClick: () => {
@@ -259,8 +262,17 @@ function blocoVariacoes() {
       } }, icone("x", 16)));
     lista.append(linha);
   };
+  // Como no legado: uma linha inicial de cada tipo (sapato Nº 26, calça Nº 34, qtd 0) e "+ Tamanho" repete o padrão.
+  const iniciar = () => {
+    est.variacoes = [];
+    lista.replaceChildren();
+    adicionar("sapato", "26");
+    adicionar("calca", "34");
+  };
+  est.reiniciarVariacoes = iniciar;
+  iniciar();
   return h("div", { class: "stack" }, h("div", { class: "card-title" }, "Variações numéricas (sapatos e calças)"), lista,
-    h("div", { class: "row-end" }, h("button", { class: "btn", type: "button", onClick: () => adicionar("sapato") }, "+ Tamanho (sapato)"), h("button", { class: "btn", type: "button", onClick: () => adicionar("calca") }, "+ Tamanho (calça)")));
+    h("div", { class: "row-end" }, h("button", { class: "btn", type: "button", onClick: () => adicionar("sapato", "26") }, "+ Tamanho (sapato)"), h("button", { class: "btn", type: "button", onClick: () => adicionar("calca", "34") }, "+ Tamanho (calça)")));
 }
 
 function blocoPrecificacao(f, erro) {
@@ -275,7 +287,7 @@ function blocoPrecificacao(f, erro) {
     if (!res.ok) return mostrar(erro, msgErro(res));
     f.venda.value = fmtNum(res.data.preco_sugerido);
     f.venda.dispatchEvent(new Event("input"));
-    modal({ titulo: "Cálculo realizado", largura: "480px", corpo: h("div", { class: "stack" }, h("p", { class: "tabular-nums" }, `Preço sugerido: R$ ${fmtNum(res.data.preco_sugerido)}`), h("pre", { class: "pg-catalogo-detalhes" }, res.data.detalhes)) });
+    mostrarCalculo(res.data);
   });
   return h("div", { class: "stack" }, h("div", { class: "card-title" }, "Precificação inteligente"),
     h("div", { class: "grid-2" }, campo("Horas de trabalho", f.horas), campo("Valor da hora (R$)", f.vhora), campo("Margem de lucro (%)", f.margem), campo("Risco (%)", f.risco)), btn);

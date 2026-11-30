@@ -22,13 +22,21 @@ logger = logging.getLogger("EstokeAoCubo.services.produto")
 LIMITE_TRIAL_PRODUTOS = 10
 MSG_TRIAL = "Limite do modo trial atingido (10 produtos). Ative a licença para cadastrar mais."
 MSG_NUMERICOS = "Verifique os campos numéricos."
-UNIDADES_MEDIDA = ("un", "kg", "g", "L", "ml", "m", "cx", "pct")
+UNIDADES_MEDIDA = ("un", "kg", "g", "L", "mL")  # padrão (padaria/açougue), como no legado
+# Unidades por nicho (espelha ``open_add_product_dialog`` do legado).
+UNIDADES_POR_NICHO: dict[str, tuple[str, ...]] = {
+    "casa_construcao": ("un", "m", "kg", "g", "L", "mL", "barra", "rolo", "pacote", "saco"),
+    "pet_shop_agro": ("un", "kg", "g", "saco (15kg)", "saco (20kg)", "frasco", "dose", "pacote"),
+    "farmacia_suplementos": ("un", "cx", "frasco", "blister", "pote", "g", "kg", "dose"),
+}
 TIPOS_PRODUTO = ("produto", "insumo")
 PRIORIDADES = ("Baixa", "Média", "Alta")
 STATUS_TAREFA = ("Pendente", "Em Progresso", "Concluído")
 EXTENSOES_IMAGEM = (".png", ".jpg", ".jpeg", ".webp")
 LIMITE_IMAGENS_LOTE = 500
 TAMANHO_MAX_IMAGEM = 10 * 1024 * 1024  # 10 MB por imagem no lote
+LIMITE_MINIATURAS = 500
+_CACHE_MINIATURAS: dict[tuple[str, float], str] = {}
 
 # Campos extras do cadastro por nicho (espelha as seções condicionais do diálogo legado).
 CAMPOS_NICHO: dict[str, tuple[str, ...]] = {
@@ -137,7 +145,7 @@ class ProdutoService:
         return {
             "nicho": nicho or "variados",
             "categorias": cad.listar_categorias("produto"),
-            "unidades": list(UNIDADES_MEDIDA),
+            "unidades": list(UNIDADES_POR_NICHO.get(nicho or "", UNIDADES_MEDIDA)),
             "tipos_produto": list(TIPOS_PRODUTO),
             "campos_extras": list(CAMPOS_NICHO.get(nicho or "variados", ())),
             "estoque_minimo_padrao": 5,
@@ -200,6 +208,66 @@ class ProdutoService:
         nome = f"prod_{seguro}_{datetime.datetime.now().strftime('%Y%m%d%H%M%S%f')}{ext}"
         shutil.copy2(caminho, os.path.join(pasta, nome))
         return nome
+
+    def miniaturas(self, ids: Any, loja_id: int) -> dict[str, Any]:
+        """Miniaturas (PNG até 80x80, como data URL) dos produtos da loja; o JS nunca vê caminho de arquivo.
+
+        Só lê arquivos de ``product_images`` pelo nome-base gravado no produto; falha em uma imagem não derruba as outras.
+        """
+        if not isinstance(ids, (list, tuple)):
+            raise ValueError("Parâmetro 'ids' inválido.")
+        pks: list[int] = []
+        for i in ids[:LIMITE_MINIATURAS]:
+            if isinstance(i, bool):
+                continue
+            try:
+                pks.append(int(i))
+            except (TypeError, ValueError):
+                continue
+        if not pks:
+            return {"miniaturas": {}}
+        marcas = ",".join("?" * len(pks))
+        linhas = self._linhas(
+            f"SELECT id, imagem FROM produtos WHERE id IN ({marcas}) AND (loja_id = ? OR loja_id IS NULL)"
+            " AND COALESCE(imagem, '') != ''", tuple(pks) + (int(loja_id),),
+        )
+        from paths import get_app_data_path
+
+        pasta = get_app_data_path("product_images")
+        saida: dict[str, str] = {}
+        for ln in linhas:
+            nome = os.path.basename(str(ln["imagem"]))  # nunca sai da pasta de imagens
+            url = self._miniatura(os.path.join(pasta, nome))
+            if url:
+                saida[str(ln["id"])] = url
+        return {"miniaturas": saida}
+
+    @staticmethod
+    def _miniatura(caminho: str) -> str:
+        if os.path.splitext(caminho)[1].lower() not in EXTENSOES_IMAGEM:
+            return ""
+        try:
+            chave = (caminho, os.path.getmtime(caminho))
+            if chave in _CACHE_MINIATURAS:
+                return _CACHE_MINIATURAS[chave]
+            import base64
+            import io
+
+            from PIL import Image
+
+            with Image.open(caminho) as img:
+                img = img.convert("RGBA")
+                img.thumbnail((80, 80))
+                buf = io.BytesIO()
+                img.save(buf, format="PNG", optimize=True)
+            url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        except Exception as exc:  # arquivo ausente/corrompido: a tela mostra o ícone padrão
+            logger.info("Miniatura indisponível para %s: %s", os.path.basename(caminho), exc)
+            return ""
+        if len(_CACHE_MINIATURAS) >= 500:
+            _CACHE_MINIATURAS.clear()
+        _CACHE_MINIATURAS[chave] = url
+        return url
 
     def criar(self, dados: dict[str, Any], loja_id: int, caminho_imagem: str | None = None) -> dict[str, Any]:
         """Cadastra produto (e variações de sapato/calça). Validações com as mensagens do legado."""
@@ -273,11 +341,11 @@ class ProdutoService:
         try:
             qtd = _int(quantidade, 1)
         except ValueError:
-            raise ValueError("Informe uma quantidade válida maior que zero.") from None
+            raise ValueError("Informe uma quantidade válida.") from None
         if not self.db.reabastecer_produto(int(linha["id"]), qtd):
             raise ValueError("Produto não encontrado.")
         novo = int(linha.get("quantidade") or 0) + qtd
-        return {"mensagem": f"Estoque atualizado: +{qtd} em '{linha['nome']}'.", "quantidade": novo}
+        return {"mensagem": f"+{qtd} unidades adicionadas a '{linha['nome']}'!\nNovo estoque: {novo}", "quantidade": novo}
 
     def atualizar(self, produto_id: Any, dados: dict[str, Any], loja_id: int, caminho_imagem: str | None = None) -> dict[str, Any]:
         antigo = self._produto_da_loja(produto_id, loja_id)
@@ -352,9 +420,10 @@ class ProdutoService:
         lucro = Decimal(str(r["lucro"])).quantize(Decimal("0.01"))
         total = (lucro * qtd).quantize(Decimal("0.01"))
         margem = f"{r['margem_pct']:.1f}"
+        markup = f"{r['markup_pct']:.1f}"
         return {
-            "texto": f"Lucro unit: R$ {lucro} ({margem}%)  |  Total estoque: R$ {total}", "sem_custo": False,
-            "lucro": str(lucro), "margem_pct": margem, "markup_pct": f"{r['markup_pct']:.1f}",
+            "texto": f"Lucro unit: R$ {lucro} ({margem}%)  |  Markup: {markup}%  |  Total estoque: R$ {total}", "sem_custo": False,
+            "lucro": str(lucro), "margem_pct": margem, "markup_pct": markup,
         }
 
     def sugerir_preco(self, custo_material: Any, horas: Any, valor_hora: Any, margem_pct: Any, risco_pct: Any = 0) -> dict[str, Any]:
@@ -363,12 +432,12 @@ class ProdutoService:
         try:
             r = PrecificacaoService().sugerir_preco(
                 float(parse_decimal(custo_material, "custo")), float(parse_decimal(horas, "horas")),
-                float(parse_decimal(valor_hora, "valor_hora")), _pct_para_fracao(margem_pct, "30"),
+                float(parse_decimal(valor_hora, "valor_hora")), _pct_para_fracao(margem_pct, "20"),
                 _pct_para_fracao(risco_pct, "0"), 1.0,
             )
         except ValueError:
             raise ValueError("Verifique se todos os campos numéricos estão preenchidos corretamente.") from None
-        return {"preco_sugerido": fmt_dec(r.get("preco_sugerido")), "detalhes": str(r.get("detalhes") or "")}
+        return {"preco_sugerido": fmt_dec(r.get("preco_sugerido")), "custo_base": fmt_dec(r.get("custo_base")), "detalhes": str(r.get("detalhes") or "")}
 
     # ------------------------------------------------------------------ tarefas
     def listar_tarefas(self, loja_id: int, status: str = "", busca: str = "") -> dict[str, Any]:
@@ -580,7 +649,7 @@ class ProdutoService:
             "mensagem": "" if saida else "Nenhuma imagem válida encontrada nesta pasta.",
         }
 
-    def imagens_lote_confirmar(self, pasta: str, loja_id: int) -> dict[str, Any]:
+    def imagens_lote_confirmar(self, pasta: str, loja_id: int, usuario_id: int | None = None) -> dict[str, Any]:
         """Copia as imagens casadas para ``product_images`` e atualiza ``produtos.imagem`` numa transação."""
         casados = [i for i in self._casar_imagens(pasta, loja_id) if i["produto_id"]]
         if not casados:
@@ -614,5 +683,5 @@ class ProdutoService:
             logger.warning("Falha ao importar imagens em lote: %s", exc)
             raise ValueError("Erro ao importar imagens. Nada foi alterado.") from None
         n = len(por_produto)
-        self.db.registrar_alteracao("Importar Imagens Lote", f"{n} imagens associadas aos produtos")
+        self.db.registrar_alteracao("Importar Imagens Lote", f"{n} imagens associadas aos produtos", usuario_id=usuario_id)
         return {"associadas": n, "mensagem": f"{n} imagens associadas aos produtos com sucesso!"}

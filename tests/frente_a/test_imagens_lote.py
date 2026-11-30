@@ -66,6 +66,17 @@ def test_confirmar_copia_para_pasta_de_dados_e_atualiza(bridge, isolated_db, tmp
     assert linha(isolated_db, "SELECT COUNT(*) FROM historico WHERE acao = 'Importar Imagens Lote'")[0][0] == 1
 
 
+def test_confirmar_registra_o_operador_no_historico(bridge, isolated_db, tmp_path):
+    sessao = login_perfil(bridge, isolated_db, "vendedor")
+    inserir_produto(isolated_db, nome="Caneta Azul", codigo_barras="789111")
+    isolated_db.current_user_id = None  # prova que não depende do usuário "atual" do banco
+    pasta = _pasta(bridge, tmp_path, {"789111.png": PNG})
+    ok(bridge.imagens_lote_confirmar(pasta))
+    uid = linha(isolated_db, "SELECT id FROM usuarios WHERE login = 'vendedor_fa1'")[0][0]
+    reg = linha(isolated_db, "SELECT usuario_id FROM historico WHERE acao = 'Importar Imagens Lote'")[0][0]
+    assert reg == uid and sessao is not None
+
+
 def test_confirmar_sem_correspondencia_e_sem_produtos(bridge, isolated_db, tmp_path):
     login_perfil(bridge, isolated_db, "vendedor")
     pasta = _pasta(bridge, tmp_path, {"x.png": PNG})

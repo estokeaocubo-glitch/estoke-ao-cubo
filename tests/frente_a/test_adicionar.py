@@ -112,11 +112,44 @@ def test_calculadora_margem_e_preco(bridge, isolated_db):
     assert ok(bridge.produto_calcular_margem("0", "0"))["texto"] == ""
     assert ok(bridge.produto_calcular_margem("", "10,00"))["texto"] == "Lucro unitário: R$ 10.00 (sem custo informado)"
     r = ok(bridge.produto_calcular_margem("5", "10", "3"))
-    assert r["texto"] == "Lucro unit: R$ 5.00 (50.0%)  |  Total estoque: R$ 15.00"
+    assert r["texto"] == "Lucro unit: R$ 5.00 (50.0%)  |  Markup: 100.0%  |  Total estoque: R$ 15.00"
     fail(bridge.produto_calcular_margem(5.0, "10"), "INVALID_INPUT")
     s = ok(bridge.produto_sugerir_preco({"custo_material": "10", "horas_trabalho": "2", "valor_hora": "20", "margem_pct": "30", "risco_pct": "10"}))
     assert float(s["preco_sugerido"]) > 0
     fail(bridge.produto_sugerir_preco({"custo_material": "abc"}), "INVALID_INPUT", "campos numéricos")
+
+
+def test_mensagens_do_legado_ao_adicionar_estoque(bridge, isolated_db):
+    login_perfil(bridge, isolated_db, "vendedor")
+    pid = inserir_produto(isolated_db, nome="Caneta", qtd=5)
+    fail(bridge.produto_adicionar_estoque(pid, "0"), "INVALID_INPUT", "Informe uma quantidade válida.")
+    fail(bridge.produto_adicionar_estoque(pid, "x"), "INVALID_INPUT", "Informe uma quantidade válida.")
+    res = ok(bridge.produto_adicionar_estoque(pid, "7"))
+    assert res["mensagem"] == "+7 unidades adicionadas a 'Caneta'!\nNovo estoque: 12"
+
+
+def test_calculadora_com_markup_e_margem_padrao_20(bridge, isolated_db):
+    login_perfil(bridge, isolated_db, "admin")
+    r = ok(bridge.produto_calcular_margem("5", "10", "3"))
+    assert r["texto"] == "Lucro unit: R$ 5.00 (50.0%)  |  Markup: 100.0%  |  Total estoque: R$ 15.00"
+    sem_margem = ok(bridge.produto_sugerir_preco({"custo_material": "80", "horas_trabalho": "0", "valor_hora": "0", "risco_pct": "0"}))
+    com_20 = ok(bridge.produto_sugerir_preco({"custo_material": "80", "horas_trabalho": "0", "valor_hora": "0", "margem_pct": "20", "risco_pct": "0"}))
+    com_30 = ok(bridge.produto_sugerir_preco({"custo_material": "80", "horas_trabalho": "0", "valor_hora": "0", "margem_pct": "30", "risco_pct": "0"}))
+    assert sem_margem["preco_sugerido"] == com_20["preco_sugerido"] != com_30["preco_sugerido"]  # margem vazia = 20%
+    assert com_20["custo_base"] == "80.00" and "Base: 80.00" in com_20["detalhes"]  # detalhes do "Cálculo Realizado"
+
+
+def test_unidades_por_nicho_como_no_legado(bridge, isolated_db, monkeypatch):
+    login_perfil(bridge, isolated_db, "admin")
+    esperado = {
+        "padaria_acougue": ["un", "kg", "g", "L", "mL"],
+        "casa_construcao": ["un", "m", "kg", "g", "L", "mL", "barra", "rolo", "pacote", "saco"],
+        "pet_shop_agro": ["un", "kg", "g", "saco (15kg)", "saco (20kg)", "frasco", "dose", "pacote"],
+        "farmacia_suplementos": ["un", "cx", "frasco", "blister", "pote", "g", "kg", "dose"],
+    }
+    for nicho, unidades in esperado.items():
+        monkeypatch.setattr(bridge._config, "get_business_type", lambda n=nicho: n)
+        assert ok(bridge.produto_opcoes_cadastro())["unidades"] == unidades
 
 
 def test_opcoes_cadastro_por_nicho(bridge, isolated_db, monkeypatch):

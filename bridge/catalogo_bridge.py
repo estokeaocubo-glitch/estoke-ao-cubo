@@ -62,6 +62,10 @@ class CatalogoBridge:
         f = _dict(filtros or {}, "filtros")
         return self._produtos().listar(loja, f.get("categoria", ""), f.get("subcategoria", ""), f.get("busca", ""), f.get("limite") or 500)
 
+    def produto_miniaturas(self, ids: Any) -> dict:
+        _, loja = self._ctx()
+        return self._produtos().miniaturas(ids, loja)
+
     def produto_criar(self, dados: Any, arquivo_id: Any = None) -> dict:
         _, loja = self._ctx()
         res = self._produtos().criar(_dict(dados), loja, self._arquivo(arquivo_id))
@@ -213,9 +217,9 @@ class CatalogoBridge:
         return self._produtos().imagens_lote_analisar(pasta, loja)
 
     def imagens_lote_confirmar(self, pasta_id: Any) -> dict:
-        _, loja = self._ctx()
+        user, loja = self._ctx()
         pasta = self._root._arquivos().resolver(pasta_id, "pasta")
-        res = self._produtos().imagens_lote_confirmar(pasta, loja)
+        res = self._produtos().imagens_lote_confirmar(pasta, loja, int(user.get("id") or 0) or None)
         self._emitir("produto", "atualizado")
         return res
 

@@ -77,6 +77,11 @@ class FachadaCatalogoMixin:
 
     @safe_call
     @requer_permissao("editar")
+    def produto_miniaturas(self, ids: Any) -> Any:
+        return self._cat().produto_miniaturas(ids)
+
+    @safe_call
+    @requer_permissao("editar")
     def produto_atualizar(self, produto_id: Any, dados: Any, arquivo_id: Any = None) -> Any:
         return self._cat().produto_atualizar(produto_id, dados, arquivo_id)
 
