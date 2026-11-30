@@ -23,7 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-APP_VERSION = "4.6.1"
+APP_VERSION = "5.0.0"
 
 ISCC_CANDIDATES = [
     os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Inno Setup 6", "ISCC.exe"),

@@ -30,7 +30,7 @@ import config as app_config
 
 logger = logging.getLogger("EstokeAoCubo.updater")
 
-APP_VERSION = "4.6.1"
+APP_VERSION = "5.0.0"
 DEFAULT_UPDATE_MANIFEST_URL = "https://estoke-updates.pages.dev/version.json"
 # Chave pública que valida o version.json do auto-update (par gerado no hotfix v4.6.1;
 # a privada fica fora do repositório).
