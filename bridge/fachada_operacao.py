@@ -94,3 +94,24 @@ class FachadaOperacaoMixin:
     @_permissao("vendedores")
     def vendedor_desempenho(self, dias: Any = 30) -> dict:
         return self._op_cadastro().vendedor_desempenho(dias)
+
+    # -- anota tudo (chave "vender", a mesma do botão ANOTA TUDO) --
+    @safe_call
+    @_permissao("vender")
+    def anotacao_listar(self) -> dict:
+        return self._op_cadastro().anotacao_listar()
+
+    @safe_call
+    @_permissao("vender")
+    def anotacao_criar(self, payload: Any) -> dict:
+        return self._op_cadastro().anotacao_criar(payload)
+
+    @safe_call
+    @_permissao("vender")
+    def anotacao_editar(self, anotacao_id: Any, payload: Any, versao: Any) -> dict:
+        return self._op_cadastro().anotacao_editar(anotacao_id, payload, versao)
+
+    @safe_call
+    @_permissao("vender")
+    def anotacao_excluir(self, anotacao_id: Any) -> dict:
+        return self._op_cadastro().anotacao_excluir(anotacao_id)

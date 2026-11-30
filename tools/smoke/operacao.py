@@ -97,7 +97,21 @@ def _vendedores(c, h, port, shot_dir, tema):
     _texto_em(c, ".pg-operacao-fid-card", "12 vendas")
 
 
+# --------------------------------------------------------------------------- anota tudo
+def _anota_tudo(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/anota-tudo", "#anot-titulo")
+    h.wait_text(c, "Repor estoque de café")
+    _preencher(c, "#anot-titulo", "Nota do smoke")
+    _preencher(c, "#anot-descricao", "Descrição longa o bastante para passar.")
+    _enviar(c, "form.card")
+    h.wait_text(c, "Nota do smoke")
+    _preencher(c, "input[type=search]", "smoke")
+    _esperar(c, "document.querySelectorAll('#anot-lista article').length === 1")
+    _foto(c, h, shot_dir, "anota_tudo", tema)
+
+
 CENARIOS: list[tuple[str, Callable]] = [
+    ("anota_tudo", _anota_tudo),
     ("clientes", _clientes),
     ("vendedores", _vendedores),
 ]

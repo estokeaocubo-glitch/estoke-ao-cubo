@@ -15,6 +15,7 @@ import logging
 import math
 from typing import TYPE_CHECKING, Any
 
+from bridge import BridgeError
 from services.pdv_calculo import fmt_dec
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -221,3 +222,84 @@ class CadastroBridge:
             for r in self._cad().desempenho_vendedores(qtd)
         ]
         return {"dias": qtd, "itens": itens}
+
+    # -- anotações (Anota Tudo) ------------------------------------------------------
+    @staticmethod
+    def _sonhos(root: Any) -> Any:
+        from services.dreams_service import SonhosService
+
+        return SonhosService(root._db)
+
+    @staticmethod
+    def _anotacao_dto(r: dict, uid: int) -> dict:
+        return {
+            "id": int(r["id"]),
+            "titulo": _txt(r.get("titulo")),
+            "descricao": _txt(r.get("descricao")),
+            "categoria": _txt(r.get("categoria")) or "Geral",
+            "data_registro": _txt(r.get("data_registro")),
+            "version": int(r.get("version") or 1),
+            "minha": int(r.get("usuario_id") or 0) == uid,
+        }
+
+    def anotacao_listar(self) -> dict:
+        uid = int(self._root._session.require_user().get("id") or 0)
+        return {"anotacoes": [self._anotacao_dto(r, uid) for r in self._sonhos(self._root).listar_sonhos()]}
+
+    @staticmethod
+    def _dados_anotacao(payload: Any, uid: int) -> dict:
+        import datetime
+
+        d = _dados(payload)
+        return {
+            "usuario_id": uid,
+            "titulo": _txt(d.get("titulo")),
+            "descricao": _txt(d.get("descricao")),
+            "categoria": _txt(d.get("categoria")) or "Geral",
+            "data_registro": datetime.date.today().isoformat(),
+        }
+
+    @staticmethod
+    def _traduzir_sonho(exc: Exception) -> Exception:
+        from services.dreams_service import DreamConcurrencyError, DreamValidationError
+
+        if isinstance(exc, DreamConcurrencyError):
+            return BridgeError(
+                "CONFLICT",
+                "Erro de Concorrência: A anotação foi alterada por outro usuário enquanto você a visualizava.\n"
+                "Por favor, recarregue e tente novamente.",
+            )
+        if isinstance(exc, DreamValidationError):
+            return ValueError(str(exc))
+        return exc
+
+    def anotacao_criar(self, payload: Any) -> dict:
+        uid = int(self._root._session.require_user().get("id") or 0)
+        dados = self._dados_anotacao(payload, uid)
+        try:
+            novo = self._sonhos(self._root).adicionar_sonho(dados)
+        except Exception as exc:
+            raise self._traduzir_sonho(exc) from None
+        self._emitir("anotacao", "criada")
+        return {"id": int(novo), "mensagem": "Anotação criada!"}
+
+    def anotacao_editar(self, anotacao_id: Any, payload: Any, versao: Any) -> dict:
+        uid = int(self._root._session.require_user().get("id") or 0)
+        aid = _inteiro(anotacao_id, "anotacao_id")
+        dados = self._dados_anotacao(payload, uid)
+        try:
+            self._sonhos(self._root).editar_sonho(aid, dados, _inteiro(versao, "versao"), uid)
+        except Exception as exc:
+            raise self._traduzir_sonho(exc) from None
+        self._emitir("anotacao", "atualizada")
+        return {"id": aid, "mensagem": "Anotação atualizada!"}
+
+    def anotacao_excluir(self, anotacao_id: Any) -> dict:
+        uid = int(self._root._session.require_user().get("id") or 0)
+        aid = _inteiro(anotacao_id, "anotacao_id")
+        try:
+            self._sonhos(self._root).remover_sonho(aid, uid)
+        except Exception as exc:
+            raise self._traduzir_sonho(exc) from None
+        self._emitir("anotacao", "excluida")
+        return {"id": aid, "mensagem": "Anotação excluída!"}

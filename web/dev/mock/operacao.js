@@ -160,6 +160,68 @@ function mockVendedores(ctx) {
   };
 }
 
+function mockAnotacoes(ctx) {
+  const { ok, fail, guardarSimulado } = ctx;
+  const guarda = () => guardarSimulado("vender");
+  const MEU_ID = { admin: 1, gerente: 2, vendedor: 3, caixa: 4 }[ctx.previewCfg.perfil] || 1;
+  let proximo = 3;
+  const notas = [
+    { id: 1, usuario_id: MEU_ID, titulo: "Repor estoque de café", descricao: "Conferir o fornecedor e pedir 20 pacotes.", categoria: "Estoque", data_registro: "2026-11-25", version: 1 },
+    { id: 2, usuario_id: 99, titulo: "Fidelidade de novembro", descricao: "Avisar clientes com mais de 100 pontos.", categoria: "Clientes", data_registro: "2026-11-20", version: 1 },
+  ];
+  const dto = (n) => ({ id: n.id, titulo: n.titulo, descricao: n.descricao, categoria: n.categoria, data_registro: n.data_registro, version: n.version, minha: n.usuario_id === MEU_ID });
+  const validar = (payload) => {
+    if (!payload || typeof payload !== "object") return { erro: fail("INVALID_INPUT", "Dados inválidos.") };
+    const titulo = String(payload.titulo || "").trim();
+    const descricao = String(payload.descricao || "").trim();
+    if (titulo.length < 3 || titulo.length > 100) return { erro: fail("INVALID_INPUT", "O título deve ter entre 3 e 100 caracteres.") };
+    if (descricao.length < 10) return { erro: fail("INVALID_INPUT", "A descrição deve possuir pelo menos 10 caracteres.") };
+    return { titulo, descricao, categoria: String(payload.categoria || "").trim() || "Geral" };
+  };
+  const CONFLITO = "Erro de Concorrência: A anotação foi alterada por outro usuário enquanto você a visualizava.\nPor favor, recarregue e tente novamente.";
+  return {
+    async anotacao_listar() {
+      return guarda() || ok({ anotacoes: notas.map(dto) });
+    },
+    async anotacao_criar(payload) {
+      const err = guarda();
+      if (err) return err;
+      const v = validar(payload);
+      if (v.erro) return v.erro;
+      const n = { id: proximo++, usuario_id: MEU_ID, ...v, data_registro: new Date().toISOString().slice(0, 10), version: 1 };
+      notas.unshift(n);
+      return ok({ id: n.id, mensagem: "Anotação criada!" });
+    },
+    async anotacao_editar(anotacaoId, payload, versao) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(anotacaoId, "anotacao_id", ctx);
+      if (id.erro) return id.erro;
+      const ver = inteiro(versao, "versao", ctx);
+      if (ver.erro) return ver.erro;
+      const v = validar(payload);
+      if (v.erro) return v.erro;
+      const n = notas.find((x) => x.id === id.valor);
+      if (!n) return fail("INVALID_INPUT", "Sonho não encontrado.");
+      if (n.usuario_id !== MEU_ID) return fail("PERMISSION_DENIED", "Operação não autorizada. Este registro não pertence a você.");
+      if (n.version !== ver.valor) return fail("CONFLICT", CONFLITO);
+      Object.assign(n, v, { version: n.version + 1 });
+      return ok({ id: n.id, mensagem: "Anotação atualizada!" });
+    },
+    async anotacao_excluir(anotacaoId) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(anotacaoId, "anotacao_id", ctx);
+      if (id.erro) return id.erro;
+      const i = notas.findIndex((x) => x.id === id.valor);
+      if (i < 0) return fail("INVALID_INPUT", "Anotação não encontrada.");
+      if (notas[i].usuario_id !== MEU_ID) return fail("PERMISSION_DENIED", "Operação não autorizada. Este registro não pertence a você.");
+      notas.splice(i, 1);
+      return ok({ id: id.valor, mensagem: "Anotação excluída!" });
+    },
+  };
+}
+
 // O mock-bridge usa slugs no menu; reescrevo as ações para as chaves reais das telas registradas e
 // acrescento os itens que só existem em alguns nichos ou ainda não estão no menu real (ver tools/pedidos/C.md).
 function menuComAcoesReais(ctx) {
@@ -195,5 +257,6 @@ export function criarMockOperacao(ctx) {
     get_sidebar_menu: menuComAcoesReais(ctx),
     ...mockClientes(ctx),
     ...mockVendedores(ctx),
+    ...mockAnotacoes(ctx),
   };
 }

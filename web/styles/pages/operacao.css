@@ -39,3 +39,51 @@
   font-weight: 700;
   font-size: var(--fs-lg);
 }
+
+/* Duas colunas (formulário + lista) */
+.pg-operacao-duas-colunas {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) 1fr;
+  gap: var(--gap);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .pg-operacao-duas-colunas {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Anotações */
+.pg-operacao-nota-texto {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.pg-operacao-tag {
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.pg-operacao-tag-verde {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.pg-operacao-tag-laranja {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.pg-operacao-tag-roxo {
+  background: var(--active-bg);
+  color: var(--text);
+}
+
+.pg-operacao-tag-azul {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
