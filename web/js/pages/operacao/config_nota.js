@@ -62,7 +62,14 @@ export async function montarNota(pai, ciclo) {
   );
 
   const salvar = h("button", { class: "btn btn-primary", type: "submit" }, "Salvar Configurações da Nota");
-  const bloco = (k, rotulo) => campo(`${rotulo} (substituir)`, segredos[k], `nota-${k}`, `Configurado: ${d.segredos[k] ? "sim" : "não"}`);
+  const limpar = Object.fromEntries(SEGREDOS.map(([k]) => [k, h("input", { type: "checkbox", id: `nota-limpar-${k}` })]));
+  const bloco = (k, rotulo) =>
+    h(
+      "div",
+      { class: "stack" },
+      campo(`${rotulo} (substituir)`, segredos[k], `nota-${k}`, `Configurado: ${d.segredos[k] ? "sim" : "não"}`),
+      d.segredos[k] ? h("label", { class: "page-sub", for: `nota-limpar-${k}` }, limpar[k], ` Remover ${rotulo} salvo`) : null
+    );
 
   pai.append(
     h(
@@ -76,7 +83,10 @@ export async function montarNota(pai, ciclo) {
           return ocupado(salvar, async () => {
             err.hidden = true;
             const dados = corpo();
-            SEGREDOS.forEach(([k]) => segredos[k].value.trim() && (dados[k] = segredos[k].value));
+            SEGREDOS.forEach(([k]) => {
+              if (limpar[k].checked) dados[`limpar_${k}`] = true; // limpeza explícita; vazio sem flag mantém
+              else if (segredos[k].value.trim()) dados[k] = segredos[k].value;
+            });
             const r = await call("config_nota_salvar", dados);
             SEGREDOS.forEach(([k]) => (segredos[k].value = ""));
             if (!ciclo.ativo()) return;

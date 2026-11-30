@@ -91,7 +91,8 @@ def test_impressora_testar_sucesso_e_falha(admin, monkeypatch):
         raise OSError("impressora offline")
 
     monkeypatch.setattr(ImpressaoService, "_get_printer", quebra)
-    assert falha(admin.config_impressora_testar(), "INVALID_INPUT")["message"] == "Falha: impressora offline"
+    msg = falha(admin.config_impressora_testar(), "INVALID_INPUT")["message"]
+    assert "offline" not in msg and msg == "Falha ao testar a impressora. Verifique a conexão e a configuração."
 
 
 # ------------------------------------------------------------------ backup

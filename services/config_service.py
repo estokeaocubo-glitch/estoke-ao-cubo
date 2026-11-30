@@ -127,7 +127,8 @@ class ConfigService:
         try:
             return str(self._impressao().testar_impressora()["mensagem"])
         except Exception as exc:  # falha do hardware vira mensagem da tela
-            raise ValueError(f"Falha: {exc}") from None
+            logger.warning("Falha ao testar impressora: %s", type(exc).__name__)
+            raise ValueError("Falha ao testar a impressora. Verifique a conexão e a configuração.") from None
 
     # ------------------------------------------------------------------ backup
     def backup_listar(self) -> list[dict[str, str]]:
@@ -206,8 +207,10 @@ class ConfigService:
     def nota_salvar(self, payload: Any) -> str:
         d = _dados(payload)
         novo = self._nota_do_payload(d)
-        for chave, rotulo in SEGREDOS_NOTA.items():  # segredo só é gravado quando o operador digita um novo
-            if chave in d and str(d.get(chave) or "").strip():
+        for chave, rotulo in SEGREDOS_NOTA.items():  # vazio mantém; só limpa com a flag explícita limpar_<chave>
+            if d.get(f"limpar_{chave}") is True:
+                novo[chave] = ""
+            elif chave in d and str(d.get(chave) or "").strip():
                 novo[chave] = _texto(d.get(chave), rotulo, 400)
         self.db.salvar_config_nota(novo)
         return "Configuração da nota salva!"
@@ -241,7 +244,8 @@ class ConfigService:
         except ValueError:
             raise
         except Exception as exc:
-            raise ValueError(f"Erro ao gerar pré-visualização: {exc}") from None
+            logger.warning("Falha na pré-visualização do cupom: %s", type(exc).__name__)
+            raise ValueError("Erro ao gerar pré-visualização.") from None
         if not os.path.isfile(png) or os.path.getsize(png) > MAX_PREVIEW_BYTES:
             raise ValueError("Erro ao gerar pré-visualização.")
         with open(png, "rb") as arq:
