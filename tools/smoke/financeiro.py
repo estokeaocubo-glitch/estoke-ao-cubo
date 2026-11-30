@@ -33,6 +33,12 @@ def _limpar_toasts(c: Any) -> None:
     c.eval_js("const t = document.querySelector('#toasts'); if (t) t.replaceChildren();")
 
 
+def _ativo(c: Any, href: str) -> None:
+    """O item marcado (aria-current) na sidebar/topbar tem de ser o da tela, nunca o "Início"."""
+    atual = c.eval_js("(() => { const e = document.querySelector('.nav-item[aria-current=\"page\"], .tb-btn[aria-current=\"page\"]'); return e ? e.dataset.href : ''; })()")
+    assert atual == href, f"Item ativo esperado {href!r}, veio {atual!r}"
+
+
 def _texto(c: Any) -> str:
     return c.eval_js("document.body.innerText || ''") or ""
 
@@ -102,14 +108,14 @@ def _acao_dre(c: Any, h: Any) -> None:
     c.eval_js("document.querySelector('.seg button[data-valor=ano]').click()")
     h.wait_text(c, "Ano Atual")
     _clicar(c, "#pgf-dre-aba-fluxo")
-    h.wait_text(c, "Saldo projetado")
+    h.wait_text(c, "SALDO PROJETADO")  # .card-title usa text-transform: uppercase (innerText respeita)
     c.eval_js("document.querySelector('.seg button[data-valor=\"30\"]').click()")
-    h.wait_text(c, "Média diária de vendas")
+    h.wait_text(c, "MÉDIA DIÁRIA DE VENDAS")
     _clicar(c, "#pgf-dre-aba-comissoes")
     h.wait_text(c, "Total Geral")
     assert "vendedor removido" in _texto(c), "vendedor removido não sinalizado"
     c.eval_js("document.querySelector('.seg button[data-valor=semana]').click()")
-    h.wait_text(c, "Comissões de Serviços")
+    h.wait_text(c, "COMISSÕES DE SERVIÇOS")
 
 
 ROTEIROS: list[tuple[str, str, str, Callable[[Any, Any], None]]] = [
@@ -133,6 +139,7 @@ def rodar(port: int, shot_dir: pathlib.Path, h: Any) -> None:
             for tema in TEMAS:
                 h._navegar(c, f"{base}?perfil=admin&theme={tema}&route={rota}&caixa=aberto&clean=1", pronto)
                 time.sleep(0.3)
+                _ativo(c, "#" + rota)
                 acao(c, h)
                 assert c.console_errors == [], f"Erros no console em {nome} ({tema}): {c.console_errors}"
                 h._fixar_tema_e_capturar(c, tema, shot_dir / f"pg_financeiro_{nome}_1366x768_{tema}.png", nome)

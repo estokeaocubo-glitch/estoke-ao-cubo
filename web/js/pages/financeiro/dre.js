@@ -39,7 +39,7 @@ async function carregar() {
   const res = await call(metodo, arg);
   if (tela !== alvo || !alvo.root.isConnected) return;
   if (!res.ok) return falhaCarregar(alvo.root, res, "Não foi possível carregar os dados financeiros.");
-  alvo[aba] = res.data;
+  alvo[aba === "comissoes" ? "com" : aba] = res.data; // a aba "comissoes" guarda os dados em `com`
   desenhar();
 }
 
