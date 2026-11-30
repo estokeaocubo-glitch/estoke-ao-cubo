@@ -357,6 +357,33 @@ class CadastroService:
     def remover_tarefa_estabelecimento(self, tarefa_id: int) -> None:
         self.db.remover_tarefa_estabelecimento(int(tarefa_id))
 
+    STATUS_TAREFA = ("Pendente", "Em Progresso", "Concluído")
+
+    def tarefa_da_loja(self, tarefa_id: Any, loja_id: int | None) -> dict[str, Any]:
+        """Tarefa da loja informada ou ValueError (impede mexer em tarefa de outra loja)."""
+        try:
+            tid = int(tarefa_id)
+        except (TypeError, ValueError):
+            raise ValueError("Tarefa inválida.") from None
+        for t in self.listar_tarefas_estabelecimento(loja_id=loja_id):
+            if int(t["id"]) == tid:
+                return t
+        raise ValueError("Tarefa não encontrada.")
+
+    def avancar_status_tarefa(self, tarefa_id: Any, loja_id: int | None) -> str:
+        """Pendente -> Em Progresso -> Concluído -> Pendente (ciclo do legado)."""
+        t = self.tarefa_da_loja(tarefa_id, loja_id)
+        atual = str(t.get("status") or "")
+        i = self.STATUS_TAREFA.index(atual) if atual in self.STATUS_TAREFA else len(self.STATUS_TAREFA) - 1
+        novo = self.STATUS_TAREFA[(i + 1) % len(self.STATUS_TAREFA)]
+        self.atualizar_status_estabelecimento(int(t["id"]), novo)
+        return novo
+
+    def remover_tarefa_da_loja(self, tarefa_id: Any, loja_id: int | None) -> int:
+        t = self.tarefa_da_loja(tarefa_id, loja_id)
+        self.remover_tarefa_estabelecimento(int(t["id"]))
+        return int(t["id"])
+
     def criar_tarefas_estoque_baixo(self, loja_id: int | None = None) -> int:
         return int(self.db.criar_tarefas_estoque_baixo(loja_id=loja_id) or 0)
 

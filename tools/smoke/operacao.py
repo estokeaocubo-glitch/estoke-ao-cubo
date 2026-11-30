@@ -166,10 +166,24 @@ def _cozinha(c, h, port, shot_dir, tema):
     _foto(c, h, shot_dir, "cozinha", tema)
 
 
+# --------------------------------------------------------------------------- estabelecimento
+def _estabelecimento(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/estabelecimento", "#est-area")
+    h.wait_text(c, "Organizar vitrine")
+    _preencher(c, "#est-area", "Cozinha")
+    _preencher(c, "#est-tarefa", "Limpar coifa do smoke")
+    _enviar(c, "form.card")
+    h.wait_text(c, "Limpar coifa do smoke")
+    _clicar(c, "[data-tarefa-id='3'] .btn:not(.btn-danger)")  # Pendente -> Em Progresso
+    _esperar(c, "(document.querySelector('[data-tarefa-id=\"3\"] .pg-operacao-status')?.textContent || '') === 'Em Progresso'")
+    _foto(c, h, shot_dir, "estabelecimento", tema)
+
+
 CENARIOS: list[tuple[str, Callable]] = [
     ("mesas", _mesas),
     ("comandas", _comandas),
     ("cozinha", _cozinha),
+    ("estabelecimento", _estabelecimento),
     ("anota_tudo", _anota_tudo),
     ("clientes", _clientes),
     ("vendedores", _vendedores),

@@ -169,3 +169,24 @@ class FachadaOperacaoMixin:
     @requer_permissao("mesas")
     def cozinha_avancar(self, item_id: Any) -> dict:
         return self._op_restaurante().cozinha_avancar(item_id)
+
+    # -- estabelecimento: tarefas operacionais (chave "ver_config": o legado não tem botão no menu) --
+    @safe_call
+    @requer_permissao("ver_config")
+    def estabelecimento_listar(self) -> dict:
+        return self._op_cadastro().estabelecimento_listar()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def estabelecimento_criar(self, payload: Any) -> dict:
+        return self._op_cadastro().estabelecimento_criar(payload)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def estabelecimento_avancar(self, tarefa_id: Any) -> dict:
+        return self._op_cadastro().estabelecimento_avancar(tarefa_id)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def estabelecimento_remover(self, tarefa_id: Any) -> dict:
+        return self._op_cadastro().estabelecimento_remover(tarefa_id)

@@ -23,6 +23,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 logger = logging.getLogger("EstokeAoCubo.bridge.cadastro")
 
+PRIORIDADES_TAREFA = ("Baixa", "Média", "Alta")
 REGRA_FIDELIDADE = "A cada R$ 10 em compras = 1 ponto. 100 pontos = R$ 10 de desconto."
 
 
@@ -303,3 +304,37 @@ class CadastroBridge:
             raise self._traduzir_sonho(exc) from None
         self._emitir("anotacao", "excluida")
         return {"id": aid, "mensagem": "Anotação excluída!"}
+
+    # -- estabelecimento (tarefas operacionais) -----------------------------------
+    def estabelecimento_listar(self) -> dict:
+        tarefas = [
+            {
+                "id": int(r["id"]),
+                "area_local": _txt(r.get("area_local")),
+                "tarefa": _txt(r.get("tarefa")),
+                "prioridade": _txt(r.get("prioridade")),
+                "status": _txt(r.get("status")),
+            }
+            for r in self._cad().listar_tarefas_estabelecimento(loja_id=self._loja_id())
+        ]
+        return {"tarefas": tarefas, "prioridades": list(PRIORIDADES_TAREFA)}
+
+    def estabelecimento_criar(self, payload: Any) -> dict:
+        d = _dados(payload)
+        prioridade = _txt(d.get("prioridade")) or "Média"
+        if prioridade not in PRIORIDADES_TAREFA:
+            raise ValueError(f"Prioridade inválida. Use: {', '.join(PRIORIDADES_TAREFA)}.")
+        self._cad().adicionar_tarefa_estabelecimento(d.get("area_local"), d.get("tarefa"), prioridade, loja_id=self._loja_id())
+        self._emitir("tarefa", "criada")
+        return {"mensagem": "Tarefa adicionada!"}
+
+    def estabelecimento_avancar(self, tarefa_id: Any) -> dict:
+        tid = _inteiro(tarefa_id, "tarefa_id")
+        status = self._cad().avancar_status_tarefa(tid, self._loja_id())
+        self._emitir("tarefa", "status")
+        return {"id": tid, "status": status}
+
+    def estabelecimento_remover(self, tarefa_id: Any) -> dict:
+        tid = self._cad().remover_tarefa_da_loja(_inteiro(tarefa_id, "tarefa_id"), self._loja_id())
+        self._emitir("tarefa", "removida")
+        return {"id": tid, "mensagem": "Tarefa removida."}

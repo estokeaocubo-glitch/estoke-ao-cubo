@@ -446,6 +446,58 @@ function mockCozinha(ctx, rest) {
   };
 }
 
+function mockEstabelecimento(ctx) {
+  const { ok, fail, guardarSimulado } = ctx;
+  const guarda = () => guardarSimulado("ver_config");
+  const PRIORIDADES = ["Baixa", "Média", "Alta"];
+  const STATUS = ["Pendente", "Em Progresso", "Concluído"];
+  const ordem = { Alta: 1, "Média": 2, Baixa: 3 };
+  const tarefas = [
+    { id: 1, area_local: "Estoque", tarefa: "Repor Linha Preta (atual: 0, mín: 10)", prioridade: "Alta", status: "Pendente" },
+    { id: 2, area_local: "Loja", tarefa: "Organizar vitrine", prioridade: "Média", status: "Em Progresso" },
+  ];
+  let prox = 3;
+  return {
+    async estabelecimento_listar() {
+      const err = guarda();
+      if (err) return err;
+      return ok({ tarefas: [...tarefas].sort((a, b) => (ordem[a.prioridade] || 4) - (ordem[b.prioridade] || 4)), prioridades: PRIORIDADES });
+    },
+    async estabelecimento_criar(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (!payload || typeof payload !== "object") return fail("INVALID_INPUT", "Dados inválidos.");
+      const prioridade = String(payload.prioridade || "").trim() || "Média";
+      if (!PRIORIDADES.includes(prioridade)) return fail("INVALID_INPUT", `Prioridade inválida. Use: ${PRIORIDADES.join(", ")}.`);
+      const area = String(payload.area_local || "").trim();
+      const tarefa = String(payload.tarefa || "").trim();
+      if (!area || !tarefa) return fail("INVALID_INPUT", "Preencha Área/Local e Tarefa.");
+      tarefas.push({ id: prox++, area_local: area, tarefa, prioridade, status: "Pendente" });
+      return ok({ mensagem: "Tarefa adicionada!" });
+    },
+    async estabelecimento_avancar(tarefaId) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(tarefaId, "tarefa_id", ctx);
+      if (id.erro) return id.erro;
+      const t = tarefas.find((x) => x.id === id.valor);
+      if (!t) return fail("INVALID_INPUT", "Tarefa não encontrada.");
+      t.status = STATUS[(STATUS.indexOf(t.status) + 1) % STATUS.length];
+      return ok({ id: t.id, status: t.status });
+    },
+    async estabelecimento_remover(tarefaId) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(tarefaId, "tarefa_id", ctx);
+      if (id.erro) return id.erro;
+      const i = tarefas.findIndex((x) => x.id === id.valor);
+      if (i < 0) return fail("INVALID_INPUT", "Tarefa não encontrada.");
+      tarefas.splice(i, 1);
+      return ok({ id: id.valor, mensagem: "Tarefa removida." });
+    },
+  };
+}
+
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
 export function criarMockOperacao(ctx) {
   const rest = criarEstadoRestaurante();
@@ -453,6 +505,7 @@ export function criarMockOperacao(ctx) {
     ...mockMesas(ctx, rest),
     ...mockComandas(ctx, rest),
     ...mockCozinha(ctx, rest),
+    ...mockEstabelecimento(ctx),
     get_sidebar_menu: menuComEstabelecimento(ctx),
     ...mockClientes(ctx),
     ...mockVendedores(ctx),
