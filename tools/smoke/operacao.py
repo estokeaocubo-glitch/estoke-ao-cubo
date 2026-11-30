@@ -55,7 +55,7 @@ def _texto_em(c, seletor: str, trecho: str) -> None:
 
 
 def _foto(c, h, shot_dir: pathlib.Path, tela: str, tema: str) -> None:
-    c.eval_js("const t = document.querySelector('#toasts'); if (t) t.innerHTML = '';")
+    c.eval_js("(() => { const t = document.querySelector('#toasts'); if (t) t.innerHTML = ''; })()")
     h._fixar_tema_e_capturar(c, tema, shot_dir / f"pg_operacao_{tela}_1366x768_{tema}.png", f"operacao {tela}")
 
 
@@ -87,14 +87,18 @@ def _clientes(c, h, port, shot_dir, tema):
     _preencher(c, "#cli-contato", "11 90000-0000")
     _enviar(c, "form.card")
     h.wait_text(c, "Cliente Smoke")
+    _ativo(c, "/m/clientes")
+    _foto(c, h, shot_dir, "clientes", tema)  # aba Clientes
     _clicar(c, "#tab-cli-historico")
     h.wait_selector(c, "#cli-hist-sel")
     _js(c, "document.querySelector('#cli-hist-sel').value = '1'")
     _clicar(c, "#cli-hist-ver")
     _texto_em(c, "#cli-hist-total", "Total gasto: R$ 92,00 | 2 compras")
-    _foto(c, h, shot_dir, "clientes", tema)
+    _foto(c, h, shot_dir, "clientes_historico", tema)
     _clicar(c, "#tab-cli-fidelidade")
     h.wait_text(c, "100 pontos = R$ 10")
+    _ativo(c, "/m/clientes")
+    _foto(c, h, shot_dir, "clientes_fidelidade", tema)  # aba Fidelidade
 
 
 # --------------------------------------------------------------------------- vendedores
@@ -146,6 +150,11 @@ def _comandas(c, h, port, shot_dir, tema):
     _clicar(c, "[data-comanda-id='1'] .btn-primary")  # editar
     _esperar(c, "!!document.querySelector('#cmd-itens')")
     _texto_em(c, "#cmd-total", "R$ 54.50")
+    # Obs, Qtd e "+" na mesma linha e sem recuo do ul
+    _esperar(c, """(() => { const li = document.querySelector("[data-produto-id='2']"); if (!li) return false;
+      const tops = [...li.querySelectorAll('input, button')].map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
+      const ul = document.querySelector('#cmd-cardapio');
+      return tops.length === 3 && Math.max(...tops) - Math.min(...tops) < 3 && getComputedStyle(ul).paddingLeft === '0px'; })()""")
     _clicar(c, "[data-produto-id='2'] .btn-primary")  # adiciona Biscoito Integral
     _texto_em(c, "#cmd-total", "R$ 64.50")
     _clicar(c, "#cmd-fechar")  # fechamento com pagamento é do integrador: só avisa
