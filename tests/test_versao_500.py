@@ -26,3 +26,13 @@ def test_version_info():
     assert "filevers=(5, 0, 0, 0)" in txt
     assert "'FileVersion', '5.0.0.0'" in txt
     assert "'ProductVersion', '5.0.0'" in txt
+
+
+def test_inno_setup():
+    iss = _ler("EstokeSetup.iss")
+    assert '#define MyAppVersion "5.0.0"' in iss
+    assert "VersionInfoVersion=5.0.0.0" in iss
+    assert "4.6.1" not in iss
+    # checagem do WebView2 Runtime
+    assert "F3017226-FE2A-4295-8BDF-00C3A9A7E4C5" in iss
+    assert "NeedsWebView2" in iss

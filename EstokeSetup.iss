@@ -1,10 +1,10 @@
 ; Script único Inno Setup 6 para o Estoke Ao Cubo (Full e Trial)
 ; Recebe parametros via linha de comando ISCC.exe:
-;   /DMyAppVersion=4.6.1
+;   /DMyAppVersion=5.0.0
 ;   /DMyAppEdition=full|trial
 
 #ifndef MyAppVersion
-  #define MyAppVersion "4.6.1"
+  #define MyAppVersion "5.0.0"
 #endif
 
 #ifndef MyAppEdition
@@ -38,7 +38,6 @@ AppPublisherURL=https://dommotta.com
 DefaultDirName={autopf}\Estoke Ao Cubo
 DefaultGroupName=Estoke Ao Cubo
 AllowNoIcons=yes
-LicenseFile=dist_package\TERMOS_DE_USO.txt
 OutputDir=release
 OutputBaseFilename={#MyOutputBaseFilename}
 SetupIconFile=icon\icon-cubo.ico
@@ -52,7 +51,7 @@ MinVersion=10.0.17763
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayIcon={app}\{#MyExeName}
-VersionInfoVersion=4.6.1.0
+VersionInfoVersion=5.0.0.0
 VersionInfoCompany=Estoke Ao Cubo
 VersionInfoDescription=Estoke Ao Cubo - Sistema de Gestao Comercial e PDV
 VersionInfoCopyright=Copyright (C) 2026 Estoke Ao Cubo
@@ -71,7 +70,11 @@ Name: "firewallrule"; Description: "Liberar porta 5050 TCP no Firewall do Window
 Source: "{#MyDistSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Visual C++ 2015-2022 Redistributable x64 (>= 14.44 para Python 3.14 MSVC v1944)
-Source: "build_assets\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "build_assets\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
+
+; Bootstrapper evergreen do WebView2 Runtime: colocar em redist\ antes de compilar
+; (link oficial: https://go.microsoft.com/fwlink/p/?LinkId=2124703). Sem o arquivo, o instalador sai sem ele.
+Source: "redist\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\Estoke Ao Cubo"; Filename: "{app}\{#MyExeName}"; IconFilename: "{app}\{#MyExeName}"
@@ -81,7 +84,10 @@ Name: "{autodesktop}\Estoke Ao Cubo"; Filename: "{app}\{#MyExeName}"; Tasks: des
 
 [Run]
 ; Instala VC++ Redistributable x64 silenciosamente se ausente ou < 14.44
-Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Instalando Microsoft Visual C++ Redistributable (x64)..."; Check: NeedsVCRedist; Flags: waituntilterminated
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Instalando Microsoft Visual C++ Redistributable (x64)..."; Check: NeedsVCRedist and FileExists(ExpandConstant('{tmp}\vc_redist.x64.exe')); Flags: waituntilterminated
+
+; Instala o WebView2 Runtime (obrigatorio para a janela do app) se ausente
+Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Instalando Microsoft Edge WebView2 Runtime..."; Check: NeedsWebView2 and FileExists(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe')); Flags: waituntilterminated
 
 ; Regra idempotente de Firewall (remove anterior antes de adicionar para evitar duplicatas)
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Estoke Ao Cubo API (TCP 5050)"""; Tasks: firewallrule; Flags: runhidden waituntilterminated
@@ -98,6 +104,36 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Type: files; Name: "{app}\*.log"
 
 [Code]
+const
+  WV2_GUID = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+
+// Verifica se o WebView2 Runtime esta presente (HKLM 32/64 bits e HKCU), valor pv valido
+function WebView2Presente(): Boolean;
+var
+  Ver: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients' + WV2_GUID, 'pv', Ver) and (Ver <> '') and (Ver <> '0.0.0.0') then
+    Result := True
+  else if RegQueryStringValue(HKLM64, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients' + WV2_GUID, 'pv', Ver) and (Ver <> '') and (Ver <> '0.0.0.0') then
+    Result := True
+  else if RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients' + WV2_GUID, 'pv', Ver) and (Ver <> '') and (Ver <> '0.0.0.0') then
+    Result := True;
+end;
+
+function NeedsWebView2(): Boolean;
+begin
+  Result := not WebView2Presente();
+end;
+
+// Avisa que a instalacao do WebView2 precisa de internet (so quando ausente e com o bootstrapper embutido)
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if NeedsWebView2() and (not WizardSilent()) then
+    MsgBox('O Microsoft Edge WebView2 Runtime nao foi encontrado neste computador.' + #13#10 +
+           'Ele sera instalado agora e precisa de conexao com a internet.', mbInformation, MB_OK);
+end;
 function NeedsVCRedist(): Boolean;
 var
   Installed, Major, Minor: Cardinal;
