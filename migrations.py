@@ -754,12 +754,46 @@ MIGRATIONS = [
 ]
 
 
-def run_migrations(conn, migrations=None) -> int:
+class MigracaoAbortadaError(RuntimeError):
+    """O backup pré-migração falhou: nenhuma migração foi aplicada e o banco ficou como estava."""
+
+
+def banco_tem_dados(conn) -> bool:
+    """True se o banco já foi usado: versão de schema > 0 ou alguma tabela-chave com linhas.
+    Banco recém-criado (tabelas vazias, user_version 0) não conta."""
+    if get_user_version(conn) > 0:
+        return True
+    for tabela in ("usuarios", "vendas", "produtos", "caixa"):
+        existe = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tabela,)
+        ).fetchone()
+        if existe and conn.execute(f"SELECT 1 FROM {tabela} LIMIT 1").fetchone():
+            return True
+    return False
+
+
+def run_migrations(conn, migrations=None, antes_de_migrar=None) -> int:
     """
     Executa todas as migrações pendentes acima de PRAGMA user_version.
     Cada migração roda protegida por SAVEPOINT, garantindo rollback em caso de erro.
+
+    ``antes_de_migrar(versao_origem)``: chamado uma vez, antes de qualquer escrita, quando há migração
+    pendente E o banco já tinha dados (banco novo não gera backup). Se levantar exceção, nada é migrado
+    e a falha sobe como MigracaoAbortadaError.
     """
     migrations_list = sorted(migrations if migrations is not None else MIGRATIONS, key=lambda item: item[0])
+
+    versao_origem = get_user_version(conn)
+    if antes_de_migrar is not None and any(v > versao_origem for v, _, _ in migrations_list) and banco_tem_dados(conn):
+        try:
+            antes_de_migrar(versao_origem)
+        except Exception as exc:
+            logger.exception("Backup pré-migração falhou; migração v%s não aplicada.", versao_origem)
+            raise MigracaoAbortadaError(
+                f"Não foi possível salvar o backup de segurança antes de atualizar o banco "
+                f"(versão {versao_origem}). Nada foi alterado. Motivo: {exc}"
+            ) from exc
+
     cursor = conn.cursor()
 
     cursor.execute(

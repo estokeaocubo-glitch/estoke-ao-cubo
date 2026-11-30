@@ -858,7 +858,7 @@ class Database:
         # Executar migrações versionadas (PRAGMA user_version) antes dos seeds
         self.conn.commit()
         from migrations import run_migrations
-        run_migrations(self.conn)
+        run_migrations(self.conn, antes_de_migrar=self._backup_pre_migracao)
 
         # Inserir loja padrão se vazia
         cursor.execute("SELECT COUNT(*) FROM lojas")
@@ -3462,6 +3462,48 @@ class Database:
                     logger.warning("Não foi possível remover backup antigo %s: %s", fname, e)
 
         return {"mantidos": sorted(keep), "removidos": sorted(removed)}
+
+    def _backup_pre_migracao(self, versao_origem):
+        """Snapshot consistente (API de backup do SQLite) antes de migrar o schema, salvo em
+        <dados>/backups/pre_migracao_v<origem>_<AAAAMMDD-HHMMSS>.db.enc com a MESMA proteção dos
+        backups normais (Fernet). Levanta exceção em qualquer falha: quem chama não migra."""
+        backup_dir = os.path.join(self.data_dir, "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        base = f"pre_migracao_v{int(versao_origem)}_{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        destino = os.path.join(backup_dir, base + ".db.enc")
+        n = 1
+        while os.path.exists(destino):  # dois backups no mesmo segundo: nunca sobrescreve
+            n += 1
+            destino = os.path.join(backup_dir, f"{base}_{n}.db.enc")
+        plano = destino[:-len(".enc")]
+        try:
+            dest_conn = sqlite3.connect(plano)
+            try:
+                self.conn.backup(dest_conn)
+                res = dest_conn.execute("PRAGMA integrity_check").fetchone()
+                if not res or res[0] != "ok":
+                    raise sqlite3.DatabaseError(f"integrity_check do backup pré-migração falhou: {res}")
+            finally:
+                dest_conn.close()
+            _encrypt_file(plano, destino, self._enc_key)
+            if not os.path.exists(destino) or os.path.getsize(destino) == 0:
+                raise OSError("backup pré-migração criptografado ficou vazio")
+            _restrict_file_acl_windows(destino)
+        except Exception:
+            if os.path.exists(destino):
+                try:
+                    os.remove(destino)
+                except OSError:
+                    pass
+            raise
+        finally:
+            if os.path.exists(plano):  # nunca deixar o banco em texto claro na pasta de backups
+                try:
+                    os.remove(plano)
+                except OSError:
+                    pass
+        logger.info("Backup pré-migração criado: %s", destino)
+        return destino
 
     def criar_backup(self):
         """Cria backup criptografado do banco com integrity_check e retenção GFS (I/O pesado fora do lock)."""
