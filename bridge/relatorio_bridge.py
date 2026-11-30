@@ -76,8 +76,8 @@ class RelatorioBridge:
         return self._relatorio().exportar_historico(periodo, tipo, self._pasta(pasta_id))
 
     def pacote_contador(self, pasta_id: Any, competencia: Any = "") -> dict:
-        self._loja()
-        return self._relatorio().pacote_contador(competencia, self._pasta(pasta_id))
+        loja = self._loja()  # pedido B4: o ZIP só leva os dados da loja da sessão
+        return self._relatorio().pacote_contador(competencia, self._pasta(pasta_id), loja_id=loja)
 
     # -- fechamentos de caixa ----------------------------------------------------
     def fechamentos(self, periodo: Any = "30") -> dict:

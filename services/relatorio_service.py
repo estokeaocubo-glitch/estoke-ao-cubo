@@ -584,11 +584,11 @@ class RelatorioService:
         return len(registros)
 
     def gerar_pacote_contador(
-        self, mes_ano: str | None = None, destino_zip_path: str | None = None
+        self, mes_ano: str | None = None, destino_zip_path: str | None = None, loja_id: int | None = None
     ) -> tuple[bool, dict[str, Any] | str]:
-        """Delega ao Database.exportar_pacote_contador (I/O fora do lock será tratado no Lote 5)."""
+        """Delega ao Database.exportar_pacote_contador (com ``loja_id`` filtra a loja; pedido B4)."""
         return self.db.exportar_pacote_contador(
-            mes_ano=mes_ano, destino_zip_path=destino_zip_path
+            mes_ano=mes_ano, destino_zip_path=destino_zip_path, loja_id=loja_id
         )
 
 
@@ -920,12 +920,12 @@ class RelatorioTelaService:
                 w.writerow([r["id"], r["data_hora"], _celula_csv(r["acao"]), _celula_csv(r["detalhe"])])
         return {"arquivo": os.path.basename(caminho), "linhas": dados["total"], "mensagem": "Relatório exportado!"}
 
-    def pacote_contador(self, competencia: Any, pasta: str) -> dict[str, Any]:
+    def pacote_contador(self, competencia: Any, pasta: str, loja_id: int | None = None) -> dict[str, Any]:
         comp = str(competencia or "").strip() or datetime.date.today().strftime("%Y-%m")
         if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", comp):
             raise ValueError("Competência inválida. Use AAAA-MM (ex: 2026-03).")
         caminho = arquivo_inedito(pasta, f"pacote_contador_{comp}", "zip")
-        ok, res = RelatorioService(self.db).gerar_pacote_contador(mes_ano=comp, destino_zip_path=caminho)
+        ok, res = RelatorioService(self.db).gerar_pacote_contador(mes_ano=comp, destino_zip_path=caminho, loja_id=loja_id)
         if not ok or not isinstance(res, dict):
             raise ValueError(str(res) or "Não foi possível gerar o pacote do contador.")
         return {

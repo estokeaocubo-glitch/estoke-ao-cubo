@@ -6587,7 +6587,7 @@ class Database:
         return True, {"inventario_id": int(inventario_id), "itens_ajustados": len(ajustes), "ajustes": ajustes}
 
     # --- Onda 3: Pacote Mensal do Contador (ZIP) ---
-    def exportar_pacote_contador(self, mes_ano=None, destino_zip_path=None):
+    def exportar_pacote_contador(self, mes_ano=None, destino_zip_path=None, loja_id=None):
         """
         Gera ZIP mensal completo para contabilidade contendo:
         - CSV de vendas por forma de pagamento
@@ -6595,6 +6595,8 @@ class Database:
         - CSV de entradas e CSV de gastos
         - DRE do mês (TXT e JSON)
         - Todos os XMLs de NF-e importados no mês
+        Com ``loja_id`` (Marco 4, pedido B4), vendas, entradas, gastos e serviços ficam só da loja
+        (registros legados sem loja contam como compartilhados). XMLs de NF-e não têm loja e vão todos.
         """
         import calendar
         import csv
@@ -6641,9 +6643,10 @@ class Database:
                 FROM vendas v
                 LEFT JOIN produtos p ON v.produto_id = p.id
                 WHERE v.status = 'Concluída' AND v.data_venda >= ? AND v.data_venda <= ?
+                  AND (? IS NULL OR v.loja_id = ? OR v.loja_id IS NULL)
                 ORDER BY v.data_venda ASC, v.id ASC
                 """,
-                (inicio, fim_ts),
+                (inicio, fim_ts, loja_id, loja_id),
             ).fetchall()
 
             entradas = cur.execute(
@@ -6651,9 +6654,10 @@ class Database:
                 SELECT id, data, valor, COALESCE(descricao, '')
                 FROM entradas
                 WHERE substr(data, 1, 10) >= ? AND substr(data, 1, 10) <= ?
+                  AND (? IS NULL OR loja_id = ? OR loja_id IS NULL)
                 ORDER BY data ASC, id ASC
                 """,
-                (inicio, fim),
+                (inicio, fim, loja_id, loja_id),
             ).fetchall()
 
             gastos = cur.execute(
@@ -6661,9 +6665,10 @@ class Database:
                 SELECT id, data, valor, categoria, COALESCE(descricao, ''), COALESCE(tipo, 'Variável')
                 FROM gastos
                 WHERE substr(data, 1, 10) >= ? AND substr(data, 1, 10) <= ?
+                  AND (? IS NULL OR loja_id = ? OR loja_id IS NULL)
                 ORDER BY data ASC, id ASC
                 """,
-                (inicio, fim),
+                (inicio, fim, loja_id, loja_id),
             ).fetchall()
 
             servicos = cur.execute(
@@ -6671,8 +6676,9 @@ class Database:
                 SELECT COALESCE(SUM(valor), 0), COALESCE(SUM(custo), 0)
                 FROM servicos
                 WHERE data >= ? AND data <= ?
+                  AND (? IS NULL OR loja_id = ? OR loja_id IS NULL)
                 """,
-                (inicio, fim_ts),
+                (inicio, fim_ts, loja_id, loja_id),
             ).fetchone()
 
             xmls = cur.execute(
