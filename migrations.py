@@ -3,12 +3,13 @@ Módulo de migrações versionadas do banco SQLite (via PRAGMA user_version).
 Consolida alterações de schema de forma idempotente e transacional.
 """
 import logging
+import re
 import secrets
 import sqlite3
 
 logger = logging.getLogger("EstokeAoCubo.migrations")
 
-LATEST_SCHEMA_VERSION = 12
+LATEST_SCHEMA_VERSION = 13
 
 
 def get_user_version(conn) -> int:
@@ -696,6 +697,46 @@ def migration_012_checkout_diario(cursor) -> None:
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_checkout_diario_etapa ON checkout_diario(etapa)")
 
 
+def migration_013_loja_fiado_e_historico(cursor) -> None:
+    """
+    Migração 13 (F8a): loja_id em contas_receber e historico (clientes continua GLOBAL, decisão L6).
+    - contas_receber: herda a loja da venda quando a descrição traz o vínculo "Venda PDV #<id>"
+      (única ligação existente entre fiado e venda); o restante vai para a loja padrão.
+    - historico: linhas legadas vão para a loja padrão (menor id ativo, senão menor id, senão 1).
+    Idempotente: colunas via PRAGMA, índices IF NOT EXISTS e backfill só onde loja_id é NULL.
+    """
+    if _table_exists(cursor, "lojas"):
+        loja_padrao_sql = (
+            "COALESCE((SELECT MIN(id) FROM lojas WHERE COALESCE(ativa, 1) = 1), "
+            "(SELECT MIN(id) FROM lojas), 1)"
+        )
+    else:
+        loja_padrao_sql = "1"
+
+    if _table_exists(cursor, "contas_receber"):
+        _add_column_if_missing(cursor, "contas_receber", "loja_id", "INTEGER DEFAULT NULL")
+        if _table_exists(cursor, "vendas"):
+            pendentes = cursor.execute(
+                "SELECT id, descricao FROM contas_receber WHERE loja_id IS NULL AND descricao LIKE '%#%'"
+            ).fetchall()
+            for cr_id, descricao in pendentes:
+                achado = re.search(r"Venda PDV #(\d+)", str(descricao or ""))
+                if not achado:
+                    continue
+                venda = cursor.execute(
+                    "SELECT loja_id FROM vendas WHERE id = ?", (int(achado.group(1)),)
+                ).fetchone()
+                if venda and venda[0] is not None:
+                    cursor.execute("UPDATE contas_receber SET loja_id = ? WHERE id = ?", (int(venda[0]), cr_id))
+        cursor.execute(f"UPDATE contas_receber SET loja_id = {loja_padrao_sql} WHERE loja_id IS NULL")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_contas_receber_loja ON contas_receber(loja_id)")
+
+    if _table_exists(cursor, "historico"):
+        _add_column_if_missing(cursor, "historico", "loja_id", "INTEGER DEFAULT NULL")
+        cursor.execute(f"UPDATE historico SET loja_id = {loja_padrao_sql} WHERE loja_id IS NULL")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_historico_loja ON historico(loja_id)")
+
+
 MIGRATIONS = [
     (1, "4.3-baseline: Consolidação idempotente de schema e índices", migration_001_baseline_v43),
     (2, "4.4-auditoria: Colunas estruturadas e hash encadeado em historico", migration_002_auditoria_historico),
@@ -709,6 +750,7 @@ MIGRATIONS = [
     (10, "4.7-higiene: loja_id em contas_pagar e data_conclusao em servicos (H2+H3)", migration_010_loja_contas_pagar_e_conclusao_servicos),
     (11, "4.7-lote8b: token_recibo em vendas e loja_id nas tabelas operacionais/compartilhadas", migration_011_token_recibo_e_lojas),
     (12, "4.8-checkout: Diário de etapas do checkout do PDV (recuperação no boot)", migration_012_checkout_diario),
+    (13, "4.9-f8a: loja_id em contas_receber e historico (fiado/histórico por loja)", migration_013_loja_fiado_e_historico),
 ]
 
 

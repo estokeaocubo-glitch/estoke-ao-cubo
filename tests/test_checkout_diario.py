@@ -106,10 +106,10 @@ def test_migracao_v11_para_v12_idempotente_e_check_etapa():
     assert migrations.get_user_version(conn) == 11
     assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'checkout_diario'").fetchone() is None
 
-    assert migrations.run_migrations(conn) == 12
-    assert migrations.run_migrations(conn) == 12  # segunda rodada sem erro
+    assert migrations.run_migrations(conn) == 13
+    assert migrations.run_migrations(conn) == 13  # segunda rodada sem erro
     migrations.migration_012_checkout_diario(conn.cursor())  # corpo também idempotente
-    assert migrations.LATEST_SCHEMA_VERSION == 12
+    assert migrations.LATEST_SCHEMA_VERSION == 13
 
     indices = {r[1] for r in conn.execute("PRAGMA index_list(checkout_diario)")}
     assert {"idx_checkout_diario_checkout", "idx_checkout_diario_etapa"} <= indices

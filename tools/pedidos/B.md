@@ -13,7 +13,8 @@ Métodos novos em `database.py`, migrações ou mudanças em arquivos congelados
 - **Stub usado:** `web/dev/mock/financeiro.js` embrulha `get_sidebar_menu` e troca a `acao` de SALDO/GASTOS/CONTAS PAGAR pela real.
 - **Proposta:** `menuParaPerfil()` do mock-bridge usar a mesma tabela de `BOTAO_ACAO_MAP` (ou `acao` explícita por item) para todas as frentes.
 
-## 3. `database.py`: `contas_receber`, `clientes` e `historico` sem `loja_id`
+## 3. [ATENDIDO na F8a] `database.py`: `contas_receber`, `clientes` e `historico` sem `loja_id`
+- **Atendimento (F8a):** migração v13 criou `loja_id` em `contas_receber` (herdada da venda quando a descrição traz "Venda PDV #id"; senão loja padrão) e `historico` (loja padrão no legado), com índices. Filtros opcionais em `listar_fiados`, `total_fiado_pendente` e `listar_historico`; a tela RELATÓRIO (Fiados, Histórico e KPI) filtra pela loja da sessão e o aviso "Todas as lojas" saiu. `clientes` ficou GLOBAL por decisão L6.
 - **O quê:** migração com `loja_id` em `contas_receber` (herdando da venda/cliente), `clientes` e `historico`, mais filtro opcional por loja em `listar_fiados`, `total_fiado_pendente` e `listar_historico`.
 - **Por quê:** no RELATÓRIO as abas Fiados e Histórico (e o KPI "Fiados Pendentes") mostram dados de todas as lojas, como no legado; os demais números já são filtrados pela loja da sessão.
 - **Stub usado:** `RelatorioTelaService` consulta essas tabelas sem filtro de loja e a tela avisa "Todas as lojas" no KPI de fiados.

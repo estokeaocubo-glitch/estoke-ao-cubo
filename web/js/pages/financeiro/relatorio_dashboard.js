@@ -36,7 +36,7 @@ export async function painelDashboard(painel, ctx) {
       kpi("Faturamento Hoje", formatBRL(d.faturamento_hoje), `${d.qtd_vendas_hoje} venda(s)`, "pgf-rel-fat-hoje"),
       kpi("Previsão Gastos (Próx. Mês)", formatBRL(d.previsao_gastos.valor), d.previsao_gastos.detalhes, "pgf-rel-previsao"),
       kpi("Lucro do Mês", formatBRL(d.lucro_mes), `Faturamento: ${formatBRL(d.faturamento_mes)}`, "pgf-rel-lucro-mes"),
-      kpi("Fiados Pendentes", formatBRL(d.fiado_pendente), "Todas as lojas", "pgf-rel-fiado"),
+      kpi("Fiados Pendentes", formatBRL(d.fiado_pendente), "", "pgf-rel-fiado"),
       kpi(
         "Mês Atual vs Anterior",
         formatBRL(d.faturamento_mes),

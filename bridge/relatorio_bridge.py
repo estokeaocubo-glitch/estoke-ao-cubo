@@ -53,27 +53,24 @@ class RelatorioBridge:
         return self._relatorio().lucro_ranking(self._loja())
 
     def fiados(self, status: Any = "Pendente") -> dict:
-        self._loja()
-        return self._relatorio().fiados(status)
+        return self._relatorio().fiados(status, self._loja())
 
     def fiado_quitar(self, conta_id: Any) -> dict:
         loja = self._loja()
-        res = self._relatorio().quitar_fiado(conta_id)
+        res = self._relatorio().quitar_fiado(conta_id, loja)
         self._root._events.emit("financeiro_changed", {"area": "fiados", "acao": "quitado", "loja_id": loja})
         return res
 
     def fiado_cobranca(self, conta_id: Any, telefone: Any = "") -> dict:
-        self._loja()
-        return self._relatorio().cobranca_fiado(conta_id, telefone)
+        return self._relatorio().cobranca_fiado(conta_id, telefone, self._loja())
 
     def historico(self, periodo: Any = "Histórico Completo", tipo: Any = "Tudo") -> dict:
-        self._loja()
-        return self._relatorio().historico(periodo, tipo)
+        return self._relatorio().historico(periodo, tipo, self._loja())
 
     # -- arquivos (sempre pelo seletor de pasta) --------------------------------
     def historico_exportar(self, pasta_id: Any, periodo: Any = "Histórico Completo", tipo: Any = "Tudo") -> dict:
-        self._loja()
-        return self._relatorio().exportar_historico(periodo, tipo, self._pasta(pasta_id))
+        loja = self._loja()
+        return self._relatorio().exportar_historico(periodo, tipo, self._pasta(pasta_id), loja)
 
     def pacote_contador(self, pasta_id: Any, competencia: Any = "") -> dict:
         loja = self._loja()  # pedido B4: o ZIP só leva os dados da loja da sessão

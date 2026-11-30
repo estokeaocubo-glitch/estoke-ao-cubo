@@ -596,8 +596,8 @@ class RelatorioService:
 # SPA (Marco 4, Frente B): tela RELATÓRIO. Sem estado em self (só ``db``), loja sempre da sessão,
 # dinheiro como texto decimal e nenhuma rede. As consultas do Database que ignoram ``loja_id``
 # (lucro_por_periodo, rankings, curva ABC, vendas_por_dia, comparativo, estoque mínimo) são
-# refeitas aqui com SQL filtrado pela loja; fiados, clientes e histórico não têm coluna de loja
-# (ver tools/pedidos/B.md) e continuam globais, como no legado.
+# refeitas aqui com SQL filtrado pela loja; fiados e histórico têm loja_id (migração v13, F8a)
+# e filtram pela loja da sessão; clientes continua global (decisão L6, pedido B3).
 # ======================================================================================
 
 PERIODOS_VENDAS = ("hoje", "semana", "mes", "ano", "todos")
@@ -678,7 +678,9 @@ class RelatorioTelaService:
             )
         )
         variacao = ((fat_mes - fat_ant) / fat_ant * 100) if fat_ant > 0 else Decimal("0")
-        fiado = self._linhas("SELECT COALESCE(SUM(valor), 0) FROM contas_receber WHERE status = 'Pendente'")[0][0]
+        fiado = self._linhas(
+            "SELECT COALESCE(SUM(valor), 0) FROM contas_receber WHERE status = 'Pendente' AND loja_id = ?", (loja,)
+        )[0][0]
         estoque = self._linhas(
             f"SELECT nome, quantidade, COALESCE(estoque_minimo, 0) FROM produtos WHERE quantidade <= estoque_minimo AND quantidade >= 0 AND {_FILTRO_LOJA} ORDER BY quantidade ASC LIMIT 50",
             (loja,),
@@ -818,17 +820,20 @@ class RelatorioTelaService:
         }
 
     # ------------------------------------------------------------------ Fiados
-    def fiados(self, status: Any) -> dict[str, Any]:
+    def fiados(self, status: Any, loja_id: int) -> dict[str, Any]:
         st = str(status or "Pendente").strip()
         if st not in STATUS_FIADO:
             raise ValueError("Status inválido (Pendente, Pago ou Todos).")
-        filtro, params = ("", ()) if st == "Todos" else (" WHERE cr.status = ?", (st,))
+        loja = int(loja_id)
+        filtro, params = (" WHERE cr.loja_id = ?", (loja,)) if st == "Todos" else (" WHERE cr.loja_id = ? AND cr.status = ?", (loja, st))
         lin = self._linhas(
             f"""SELECT cr.id, COALESCE(c.nome, 'Cliente'), COALESCE(c.contato, ''), cr.valor, cr.data_venda, COALESCE(cr.data_vencimento, ''), cr.status
                 FROM contas_receber cr LEFT JOIN clientes c ON cr.cliente_id = c.id{filtro} ORDER BY cr.id DESC LIMIT ?""",
             params + (LIMITE_LINHAS + 1,),
         )
-        pendente = self._linhas("SELECT COALESCE(SUM(valor), 0) FROM contas_receber WHERE status = 'Pendente'")[0][0]
+        pendente = self._linhas(
+            "SELECT COALESCE(SUM(valor), 0) FROM contas_receber WHERE status = 'Pendente' AND loja_id = ?", (loja,)
+        )[0][0]
         return {
             "status": st,
             "total_pendente": dinheiro(pendente),
@@ -839,27 +844,27 @@ class RelatorioTelaService:
             "truncado": len(lin) > LIMITE_LINHAS,
         }
 
-    def _conta(self, conta_id: Any) -> tuple:
+    def _conta(self, conta_id: Any, loja_id: int) -> tuple:
         if isinstance(conta_id, (bool, float)) or not str(conta_id or "").strip().isdigit():
             raise ValueError("Selecione uma conta.")
         lin = self._linhas(
-            "SELECT cr.id, COALESCE(c.nome, 'Cliente'), COALESCE(c.contato, ''), cr.status FROM contas_receber cr LEFT JOIN clientes c ON cr.cliente_id = c.id WHERE cr.id = ?",
-            (int(str(conta_id).strip()),),
+            "SELECT cr.id, COALESCE(c.nome, 'Cliente'), COALESCE(c.contato, ''), cr.status FROM contas_receber cr LEFT JOIN clientes c ON cr.cliente_id = c.id WHERE cr.id = ? AND cr.loja_id = ?",
+            (int(str(conta_id).strip()), int(loja_id)),
         )
         if not lin:
             raise ValueError("Conta não encontrada.")
         return lin[0]
 
-    def quitar_fiado(self, conta_id: Any) -> dict[str, Any]:
-        conta = self._conta(conta_id)
+    def quitar_fiado(self, conta_id: Any, loja_id: int) -> dict[str, Any]:
+        conta = self._conta(conta_id, loja_id)
         if str(conta[3]) == "Pago":
             raise ValueError("Esta conta já consta como paga.")
         self.db.quitar_fiado(int(conta[0]))
         return {"mensagem": "Conta quitada!", "conta_id": int(conta[0])}
 
-    def cobranca_fiado(self, conta_id: Any, telefone: Any) -> dict[str, Any]:
+    def cobranca_fiado(self, conta_id: Any, telefone: Any, loja_id: int) -> dict[str, Any]:
         """Só monta o texto (e o PIX copia e cola da chave da loja); o envio por WhatsApp não acontece aqui."""
-        conta = self._conta(conta_id)
+        conta = self._conta(conta_id, loja_id)
         if str(conta[3]) == "Pago":
             raise ValueError("Esta conta já consta como paga.")
         digitos = "".join(ch for ch in str(telefone or conta[2] or "") if ch.isdigit())
@@ -882,7 +887,7 @@ class RelatorioTelaService:
         }
 
     # ------------------------------------------------------------------ Histórico e arquivos
-    def historico(self, periodo: Any, tipo: Any, limite: int | None = LIMITE_LINHAS) -> dict[str, Any]:
+    def historico(self, periodo: Any, tipo: Any, loja_id: int, limite: int | None = LIMITE_LINHAS) -> dict[str, Any]:
         per = str(periodo or "Histórico Completo").strip()
         tp = str(tipo or "Tudo").strip()
         if per not in PERIODOS_HISTORICO:
@@ -890,12 +895,12 @@ class RelatorioTelaService:
         if tp not in TIPOS_HISTORICO:
             raise ValueError("Tipo inválido.")
         hoje = datetime.date.today()
-        filtro, params = "", ()
+        filtro, params = " WHERE loja_id = ?", (int(loja_id),)
         if per == "Hoje":
-            filtro, params = " WHERE data_hora LIKE ?", (f"{hoje.isoformat()}%",)
+            filtro, params = filtro + " AND data_hora LIKE ?", params + (f"{hoje.isoformat()}%",)
         elif per in ("Últimos 7 dias", "Últimos 30 dias"):
             dias = 7 if per == "Últimos 7 dias" else 30
-            filtro, params = " WHERE data_hora >= ?", ((hoje - datetime.timedelta(days=dias)).isoformat(),)
+            filtro, params = filtro + " AND data_hora >= ?", params + ((hoje - datetime.timedelta(days=dias)).isoformat(),)
         palavras = {
             "Venda": ("venda", "saída"),
             "Estoque": ("produto", "estoque", "kit"),
@@ -910,8 +915,8 @@ class RelatorioTelaService:
         total = len(itens)
         return {"periodo": per, "tipo": tp, "total": total, "truncado": limite is not None and total > limite, "itens": itens if limite is None else itens[:limite]}
 
-    def exportar_historico(self, periodo: Any, tipo: Any, pasta: str) -> dict[str, Any]:
-        dados = self.historico(periodo, tipo, limite=None)
+    def exportar_historico(self, periodo: Any, tipo: Any, pasta: str, loja_id: int) -> dict[str, Any]:
+        dados = self.historico(periodo, tipo, loja_id, limite=None)
         caminho = arquivo_inedito(pasta, "historico_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S"), "csv")
         with open(caminho, "x", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f, delimiter=";", lineterminator="\r\n")

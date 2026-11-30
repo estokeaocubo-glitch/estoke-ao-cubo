@@ -224,6 +224,7 @@ class Database:
         self._lock = threading.RLock()
         self._closed = False
         self.current_user_id = None
+        self.current_loja_id = None  # loja da sessão (F8a): grava loja_id no histórico e no fiado
         self.last_modified = datetime.datetime.now().timestamp()
         self.data_dir = get_app_data_path()
         self.db_path = os.path.join(self.data_dir, db_name)
@@ -1119,14 +1120,30 @@ class Database:
             logger.error("Erro ranking lucro: %s", e)
             return pd.DataFrame()
 
+    def set_current_loja(self, loja_id):
+        """Define a loja ativa da sessão (None = usa a loja padrão ao gravar histórico/fiado)."""
+        try:
+            self.current_loja_id = int(loja_id) if loja_id not in (None, "") else None
+        except (TypeError, ValueError):
+            self.current_loja_id = None
+
+    def _resolver_loja_id(self, loja_id=None):
+        """Loja explícita > loja da sessão > loja padrão."""
+        if loja_id not in (None, ""):
+            return int(loja_id)
+        atual = getattr(self, "current_loja_id", None)
+        return int(atual) if atual else self._loja_padrao_id()
+
     def set_current_user(self, user_or_id):
         """Define o usuário ativo na sessão para preenchimento automático da trilha de auditoria."""
         if isinstance(user_or_id, dict):
             self.current_user_id = user_or_id.get("id")
+            self.set_current_loja(user_or_id.get("loja_id"))
         elif isinstance(user_or_id, int):
             self.current_user_id = user_or_id
         else:
             self.current_user_id = None
+            self.current_loja_id = None
 
     @staticmethod
     def _serialize_audit_value(val):
@@ -1152,7 +1169,7 @@ class Database:
         ])
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
-    def registrar_alteracao(self, acao, detalhe, usuario_id=None, entidade="", entidade_id="", antes=None, depois=None):
+    def registrar_alteracao(self, acao, detalhe, usuario_id=None, entidade="", entidade_id="", antes=None, depois=None, loja_id=None):
         """Grava evento na tabela historico com usuário responsável, snapshot antes/depois e hash encadeado."""
         with self._lock:
             self.last_modified = datetime.datetime.now().timestamp()
@@ -1164,6 +1181,7 @@ class Database:
             antes_str = self._serialize_audit_value(antes)
             depois_str = self._serialize_audit_value(depois)
 
+            loja_hist = self._resolver_loja_id(loja_id)
             cursor.execute("SELECT COALESCE(hash_registro, '') FROM historico ORDER BY id DESC LIMIT 1")
             last_row = cursor.fetchone()
             hash_anterior = (last_row[0] if last_row and last_row[0] else "GENESIS")
@@ -1175,9 +1193,9 @@ class Database:
             cursor.execute(
                 """INSERT INTO historico (
                     data_hora, acao, detalhe, usuario_id, entidade, entidade_id,
-                    antes_json, depois_json, hash_anterior, hash_registro
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (data_hora, acao, detalhe, uid, entidade_s, entidade_id_s, antes_str, depois_str, hash_anterior, hash_registro)
+                    antes_json, depois_json, hash_anterior, hash_registro, loja_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (data_hora, acao, detalhe, uid, entidade_s, entidade_id_s, antes_str, depois_str, hash_anterior, hash_registro, loja_hist)
             )
             self.conn.commit()
 
@@ -1630,8 +1648,13 @@ class Database:
             return pd.read_sql_query("SELECT * FROM gastos WHERE loja_id = ? OR loja_id IS NULL", self.conn, params=[loja_id])
         return pd.read_sql_query("SELECT * FROM gastos", self.conn)
 
-    def listar_historico(self):
-        return pd.read_sql_query("SELECT * FROM historico ORDER BY id DESC LIMIT 50", self.conn)
+    def listar_historico(self, loja_id=None):
+        """Últimos 50 eventos; com ``loja_id`` filtra pela loja."""
+        if loja_id is None:
+            return pd.read_sql_query("SELECT * FROM historico ORDER BY id DESC LIMIT 50", self.conn)
+        return pd.read_sql_query(
+            "SELECT * FROM historico WHERE loja_id = ? ORDER BY id DESC LIMIT 50", self.conn, params=[int(loja_id)]
+        )
 
     # --- Relatórios Avançados ---
     def buscar_por_id(self, tabela, id_busca):
@@ -4239,8 +4262,9 @@ class Database:
                     fiado_venc = fiado_info.get("data_vencimento") or (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
                     fiado_desc = fiado_info.get("descricao") or f"Venda PDV #{ids_apenas[0]} ({len(itens)} itens)"
                     cursor.execute(
-                        "INSERT INTO contas_receber (cliente_id, valor, data_venda, data_vencimento, status, descricao) VALUES (?, ?, ?, ?, 'Pendente', ?)",
-                        (int(fiado_info["cliente_id"]), fiado_val_f, data_venda[:10], fiado_venc, fiado_desc),
+                        "INSERT INTO contas_receber (cliente_id, valor, data_venda, data_vencimento, status, descricao, loja_id) VALUES (?, ?, ?, ?, 'Pendente', ?, ?)",
+                        (int(fiado_info["cliente_id"]), fiado_val_f, data_venda[:10], fiado_venc, fiado_desc,
+                         int(loja_id) if loja_id is not None else self._resolver_loja_id()),
                     )
 
                 # Registrar pagamentos MP/TEF aprovados na mesma transação atômica
@@ -4800,17 +4824,18 @@ class Database:
             return True, res
 
     # --- Contas a Receber (Fiado) ---
-    def registrar_fiado(self, cliente_id, valor, descricao, data_vencimento=None):
+    def registrar_fiado(self, cliente_id, valor, descricao, data_vencimento=None, loja_id=None):
         """Registra uma venda fiado (conta a receber)."""
         cursor = self.conn.cursor()
+        loja_fiado = self._resolver_loja_id(loja_id)
         data_venda = datetime.date.today().isoformat()
         if not data_vencimento:
             data_vencimento = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
         cursor.execute(
-            "INSERT INTO contas_receber (cliente_id, valor, data_venda, data_vencimento, status, descricao) VALUES (?, ?, ?, ?, 'Pendente', ?)",
-            (cliente_id, valor, data_venda, data_vencimento, descricao))
+            "INSERT INTO contas_receber (cliente_id, valor, data_venda, data_vencimento, status, descricao, loja_id) VALUES (?, ?, ?, ?, 'Pendente', ?, ?)",
+            (cliente_id, valor, data_venda, data_vencimento, descricao, loja_fiado))
         self.conn.commit()
-        self.registrar_alteracao("Venda Fiado", f"Fiado R$ {valor:.2f} p/ cliente ID {cliente_id}. Venc: {data_vencimento}")
+        self.registrar_alteracao("Venda Fiado", f"Fiado R$ {valor:.2f} p/ cliente ID {cliente_id}. Venc: {data_vencimento}", loja_id=loja_fiado)
 
     def quitar_fiado(self, conta_id):
         """Marca uma conta fiado como paga."""
@@ -4820,7 +4845,7 @@ class Database:
         self.conn.commit()
         self.registrar_alteracao("Quitar Fiado", f"Conta #{conta_id} quitada.")
 
-    def listar_fiados(self, status=None, cliente_id=None):
+    def listar_fiados(self, status=None, cliente_id=None, loja_id=None):
         """Lista contas a receber com filtros opcionais."""
         query = """SELECT cr.*, c.nome as cliente_nome FROM contas_receber cr
                    LEFT JOIN clientes c ON cr.cliente_id = c.id WHERE 1=1"""
@@ -4831,13 +4856,19 @@ class Database:
         if cliente_id:
             query += " AND cr.cliente_id = ?"
             params.append(cliente_id)
+        if loja_id is not None:
+            query += " AND cr.loja_id = ?"
+            params.append(int(loja_id))
         query += " ORDER BY cr.data_vencimento ASC"
         return pd.read_sql_query(query, self.conn, params=params)
 
-    def total_fiado_pendente(self):
-        """Retorna total de fiados pendentes."""
+    def total_fiado_pendente(self, loja_id=None):
+        """Retorna total de fiados pendentes (opcionalmente só de uma loja)."""
         cursor = self.conn.cursor()
-        cursor.execute("SELECT SUM(valor) FROM contas_receber WHERE status = 'Pendente'")
+        if loja_id is None:
+            cursor.execute("SELECT SUM(valor) FROM contas_receber WHERE status = 'Pendente'")
+        else:
+            cursor.execute("SELECT SUM(valor) FROM contas_receber WHERE status = 'Pendente' AND loja_id = ?", (int(loja_id),))
         return cursor.fetchone()[0] or 0.0
 
     # --- Fidelidade ---

@@ -195,6 +195,7 @@ class AppBridge:
         if alvo not in {l["id"] for l in self._lojas_visiveis(user)}:
             raise ValueError("Loja não encontrada ou inativa.")
         session.set_loja_ativa(alvo)
+        self._root._db.set_current_loja(alvo)  # histórico/fiado gravam a loja ativa
         self._root._pdv.limpar_estado_sessao()
         self._root._events.emit("loja_changed", {"loja_ativa_id": alvo})
         return {"loja_ativa_id": alvo}
