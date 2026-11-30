@@ -53,3 +53,20 @@ class EstoqueBridge:
     def reposicao_listar(self) -> dict:
         _, loja = self._ctx()
         return self._estoque().reposicao_da_loja(loja)
+
+    # --- trocas e devoluções (trocas_dialog) ---
+    def troca_painel(self) -> dict:
+        from services.troca_service import TrocaService
+
+        _, loja = self._ctx()
+        return TrocaService(self._root._db).painel(loja)
+
+    def troca_registrar(self, dados: Any) -> dict:
+        from services.troca_service import TrocaService
+
+        _, loja = self._ctx()
+        if not isinstance(dados, dict):
+            raise ValueError("Parâmetro 'dados' inválido.")
+        res = TrocaService(self._root._db).registrar_da_loja(dados, loja)
+        self._emitir("troca", "registrada")
+        return res

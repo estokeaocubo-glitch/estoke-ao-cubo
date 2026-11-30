@@ -381,6 +381,74 @@ function secaoCadastros(b) {
   };
 }
 
+// ---------------------------------------------------------------- TROCAS + INSUMOS + PRODUÇÃO
+function secaoProducao(b) {
+  const { proteger, mudou, produtos } = b;
+  const insumos = [
+    { id: 201, nome: "Farinha de Trigo", quantidade: 3, unidade_medida: "kg", categoria: "Matéria-prima", estoque_minimo: 5 },
+    { id: 202, nome: "Açúcar", quantidade: 20, unidade_medida: "kg", categoria: "Matéria-prima", estoque_minimo: 5 },
+    { id: 203, nome: "Fermento", quantidade: 500, unidade_medida: "g", categoria: "Matéria-prima", estoque_minimo: 100 },
+  ];
+  const fichas = [{ id: 1, produto_id: 4, nome: "Receita Caneca Doce", rendimento: 10, itens: [{ insumo_id: 202, quantidade: 2 }, { insumo_id: 203, quantidade: 50 }] }];
+  const baixas = [];
+  const producoes = [];
+  const trocas = [];
+  const hoje = () => new Date().toISOString().slice(0, 10);
+  const num = (v) => {
+    const n = Number(String(v ?? "").trim().replace(",", "."));
+    return Number.isFinite(n) ? n : NaN;
+  };
+  const insumoPorId = (id) => insumos.find((i) => i.id === Number(id));
+  const fichaPorId = (id) => {
+    const f = fichas.find((x) => x.id === Number(id));
+    if (!f) throw new Error("Ficha técnica não encontrada.");
+    return f;
+  };
+  const idValido = (v) => v !== null && v !== undefined && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v));
+  const fichaResumo = (f) => ({ id: f.id, produto_id: f.produto_id, nome: f.nome, rendimento: f.rendimento, loja_id: 1, produto_nome: produtos.find((p) => p.id === f.produto_id)?.nome ?? null });
+  const itensFicha = (f) => f.itens.map((it, i) => { const ins = insumoPorId(it.insumo_id); return { id: i + 1, insumo_id: it.insumo_id, quantidade: it.quantidade, insumo_nome: ins.nome, estoque_atual: ins.quantidade, unidade_medida: ins.unidade_medida }; });
+  const vendaveis = () => produtos.filter((p) => p.tipo_produto !== "insumo");
+  const tipoTroca = (t) => {
+    const tipo = txt(t) || "troca";
+    if (!["troca", "devolucao"].includes(tipo)) throw new Error("Tipo inválido.");
+    return tipo;
+  };
+  return {
+    troca_painel: proteger("vender", () => ({
+      produtos: produtos.map((p) => ({ id: p.id, nome: p.nome, quantidade: p.quantidade })),
+      clientes: ["Consumidor Final", "Maria Souza", "João Lima"],
+      trocas: trocas.map((t) => ({ ...t })),
+    })),
+    troca_registrar: proteger("vender", (d) => {
+      exigirDict(d);
+      const tipo = tipoTroca(d.tipo);
+      if (typeof d.diferenca_valor === "number" || typeof d.diferenca_valor === "boolean") throw new Error("'diferenca_valor' deve ser enviado como texto decimal.");
+      const dev = idValido(d.produto_devolvido_id) ? b.produtos.find((p) => p.id === Number(d.produto_devolvido_id)) : null;
+      if (idValido(d.produto_devolvido_id) && !dev) throw new Error("Produto não encontrado.");
+      if (!dev) throw new Error("Selecione o produto devolvido.");
+      const qtdDev = Number(String(d.qtd_devolvida ?? "").trim());
+      if (!Number.isInteger(qtdDev) || qtdDev <= 0) throw new Error("Quantidade devolvida inválida.");
+      let novo = null;
+      let qtdNova = 0;
+      if (tipo === "troca" && idValido(d.produto_novo_id)) {
+        novo = produtos.find((p) => p.id === Number(d.produto_novo_id));
+        if (!novo) throw new Error("Produto não encontrado.");
+        qtdNova = Number(String(d.qtd_nova ?? "").trim());
+        if (!Number.isInteger(qtdNova)) qtdNova = 1;
+        if (qtdNova > 0 && novo.quantidade < qtdNova) throw new Error(`Estoque insuficiente do produto novo. Disponível: ${novo.quantidade}`);
+      }
+      let dif = 0;
+      try { dif = textoDecimal(String(d.diferenca_valor ?? "0").replace(/^-/, ""), "diferenca_valor") * (String(d.diferenca_valor ?? "").trim().startsWith("-") ? -1 : 1); } catch { dif = 0; }
+      dev.quantidade += qtdDev;
+      if (novo && qtdNova > 0) novo.quantidade -= qtdNova;
+      trocas.unshift({ id: trocas.length + 1, data: new Date().toISOString(), cliente: txt(d.cliente) || "Consumidor Final", produto_devolvido_nome: dev.nome, qtd_devolvida: qtdDev,
+        produto_novo_nome: novo?.nome ?? "", qtd_nova: qtdNova, diferenca_valor: s2(dif), tipo, observacao: txt(d.observacao), loja_id: 1 });
+      mudou("troca", "registrada");
+      return { mensagem: `${tipo === "troca" ? "Troca" : "Devolução"} registrada com sucesso!` };
+    }),
+  };
+}
+
 // @@SECOES@@
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
@@ -390,6 +458,7 @@ export function criarMockCatalogo(ctx) {
     ...secaoProdutos(base),
     ...secaoKits(base),
     ...secaoCadastros(base),
+    ...secaoProducao(base),
     // @@SPREADS@@
   };
 }

@@ -7,6 +7,7 @@ import { renderKits, desmontarKits } from "./kits.js";
 import { renderReposicao, desmontarReposicao } from "./reposicao.js";
 import { renderLista, desmontarLista } from "./lista.js";
 import { renderCategorias, desmontarCategorias, renderFornecedores, desmontarFornecedores } from "./categorias.js";
+import { renderTrocas, desmontarTrocas } from "./trocas.js";
 
 /** Registra a mesma tela para a ação real e para os apelidos do preview. */
 function registrar(chaves, tela) {
@@ -19,3 +20,4 @@ registrar(["kit_manager"], { render: renderKits, unmount: desmontarKits });
 registrar(["lista_reposicao"], { render: renderReposicao, unmount: desmontarReposicao });
 registrar(["categorias_manager"], { render: renderCategorias, unmount: desmontarCategorias });
 registrar(["fornecedores_manager"], { render: renderFornecedores, unmount: desmontarFornecedores });
+registrar(["trocas_dialog"], { render: renderTrocas, unmount: desmontarTrocas });

@@ -178,6 +178,26 @@ def _fornecedores(h, c, base, tema, shot_dir):
     _capturar(h, c, tema, shot_dir, "fornecedores")
 
 
+def _trocas(h, c, base, tema, shot_dir):
+    _montar(h, c, base, tema, "trocas_dialog", "#pg-troca-confirmar")
+    h.wait_selector(c, "#pg-troca-dev option")
+    _definir(c, "#pg-troca-qtd-dev", "0")
+    _clicar(c, "#pg-troca-confirmar")
+    _esperar_texto(h, c, "Quantidade devolvida inválida.")
+    _definir(c, "#pg-troca-qtd-dev", "1")
+    _definir(c, "#pg-troca-dev", "1")
+    _definir(c, "#pg-troca-novo", "4")
+    _definir(c, "#pg-troca-qtd-nova", "99")
+    _clicar(c, "#pg-troca-confirmar")
+    _esperar_texto(h, c, "Estoque insuficiente do produto novo. Disponível: 12")
+    _definir(c, "#pg-troca-qtd-nova", "2")
+    _definir(c, "#pg-troca-dif", "-5,50")
+    _definir(c, "#pg-troca-obs", "Tamanho errado")
+    _clicar(c, "#pg-troca-confirmar")
+    _esperar_texto(h, c, "Troca registrada com sucesso!")
+    _esperar_texto(h, c, "Tamanho errado")
+    _capturar(h, c, tema, shot_dir, "trocas")
+
 
 
 
@@ -190,6 +210,7 @@ TELAS = (
     ("reposicao", _reposicao),
     ("categorias", _categorias),
     ("fornecedores", _fornecedores),
+    ("trocas", _trocas),
     # @@REGISTRO@@
 )
 

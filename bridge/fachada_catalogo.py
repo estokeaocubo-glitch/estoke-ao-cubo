@@ -146,3 +146,14 @@ class FachadaCatalogoMixin:
     @requer_permissao("fornecedores")
     def fornecedor_remover(self, fornecedor_id: Any) -> Any:
         return self._cat().fornecedor_remover(fornecedor_id)
+
+    # -- trocas e devoluções (botão TROCAS usa a chave "vender") --
+    @safe_call
+    @requer_permissao("vender")
+    def troca_painel(self) -> Any:
+        return self._est().troca_painel()
+
+    @safe_call
+    @requer_permissao("vender")
+    def troca_registrar(self, dados: Any) -> Any:
+        return self._est().troca_registrar(dados)
