@@ -1,2 +1,21 @@
 /* Estilos de página da Frente B — financeiro/relatórios (Marco 4). Só a frente dona edita.
    Cores, raios e sombras só via tokens de styles/tokens.css; classes prefixadas com .pg-financeiro- */
+
+.pg-financeiro-pagina {
+  max-width: 1180px;
+}
+
+.pg-financeiro-saldo-card .kpi-valor {
+  font-size: var(--fs-3xl);
+}
+
+.pg-financeiro-lista {
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.pg-financeiro-linha-acao {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}

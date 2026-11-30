@@ -1,0 +1,101 @@
+# -*- coding: utf-8 -*-
+"""
+Smoke da Frente B (financeiro/relatórios) para ``tools/harness_smoke.py --mode frentes``.
+
+Para cada tela: abre no preview (mock), exercita a ação principal, exige zero erro de console
+e grava screenshots 1366x768 em light e dark (``pg_financeiro_<tela>_1366x768_<tema>.png``).
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import time
+from typing import Any, Callable
+
+TEMAS = ("light", "dark")
+
+
+def _preencher(c: Any, seletor: str, valor: str) -> None:
+    """Escreve num input/textarea/select e dispara input/change/blur como o teclado faria."""
+    c.eval_js(
+        "(() => { const el = document.querySelector(%s); el.value = %s;"
+        " el.dispatchEvent(new Event('input', {bubbles: true}));"
+        " el.dispatchEvent(new Event('change', {bubbles: true}));"
+        " el.dispatchEvent(new Event('blur')); })()" % (json.dumps(seletor), json.dumps(valor))
+    )
+
+
+def _clicar(c: Any, seletor: str) -> None:
+    c.eval_js("document.querySelector(%s).click()" % json.dumps(seletor))
+
+
+def _limpar_toasts(c: Any) -> None:
+    c.eval_js("const t = document.querySelector('#toasts'); if (t) t.replaceChildren();")
+
+
+def _texto(c: Any) -> str:
+    return c.eval_js("document.body.innerText || ''") or ""
+
+
+# ---------------------------------------------------------------------------
+# Roteiros por tela: (nome do screenshot, rota, seletor de "pronto", função da ação principal)
+# ---------------------------------------------------------------------------
+def _acao_gastos(c: Any, h: Any) -> None:
+    h.wait_text(c, "Gestão de Gastos")
+    _preencher(c, "#pgf-gasto-valor", "")
+    _clicar(c, "#pgf-gasto-salvar")
+    h.wait_text(c, "Valor inválido.")
+    _preencher(c, "#pgf-gasto-valor", "123,45")
+    _preencher(c, "#pgf-gasto-desc", "Smoke gasto")
+    _clicar(c, "#pgf-gasto-salvar")
+    h.wait_text(c, "Gasto registrado!")
+    h.wait_text(c, "Smoke gasto")
+    assert "R$ 123,45" in _texto(c), "gasto novo não apareceu na lista"
+    # exclusão com confirmação
+    _clicar(c, ".pg-financeiro-lista .btn-icon")
+    h.wait_selector(c, ".modal [class*='btn']")
+    h.wait_text(c, "Deletar gasto?")
+    c.eval_js("document.querySelector('.modal .btn-danger').click()")
+    h.wait_text(c, "Gasto removido.")
+    _limpar_toasts(c)
+
+
+def _acao_saldo(c: Any, h: Any) -> None:
+    h.wait_text(c, "Gestão de Saldo")
+    antes = c.eval_js("document.querySelector('#pgf-saldo-valor').textContent")
+    _clicar(c, "#pgf-saldo-adicionar")
+    h.wait_text(c, "Digite um valor.")
+    _preencher(c, "#pgf-saldo-entrada", "1000,00")
+    _preencher(c, "#pgf-saldo-desc", "Smoke entrada")
+    _clicar(c, "#pgf-saldo-adicionar")
+    h.wait_text(c, "Saldo adicionado!")
+    h.wait_text(c, "Smoke entrada")
+    depois = c.eval_js("document.querySelector('#pgf-saldo-valor').textContent")
+    assert antes != depois, "saldo não mudou após a entrada"
+    _limpar_toasts(c)
+
+
+ROTEIROS: list[tuple[str, str, str, Callable[[Any, Any], None]]] = [
+    ("gastos", "/m/gastos", "#pgf-gasto-valor", _acao_gastos),
+    ("saldo", "/m/saldo", "#pgf-saldo-entrada", _acao_saldo),
+]
+
+
+def rodar(port: int, shot_dir: pathlib.Path, h: Any) -> None:
+    """Executa todos os roteiros da frente com um Chrome novo; levanta AssertionError em qualquer falha."""
+    base = f"http://127.0.0.1:{port}/dev/preview.html"
+    p, wurl, _ = h.start_chrome(f"{base}?perfil=admin&theme=light&route=/inicio&caixa=aberto&clean=1", 1366, 768)
+    c = h.CDPClient(wurl)
+    try:
+        c.call("Runtime.enable")
+        c.call("Page.enable")
+        c.call("Emulation.setDeviceMetricsOverride", {"width": 1366, "height": 768, "deviceScaleFactor": 1, "mobile": False})
+        for nome, rota, pronto, acao in ROTEIROS:
+            for tema in TEMAS:
+                h._navegar(c, f"{base}?perfil=admin&theme={tema}&route={rota}&caixa=aberto&clean=1", pronto)
+                time.sleep(0.3)
+                acao(c, h)
+                assert c.console_errors == [], f"Erros no console em {nome} ({tema}): {c.console_errors}"
+                h._fixar_tema_e_capturar(c, tema, shot_dir / f"pg_financeiro_{nome}_1366x768_{tema}.png", nome)
+    finally:
+        h.close_chrome(c, p)

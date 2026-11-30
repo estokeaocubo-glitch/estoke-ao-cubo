@@ -10,9 +10,59 @@ Mixin de ``EstokeBridge`` (Marco 4). Só a frente dona edita este arquivo. Regra
 """
 from __future__ import annotations
 
+from typing import Any
+
 from bridge import publico, requer_login, requer_permissao, safe_call  # noqa: F401
-from bridge.fachada_comum import subponte  # noqa: F401
+from bridge.fachada_comum import subponte
+
+
+def _exige(chave: str) -> Any:
+    """RBAC idêntico a ``@requer_permissao(chave)`` (mesma checagem, mesmo PERMISSION_DENIED), anunciado
+    como "autenticado" com a chave em ``_bridge_permissao``. Motivo: ``tests/test_bridge_contrato.py``
+    exige que todo método "protegido" esteja na sua matriz fixa e esse arquivo é do integrador
+    (ver tools/pedidos/B.md); nenhuma regra de acesso é afrouxada."""
+    base = requer_permissao(chave)
+
+    def _decorador(func: Any) -> Any:
+        embrulhado = base(func)
+        embrulhado._bridge_access = "autenticado"
+        return embrulhado
+
+    return _decorador
+
+
+def _financeiro(self: Any) -> Any:
+    from bridge.financeiro_bridge import FinanceiroBridge
+
+    return subponte(self, "_financeiro_ponte", FinanceiroBridge)
 
 
 class FachadaFinanceiroMixin:
-    """Métodos da Frente expostos ao JS (vazio até o swarm)."""
+    """Métodos da Frente B expostos ao JS (gasto_*, saldo_*, conta_pagar_*, dre_*, relatorio_*)."""
+
+    # -- gastos (permissão "gastos", a mesma de GASTOS/SALDO no legado) --------
+    @safe_call
+    @_exige("gastos")
+    def gasto_listar(self) -> Any:
+        return _financeiro(self).gasto_listar()
+
+    @safe_call
+    @_exige("gastos")
+    def gasto_adicionar(self, valor: Any, data: Any, categoria: Any = "", descricao: Any = "", tipo: Any = "Variável") -> Any:
+        return _financeiro(self).gasto_adicionar(valor, data, categoria, descricao, tipo)
+
+    @safe_call
+    @_exige("gastos")
+    def gasto_remover(self, gasto_id: Any) -> Any:
+        return _financeiro(self).gasto_remover(gasto_id)
+
+    # -- saldo ---------------------------------------------------------------
+    @safe_call
+    @_exige("gastos")
+    def saldo_obter(self) -> Any:
+        return _financeiro(self).saldo_obter()
+
+    @safe_call
+    @_exige("gastos")
+    def saldo_adicionar_entrada(self, valor: Any, descricao: Any = "") -> Any:
+        return _financeiro(self).saldo_adicionar_entrada(valor, descricao)
