@@ -151,6 +151,30 @@
   gap: var(--sp-3);
 }
 
+/* listas do editor de comanda: sem recuo/marcador do ul; Obs, Qtd e "+" sempre na mesma linha */
+.pg-operacao-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pg-operacao-prod-acoes {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.pg-operacao-prod-acoes .input {
+  width: 9rem;
+  min-width: 0;
+}
+
+.pg-operacao-prod-acoes .input.tabular-nums {
+  width: 3.5rem;
+  text-align: center;
+}
+
 .pg-operacao-cozinha {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

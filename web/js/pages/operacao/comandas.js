@@ -201,14 +201,14 @@ function editor() {
         h("div", { class: "card-title" }, "Cardápio"),
         h("div", { class: "pg-operacao-acoes" }, busca, cat),
         visiveis.length
-          ? h("ul", { class: "stack", id: "cmd-cardapio" }, visiveis.map(linhaProduto))
+          ? h("ul", { class: "stack pg-operacao-lista", id: "cmd-cardapio" }, visiveis.map(linhaProduto))
           : vazio("Nenhum produto cadastrado.", cardapio.length ? "Nada corresponde à busca." : "Cadastre produtos para vender na comanda.")
       ),
       h(
         "section",
         { class: "card glass-content stack" },
         h("div", { class: "card-title" }, "Itens do pedido"),
-        itens.length ? h("ul", { class: "stack", id: "cmd-itens" }, itens.map(linhaItem)) : vazio("Nenhum item adicionado.", "Use o cardápio ao lado."),
+        itens.length ? h("ul", { class: "stack pg-operacao-lista", id: "cmd-itens" }, itens.map(linhaItem)) : vazio("Nenhum item adicionado.", "Use o cardápio ao lado."),
         h("div", { class: "pg-operacao-total tabular-nums", id: "cmd-total" }, `Total: R$ ${comanda.total}`),
         h("div", { class: "pg-operacao-acoes" }, h("button", { class: "btn btn-primary", type: "button", id: "cmd-fechar", onClick: () => fechar(comanda.id) }, "Fechar comanda"))
       )
@@ -230,7 +230,7 @@ function linhaProduto(p) {
     h("span", {}, h("strong", {}, p.nome), h("span", { class: "page-sub" }, ` R$ ${p.preco} · Est: ${p.estoque ?? "—"}`)),
     h(
       "span",
-      { class: "pg-operacao-acoes" },
+      { class: "pg-operacao-prod-acoes" },
       obs,
       qtd,
       h("button", { class: "btn btn-primary", type: "button", "aria-label": `Adicionar ${p.nome}`, onClick: () => adicionar(p, qtd.value, obs.value) }, "+")
