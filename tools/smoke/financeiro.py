@@ -39,6 +39,24 @@ def _ativo(c: Any, href: str) -> None:
     assert atual == href, f"Item ativo esperado {href!r}, veio {atual!r}"
 
 
+_FOTO: list[Callable[[str], None]] = []  # preenchido por rodar(): captura intermediária da aba aberta
+
+
+def _foto(nome: str) -> None:
+    """Screenshot da aba atual (nome vira pg_financeiro_<nome>_1366x768_<tema>.png) depois de o gráfico assentar."""
+    time.sleep(0.5)
+    if _FOTO:
+        _FOTO[0](nome)
+
+
+def _rolar_para(c: Any, trecho: str) -> None:
+    """Leva ao topo da área visível o card cujo título contém o trecho (para fotografar o que fica abaixo da dobra)."""
+    c.eval_js(
+        "(() => { const t = [...document.querySelectorAll('.card-title')].find((e) => e.textContent.toUpperCase().includes(%s));"
+        " if (t) t.scrollIntoView({block: 'start'}); })()" % json.dumps(trecho.upper())
+    )
+
+
 def _texto(c: Any) -> str:
     return c.eval_js("document.body.innerText || ''") or ""
 
@@ -107,10 +125,13 @@ def _acao_dre(c: Any, h: Any) -> None:
     h.wait_text(c, "RESULTADO LÍQUIDO")
     c.eval_js("document.querySelector('.seg button[data-valor=ano]').click()")
     h.wait_text(c, "Ano Atual")
+    _foto("dre_aba_dre")
     _clicar(c, "#pgf-dre-aba-fluxo")
     h.wait_text(c, "SALDO PROJETADO")  # .card-title usa text-transform: uppercase (innerText respeita)
     c.eval_js("document.querySelector('.seg button[data-valor=\"30\"]').click()")
     h.wait_text(c, "MÉDIA DIÁRIA DE VENDAS")
+    assert c.eval_js("!!document.querySelector('canvas, svg.chart, .chart')"), "gráfico do fluxo de caixa ausente"
+    _foto("dre_aba_fluxo")
     _clicar(c, "#pgf-dre-aba-comissoes")
     h.wait_text(c, "Total Geral")
     assert "vendedor removido" in _texto(c), "vendedor removido não sinalizado"
@@ -150,15 +171,25 @@ def _acao_relatorio(c: Any, h: Any) -> None:
     _preencher(c, "#sup-senha", "senha")
     _clicar(c, ".modal button[type=submit]")
     h.wait_text(c, "Venda cancelada e estornada.")
-    assert c.eval_js("!document.querySelector('[data-cancelar=\"101\"]')"), "venda cancelada continuou na lista"
+    assert c.eval_js("!document.querySelector('[data-cancelar=\"101\"]')"), "venda cancelada continuou cancelável"
+    assert "Cancelada" in c.eval_js("document.querySelector('#pgf-rel-vendas-tabela').innerText"), "venda cancelada sumiu da lista"
+    _clicar(c, "[data-cancelada='101']")
+    h.wait_text(c, "Esta venda já está cancelada.")
     _limpar_toasts(c)
     c.eval_js("document.querySelector('.seg button[data-valor=hoje]').click()")
     h.wait_text(c, "VENDAS NO PERÍODO")
+    _foto("relatorio_aba_vendas")
+    _rolar_para(c, "Vendas por Forma de Pagamento")
+    _foto("relatorio_aba_vendas_formas")
     # Lucro & Ranking
     _abrir_aba(c, h, "lucro", "CURVA ABC (PARETO) — MÊS")
     h.wait_text(c, "Classe A: 1")
+    _foto("relatorio_aba_lucro_ranking")
+    _rolar_para(c, "Curva ABC")
+    _foto("relatorio_aba_lucro_ranking_abc")
     # Fiados: cobrança (telefone ausente -> mensagem da spec -> texto pronto) e quitar
     _abrir_aba(c, h, "fiados", "Total pendente")
+    _foto("relatorio_aba_fiados")
     _clicar(c, "[data-cobrar='2']")
     h.wait_selector(c, "#pgf-rel-cobr-gerar")
     _preencher(c, "#pgf-rel-cobr-tel", "")
@@ -184,8 +215,11 @@ def _acao_relatorio(c: Any, h: Any) -> None:
     _clicar(c, "#pgf-rel-hist-exportar")
     h.wait_text(c, "Relatório exportado!")
     _limpar_toasts(c)
+    _foto("relatorio_aba_historico")
     # Fechamentos de caixa
     _abrir_aba(c, h, "fechamentos", "DIFERENÇA ACUMULADA")
+    assert c.eval_js("(() => { const b = document.querySelector('[data-pdf]'); const w = document.querySelector('.pg-financeiro-tabela'); return b.getBoundingClientRect().right <= w.getBoundingClientRect().right + 1; })()"), "coluna PDF cortada"
+    _foto("relatorio_aba_fechamentos")
     _clicar(c, "[data-pdf='12']")
     h.wait_text(c, "Relatório de fechamento gerado!")
     _limpar_toasts(c)
@@ -215,6 +249,13 @@ def rodar(port: int, shot_dir: pathlib.Path, h: Any) -> None:
                 h._navegar(c, f"{base}?perfil=admin&theme={tema}&route={rota}&caixa=aberto&clean=1", pronto)
                 time.sleep(0.3)
                 _ativo(c, "#" + rota)
+                _FOTO.clear()
+                _FOTO.append(
+                    lambda sub, _t=tema, _r=rota: (
+                        _ativo(c, "#" + _r),
+                        h._fixar_tema_e_capturar(c, _t, shot_dir / f"pg_financeiro_{sub}_1366x768_{_t}.png", sub),
+                    )
+                )
                 acao(c, h)
                 assert c.console_errors == [], f"Erros no console em {nome} ({tema}): {c.console_errors}"
                 h._fixar_tema_e_capturar(c, tema, shot_dir / f"pg_financeiro_{nome}_1366x768_{tema}.png", nome)
