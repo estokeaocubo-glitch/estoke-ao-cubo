@@ -1,6 +1,6 @@
 // DRE (topbar "t:dre"): demonstrativo por período, fluxo de caixa futuro (30/60/90) e comissões.
 import { h, clear } from "../../dom.js";
-import { call } from "../../bridge-client.js";
+import { call, on } from "../../bridge-client.js";
 import { lineChart } from "../../charts.js";
 import { formatBRL } from "../../money.js";
 import { abas, cabecalho, estadoVazio, falhaCarregar, formatarData } from "./comum.js";
@@ -16,11 +16,16 @@ export function renderDre(content) {
   const root = h("div", { class: "page pg-financeiro-pagina" });
   clear(content);
   content.append(root);
-  tela = { root, aba: "dre", per: { dre: "mes", fluxo: "90", com: "mes" }, graficos: [] };
+  tela = { root, aba: "dre", per: { dre: "mes", fluxo: "90", com: "mes" }, graficos: [], off: null };
+  // Recarrega a aba aberta quando outra tela altera dados financeiros.
+  tela.off = on("financeiro_changed", () => {
+    if (tela && tela.root.isConnected) carregar();
+  });
   return carregar();
 }
 
 export function desmontarDre() {
+  if (tela?.off) tela.off();
   destruirGraficos();
   tela = null;
 }
@@ -198,7 +203,7 @@ function tabelaComissao(titulo, linhas, colunas) {
 
 function painelComissoes(painel) {
   const c = tela.com;
-  const pct = (v) => `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}%`;
+  const pct = (v) => `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 6 })}%`;
   painel.append(
     seletor(PERIODOS_COM, tela.per.com, "Período das comissões", (v) => {
       tela.per.com = v;

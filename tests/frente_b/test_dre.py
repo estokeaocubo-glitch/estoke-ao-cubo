@@ -79,7 +79,15 @@ def test_comissoes(bridge, isolated_db):
         assert res["periodo"] == periodo
     res = ok(bridge.dre_comissoes("mes"))
     nomes = {v["vendedor"]: v for v in res["vendas"]}
-    assert nomes["Ana"]["comissao"] == "20.00" and nomes["Ana"]["taxa_comissao"] == "10.00"
+    assert nomes["Ana"]["comissao"] == "20.00" and nomes["Ana"]["taxa_comissao"] == "10"
     assert nomes["Fantasma (vendedor removido)"]["comissao"] == "0.00"
     assert res["total_vendas"] == "20.00" and res["total"] == "20.00" and res["total_servicos"] == "0.00"
     fail(bridge.dre_comissoes("trimestre"), "INVALID_INPUT", "Período inválido")
+
+
+def test_taxa_de_comissao_sem_arredondar(bridge, isolated_db):
+    isolated_db.adicionar_vendedor("Bia", comissao=12.345, loja_id=1)
+    _vender(isolated_db, 100.0, 40.0, vendedor="Bia", tx="c9")
+    logar_admin(bridge)
+    nomes = {v["vendedor"]: v for v in ok(bridge.dre_comissoes("mes"))["vendas"]}
+    assert nomes["Bia"]["taxa_comissao"] == "12.345"

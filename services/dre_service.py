@@ -8,6 +8,7 @@ texto decimal para a ponte. A view legada (views/financeiro_view.py) não foi al
 """
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from services.financeiro_service import dinheiro
@@ -22,6 +23,16 @@ _CAMPOS_DINHEIRO_DRE = (
     "despesas_total", "resultado_operacional", "contas_pagas", "resultado_liquido",
 )
 
+
+
+def _taxa_texto(valor: Any) -> str:
+    """Taxa de comissão como texto decimal com a precisão original (sem arredondar a 2 casas)."""
+    try:
+        dec = Decimal(str(valor if valor not in (None, "") else 0))
+    except Exception:
+        return "0"
+    texto = format(dec.normalize(), "f")
+    return texto
 
 class DreService:
     def __init__(self, db: Any):
@@ -90,7 +101,7 @@ class DreService:
             "vendas": [
                 {
                     "vendedor": _nome(r),
-                    "taxa_comissao": dinheiro(r.get("taxa_comissao")),
+                    "taxa_comissao": _taxa_texto(r.get("taxa_comissao")),
                     "num_vendas": int(r.get("num_vendas") or 0),
                     "faturamento": dinheiro(r.get("faturamento")),
                     "lucro": dinheiro(r.get("lucro")),
@@ -101,7 +112,7 @@ class DreService:
             "servicos": [
                 {
                     "vendedor": _nome(r),
-                    "taxa_comissao": dinheiro(r.get("taxa_comissao")),
+                    "taxa_comissao": _taxa_texto(r.get("taxa_comissao")),
                     "num_servicos": int(r.get("num_servicos") or 0),
                     "faturamento": dinheiro(r.get("faturamento_servicos")),
                     "comissao": dinheiro(r.get("comissao_servicos")),
