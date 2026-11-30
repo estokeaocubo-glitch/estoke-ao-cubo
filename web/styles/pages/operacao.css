@@ -87,3 +87,57 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+/* Mesas */
+.pg-operacao-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.pg-operacao-mesas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--sp-3);
+}
+
+.pg-operacao-mesa {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-nested);
+  border: var(--border);
+  border-left: 4px solid var(--border-color);
+}
+
+.pg-operacao-mesa-livre {
+  border-left-color: var(--success);
+}
+
+.pg-operacao-mesa-ocupada {
+  border-left-color: var(--danger);
+}
+
+.pg-operacao-mesa-reservada {
+  border-left-color: var(--warning);
+}
+
+.pg-operacao-status {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.pg-operacao-mesa-livre .pg-operacao-status {
+  color: var(--success);
+}
+
+.pg-operacao-mesa-ocupada .pg-operacao-status {
+  color: var(--danger);
+}
+
+.pg-operacao-mesa-reservada .pg-operacao-status {
+  color: var(--warning);
+}

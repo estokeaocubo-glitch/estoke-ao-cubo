@@ -202,3 +202,6 @@ export function formatarDia(iso) {
   const [a, m, d] = String(iso).slice(0, 10).split("-");
   return a && m && d ? `${d}/${m}/${a}` : String(iso);
 }
+
+/** Ganchos entre telas (evita import circular): o editor de comanda registra `abrirComanda(id)`. */
+export const ganchos = { abrirComanda: null };

@@ -115,3 +115,29 @@ class FachadaOperacaoMixin:
     @_permissao("vender")
     def anotacao_excluir(self, anotacao_id: Any) -> dict:
         return self._op_cadastro().anotacao_excluir(anotacao_id)
+
+    # -- restaurante: mesas (chave "mesas") --
+    def _op_restaurante(self):
+        from bridge.restaurante_bridge import RestauranteBridge
+
+        return subponte(self, "_restaurante_ponte", RestauranteBridge)
+
+    @safe_call
+    @_permissao("mesas")
+    def mesa_listar(self) -> dict:
+        return self._op_restaurante().mesa_listar()
+
+    @safe_call
+    @_permissao("mesas")
+    def mesa_criar(self, payload: Any) -> dict:
+        return self._op_restaurante().mesa_criar(payload)
+
+    @safe_call
+    @_permissao("mesas")
+    def mesa_remover(self, mesa_id: Any) -> dict:
+        return self._op_restaurante().mesa_remover(mesa_id)
+
+    @safe_call
+    @_permissao("mesas")
+    def mesa_abrir_comanda(self, mesa_id: Any) -> dict:
+        return self._op_restaurante().mesa_abrir_comanda(mesa_id)

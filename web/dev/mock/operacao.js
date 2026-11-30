@@ -222,6 +222,92 @@ function mockAnotacoes(ctx) {
   };
 }
 
+// Estado único do restaurante no preview (mesas, comandas e itens), compartilhado por mesas/comandas/cozinha.
+function criarEstadoRestaurante() {
+  const agora = () => new Date().toISOString().slice(0, 19);
+  const e = {
+    areas: ["Salão", "Varanda", "Área Externa", "VIP", "Balcão"],
+    mesas: [
+      { id: 1, numero: 1, capacidade: 4, status: "ocupada", area: "Salão" },
+      { id: 2, numero: 2, capacidade: 4, status: "livre", area: "Salão" },
+      { id: 3, numero: 3, capacidade: 6, status: "livre", area: "Varanda" },
+    ],
+    comandas: [{ id: 1, mesa_id: 1, tipo_atendimento: "mesa", cliente: "Consumidor Final", data_abertura: agora(), data_fechamento: "", status: "aberta", garcom: "Lucas" }],
+    itens: [
+      { id: 1, comanda_id: 1, produto_id: 1, produto_nome: "Café Especial 500g", quantidade: 2, preco_unitario: "25.00", observacao: "sem açúcar", status: "Recebido", data_hora: agora() },
+      { id: 2, comanda_id: 1, produto_id: 4, produto_nome: "Água Mineral 500ml", quantidade: 1, preco_unitario: "4.50", observacao: "", status: "Preparando", data_hora: agora() },
+    ],
+    produtos: [
+      { id: 1, nome: "Café Especial 500g", preco: "25.00", categoria: "Bebidas" },
+      { id: 2, nome: "Biscoito Integral", preco: "10.00", categoria: "Alimentos" },
+      { id: 4, nome: "Água Mineral 500ml", preco: "4.50", categoria: "Bebidas" },
+    ],
+    proxMesa: 4,
+    proxComanda: 2,
+    proxItem: 3,
+    agora,
+  };
+  e.total = (cid) => e.itens.filter((i) => i.comanda_id === cid).reduce((s, i) => s + i.quantidade * Number(i.preco_unitario), 0);
+  return e;
+}
+
+function mockMesas(ctx, rest) {
+  const { ok, fail, guardarSimulado } = ctx;
+  const guarda = () => guardarSimulado("mesas");
+  const comandaDaMesa = (id) => rest.comandas.find((c) => c.mesa_id === id && c.status === "aberta");
+  return {
+    async mesa_listar() {
+      const err = guarda();
+      if (err) return err;
+      return ok({ mesas: rest.mesas.map((m) => ({ ...m, comanda_id: m.status === "ocupada" ? comandaDaMesa(m.id)?.id ?? null : null })), areas: rest.areas });
+    },
+    async mesa_criar(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (!payload || typeof payload !== "object") return fail("INVALID_INPUT", "Dados inválidos.");
+      const area = String(payload.area || "").trim() || "Salão";
+      if (!rest.areas.includes(area)) return fail("INVALID_INPUT", `Área inválida. Use: ${rest.areas.join(", ")}.`);
+      const qtd = Number.parseInt(payload.quantidade, 10);
+      const cap = Number.parseInt(payload.capacidade, 10);
+      const q = Number.isNaN(qtd) ? 1 : qtd;
+      const c = Number.isNaN(cap) ? 4 : cap;
+      if (q < 1) return fail("INVALID_INPUT", "Quantidade de mesas deve ser maior que zero.");
+      if (q > 100) return fail("INVALID_INPUT", "Quantidade máxima por criação: 100 mesas.");
+      if (c < 1) return fail("INVALID_INPUT", "Capacidade da mesa deve ser maior que zero.");
+      for (let i = 0; i < q; i += 1) {
+        rest.mesas.push({ id: rest.proxMesa, numero: rest.proxMesa, capacidade: c, status: "livre", area });
+        rest.proxMesa += 1;
+      }
+      return ok({ criadas: q, mensagem: `${q} mesa(s) criada(s).` });
+    },
+    async mesa_remover(mesaId) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(mesaId, "mesa_id", ctx);
+      if (id.erro) return id.erro;
+      const i = rest.mesas.findIndex((m) => m.id === id.valor);
+      if (i < 0) return fail("INVALID_INPUT", "Mesa não encontrada.");
+      rest.mesas.splice(i, 1);
+      return ok({ id: id.valor, mensagem: "Mesa removida." });
+    },
+    async mesa_abrir_comanda(mesaId) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(mesaId, "mesa_id", ctx);
+      if (id.erro) return id.erro;
+      const mesa = rest.mesas.find((m) => m.id === id.valor);
+      if (!mesa) return fail("INVALID_INPUT", "Mesa não encontrada.");
+      const existente = comandaDaMesa(mesa.id);
+      if (existente) return ok({ comanda_id: existente.id, nova: false });
+      if (mesa.status !== "livre") return fail("INVALID_INPUT", "Só é possível abrir comanda em mesa livre.");
+      const c = { id: rest.proxComanda++, mesa_id: mesa.id, tipo_atendimento: "mesa", cliente: "Consumidor Final", data_abertura: rest.agora(), data_fechamento: "", status: "aberta", garcom: "" };
+      rest.comandas.push(c);
+      mesa.status = "ocupada";
+      return ok({ comanda_id: c.id, nova: true });
+    },
+  };
+}
+
 // O mock-bridge usa slugs no menu; reescrevo as ações para as chaves reais das telas registradas e
 // acrescento os itens que só existem em alguns nichos ou ainda não estão no menu real (ver tools/pedidos/C.md).
 function menuComAcoesReais(ctx) {
@@ -253,7 +339,9 @@ function menuComAcoesReais(ctx) {
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
 export function criarMockOperacao(ctx) {
+  const rest = criarEstadoRestaurante();
   return {
+    ...mockMesas(ctx, rest),
     get_sidebar_menu: menuComAcoesReais(ctx),
     ...mockClientes(ctx),
     ...mockVendedores(ctx),

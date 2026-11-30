@@ -61,7 +61,12 @@ def _foto(c, h, shot_dir: pathlib.Path, tela: str, tema: str) -> None:
 
 def _abrir(c, h, port: int, tema: str, rota: str, seletor: str, **kw) -> None:
     c.call("Emulation.setDeviceMetricsOverride", {"width": 1366, "height": 768, "deviceScaleFactor": 1, "mobile": False})
-    h._navegar(c, _url(port, tema, rota, **kw), seletor)
+    try:
+        h._navegar(c, _url(port, tema, rota, **kw), seletor)
+    except AssertionError:
+        # diagnóstico: mostra o que a tela exibiu e os erros de console antes de falhar
+        corpo = c.eval_js("(document.querySelector('#content') || document.body).innerText.slice(0, 300)")
+        raise AssertionError(f"{rota}: seletor {seletor} ausente. Conteúdo: {corpo!r}. Console: {c.console_errors}") from None
     time.sleep(0.3)
 
 
@@ -110,7 +115,22 @@ def _anota_tudo(c, h, port, shot_dir, tema):
     _foto(c, h, shot_dir, "anota_tudo", tema)
 
 
+# --------------------------------------------------------------------------- mesas
+def _mesas(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/mesas", "#mesa-qtd", nicho="restaurante")
+    _esperar(c, "document.querySelectorAll('.pg-operacao-mesa').length === 3")
+    _preencher(c, "#mesa-qtd", "2")
+    _js(c, "document.querySelector('#mesa-area').value = 'Varanda'")
+    _enviar(c, "form.card")
+    _esperar(c, "document.querySelectorAll('.pg-operacao-mesa').length === 5")
+    _clicar(c, "[data-mesa-id='2'] .btn-primary")  # abrir comanda em mesa livre
+    h.wait_text(c, "Comanda #2")
+    _esperar(c, "!!document.querySelector('[data-mesa-id=\"2\"].pg-operacao-mesa-ocupada')")
+    _foto(c, h, shot_dir, "mesas", tema)
+
+
 CENARIOS: list[tuple[str, Callable]] = [
+    ("mesas", _mesas),
     ("anota_tudo", _anota_tudo),
     ("clientes", _clientes),
     ("vendedores", _vendedores),

@@ -77,6 +77,8 @@ class RestauranteService:
             cap = 4
         if qtd < 1:
             raise ValueError("Quantidade de mesas deve ser maior que zero.")
+        if qtd > 100:
+            raise ValueError("Quantidade máxima por criação: 100 mesas.")
         if cap < 1:
             raise ValueError("Capacidade da mesa deve ser maior que zero.")
         area_limpa = str(area or "Salão").strip() or "Salão"
@@ -295,3 +297,33 @@ class RestauranteService:
         if not resultado:
             raise ValueError("Comanda não encontrada.")
         return resultado
+
+    # ------------------------------------------------------------------
+    # Operação por loja (usada pela ponte da Frente C)
+    # ------------------------------------------------------------------
+
+    def obter_mesa(self, mesa_id: Any, loja_id: int | None) -> dict[str, Any]:
+        """Mesa da loja informada ou ValueError (impede mexer em mesa de outra loja)."""
+        try:
+            mid = int(mesa_id)
+        except (TypeError, ValueError):
+            raise ValueError("Mesa inválida.") from None
+        for m in self.listar_mesas(loja_id=loja_id):
+            if int(m.get("id") or 0) == mid:
+                return m
+        raise ValueError("Mesa não encontrada.")
+
+    def abrir_comanda_da_mesa(self, mesa_id: Any, loja_id: int | None) -> dict[str, Any]:
+        """Abre comanda em mesa livre; em mesa ocupada devolve a comanda aberta existente."""
+        mesa = self.obter_mesa(mesa_id, loja_id)
+        existente = self.get_comanda_por_mesa(int(mesa["id"]))
+        if existente:
+            return {"comanda_id": int(existente["id"]), "nova": False}
+        if str(mesa.get("status") or "") != "livre":
+            raise ValueError("Só é possível abrir comanda em mesa livre.")
+        novo = self.abrir_comanda(mesa_id=int(mesa["id"]), tipo_atendimento="mesa", loja_id=loja_id)
+        return {"comanda_id": novo, "nova": True}
+
+    def remover_mesa_da_loja(self, mesa_id: Any, loja_id: int | None) -> None:
+        mesa = self.obter_mesa(mesa_id, loja_id)
+        self.remover_mesa(int(mesa["id"]))
