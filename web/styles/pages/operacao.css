@@ -1,2 +1,251 @@
 /* Estilos de página da Frente C — operação/config/IA (Marco 4). Só a frente dona edita.
    Cores, raios e sombras só via tokens de styles/tokens.css; classes prefixadas com .pg-operacao- */
+
+.pg-operacao-raiz {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.pg-operacao-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.pg-operacao-total {
+  font-size: var(--fs-lg);
+}
+
+.pg-operacao-modal {
+  width: min(520px, calc(100vw - 32px));
+}
+
+/* Fidelidade */
+.pg-operacao-fid-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--gap);
+}
+
+.pg-operacao-fid-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.pg-operacao-pontos {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: var(--fs-lg);
+}
+
+/* Duas colunas (formulário + lista) */
+.pg-operacao-duas-colunas {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) 1fr;
+  gap: var(--gap);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .pg-operacao-duas-colunas {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Anotações */
+.pg-operacao-nota-texto {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.pg-operacao-tag {
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.pg-operacao-tag-verde {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.pg-operacao-tag-laranja {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.pg-operacao-tag-roxo {
+  background: var(--active-bg);
+  color: var(--text);
+}
+
+.pg-operacao-tag-azul {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Mesas */
+.pg-operacao-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.pg-operacao-mesas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--sp-3);
+}
+
+.pg-operacao-mesa {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-nested);
+  border: var(--border);
+  border-left: 4px solid var(--border-color);
+}
+
+.pg-operacao-mesa-livre {
+  border-left-color: var(--success);
+}
+
+.pg-operacao-mesa-ocupada {
+  border-left-color: var(--danger);
+}
+
+.pg-operacao-mesa-reservada {
+  border-left-color: var(--warning);
+}
+
+.pg-operacao-status {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.pg-operacao-mesa-livre .pg-operacao-status {
+  color: var(--success);
+}
+
+.pg-operacao-mesa-ocupada .pg-operacao-status {
+  color: var(--danger);
+}
+
+.pg-operacao-mesa-reservada .pg-operacao-status {
+  color: var(--warning);
+}
+
+/* comandas (linhas e cartões) e cozinha (colunas) */
+.pg-operacao-comanda {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+/* listas do editor de comanda: sem recuo/marcador do ul; Obs, Qtd e "+" sempre na mesma linha */
+.pg-operacao-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pg-operacao-prod-acoes {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.pg-operacao-prod-acoes .input {
+  width: 9rem;
+  min-width: 0;
+}
+
+.pg-operacao-prod-acoes .input.tabular-nums {
+  width: 3.5rem;
+  text-align: center;
+}
+
+.pg-operacao-cozinha {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+@media (max-width: 900px) {
+  .pg-operacao-cozinha {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Configurações */
+.pg-operacao-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+}
+
+.pg-operacao-nichos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--sp-2);
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.pg-operacao-previa {
+  align-items: center;
+}
+
+.pg-operacao-previa img {
+  max-width: 100%;
+  max-height: 60vh;
+  border: var(--border);
+  border-radius: var(--radius-md);
+}
+
+
+.pg-operacao-raiz [hidden] {
+  display: none;
+}
+
+/* Chat IA */
+.pg-operacao-chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 280px;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.pg-operacao-msg {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pg-operacao-msg-ia {
+  background: var(--surface-nested);
+}
+
+.pg-operacao-msg-voce {
+  align-self: flex-end;
+  max-width: 85%;
+  color: var(--accent);
+  border: var(--border);
+}
+

@@ -11,12 +11,26 @@ Contrato de serviço (F1b Lote 8A):
 from __future__ import annotations
 
 import logging
+import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 logger = logging.getLogger("EstokeAoCubo.services.cadastro")
 
 _CENTAVOS = Decimal("0.01")
+# Peso hierárquico dos perfis (nível de módulo: o service não guarda estado em self)
+_PESO_PERFIL = {"admin": 3, "gerente": 2, "vendedor": 1, "caixa": 1}
+
+
+_HORARIO_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _validar_horario(valor: Any, padrao: str) -> str:
+    """Horário HH:MM (vazio vira o padrão); levanta ValueError com a mensagem da tela."""
+    texto = str(valor or "").strip() or padrao
+    if not _HORARIO_RE.match(texto):
+        raise ValueError("Horário inválido. Use HH:MM (ex.: 08:00).")
+    return texto
 
 
 def _df_to_records(df: Any) -> list[dict[str, Any]]:
@@ -105,6 +119,26 @@ class CadastroService:
 
     def listar_fidelidade_clientes(self) -> list[dict[str, Any]]:
         return _df_to_records(self.db.listar_fidelidade_clientes())
+
+    def obter_cliente(self, cliente_id: int) -> dict[str, Any]:
+        """Devolve o cliente pelo id ou levanta ValueError se não existir."""
+        try:
+            cid = int(cliente_id)
+        except (TypeError, ValueError):
+            raise ValueError("Cliente inválido.") from None
+        for row in self.listar_clientes():
+            if int(row.get("id") or 0) == cid:
+                return row
+        raise ValueError("Cliente não encontrado.")
+
+    def historico_cliente(self, cliente_id: int) -> dict[str, Any]:
+        """Compras do cliente (por nome, como no legado) com total gasto em Decimal."""
+        cliente = self.obter_cliente(cliente_id)
+        vendas = self.vendas_por_cliente(str(cliente.get("nome") or ""))
+        total = Decimal("0.00")
+        for v in vendas:
+            total += _parse_decimal_opcional(v.get("valor_total"))
+        return {"cliente": cliente, "vendas": vendas, "total_gasto": total, "num_compras": len(vendas)}
 
     def get_pontos_cliente(self, cliente_id: int) -> dict[str, Any]:
         pontos, total_acumulado = self.db.get_pontos_cliente(int(cliente_id))
@@ -213,8 +247,8 @@ class CadastroService:
             com_dec = Decimal("0.00")
         self.db.adicionar_vendedor(
             nome_limpo,
-            str(horario_inicio or "08:00").strip() or "08:00",
-            str(horario_fim or "18:00").strip() or "18:00",
+            _validar_horario(horario_inicio, "08:00"),
+            _validar_horario(horario_fim, "18:00"),
             float(com_dec),
             loja_id=loja_id,
         )
@@ -234,8 +268,8 @@ class CadastroService:
         self.db.atualizar_vendedor(
             int(vendedor_id),
             nome_limpo,
-            str(horario_inicio or "08:00").strip(),
-            str(horario_fim or "18:00").strip(),
+            _validar_horario(horario_inicio, "08:00"),
+            _validar_horario(horario_fim, "18:00"),
             float(com_dec),
         )
 
@@ -245,8 +279,52 @@ class CadastroService:
     def vendedor_no_turno(self, loja_id: int | None = None) -> str:
         return str(self.db.vendedor_no_turno(loja_id=loja_id) or "")
 
-    def vendas_por_vendedor(self, dias: int = 30) -> list[dict[str, Any]]:
-        return _df_to_records(self.db.vendas_por_vendedor(dias=int(dias)))
+    def vendas_por_vendedor(self, dias: int = 30, loja_id: int | None = None) -> list[dict[str, Any]]:
+        """Resumo por vendedor; com ``loja_id`` só entram vendas daquela loja (SQL aqui: database.py não filtra loja)."""
+        if loja_id is None:
+            return _df_to_records(self.db.vendas_por_vendedor(dias=int(dias)))
+        import datetime as _dt
+
+        limite = (_dt.datetime.now() - _dt.timedelta(days=int(dias))).isoformat()
+        cur = self.db.conn.execute(
+            """SELECT vendedor, COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id)) AS num_vendas,
+                      SUM(valor_total - desconto) AS total_vendido, SUM(lucro) AS total_lucro
+               FROM vendas WHERE vendedor != '' AND vendedor IS NOT NULL AND loja_id = ?
+               AND data_venda >= ? AND status = 'Concluída'
+               GROUP BY vendedor ORDER BY total_vendido DESC""",
+            (int(loja_id), limite),
+        )
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, linha)) for linha in cur.fetchall()]
+
+    def desempenho_vendedores(self, dias: int = 30, loja_id: int | None = None) -> list[dict[str, Any]]:
+        """Vendas por vendedor nos últimos ``dias`` com a comissão calculada (Decimal, 2 casas).
+
+        Com ``loja_id`` as vendas e a comissão vêm só da loja; a venda guarda apenas o nome do vendedor,
+        então o mapa é montado a partir dos cadastros da própria loja, ordenados por id (o mais antigo vence
+        em nome repetido), sem misturar com vendedores homônimos de outras lojas.
+        """
+        comissao_por_nome: dict[str, Decimal] = {}
+        cadastros = sorted(
+            self.listar_vendedores(apenas_ativos=False, loja_id=loja_id), key=lambda v: int(v.get("id") or 0)
+        )
+        for v in cadastros:
+            comissao_por_nome.setdefault(str(v.get("nome") or ""), _parse_decimal_opcional(v.get("comissao")))
+        saida: list[dict[str, Any]] = []
+        for r in self.vendas_por_vendedor(dias, loja_id=loja_id):
+            total = _parse_decimal_opcional(r.get("total_vendido"))
+            pct = comissao_por_nome.get(str(r.get("vendedor") or ""), Decimal("0.00"))
+            saida.append(
+                {
+                    "vendedor": str(r.get("vendedor") or ""),
+                    "num_vendas": int(r.get("num_vendas") or 0),
+                    "total_vendido": total,
+                    "total_lucro": _parse_decimal_opcional(r.get("total_lucro")),
+                    "comissao_pct": pct,
+                    "comissao_valor": (total * pct / Decimal("100")).quantize(_CENTAVOS, rounding=ROUND_HALF_UP),
+                }
+            )
+        return saida
 
     # ------------------------------------------------------------------
     # Estabelecimento (Tarefas Operacionais)
@@ -300,6 +378,33 @@ class CadastroService:
 
     def remover_tarefa_estabelecimento(self, tarefa_id: int) -> None:
         self.db.remover_tarefa_estabelecimento(int(tarefa_id))
+
+    STATUS_TAREFA = ("Pendente", "Em Progresso", "Concluído")
+
+    def tarefa_da_loja(self, tarefa_id: Any, loja_id: int | None) -> dict[str, Any]:
+        """Tarefa da loja informada ou ValueError (impede mexer em tarefa de outra loja)."""
+        try:
+            tid = int(tarefa_id)
+        except (TypeError, ValueError):
+            raise ValueError("Tarefa inválida.") from None
+        for t in self.listar_tarefas_estabelecimento(loja_id=loja_id):
+            if int(t["id"]) == tid:
+                return t
+        raise ValueError("Tarefa não encontrada.")
+
+    def avancar_status_tarefa(self, tarefa_id: Any, loja_id: int | None) -> str:
+        """Pendente -> Em Progresso -> Concluído -> Pendente (ciclo do legado)."""
+        t = self.tarefa_da_loja(tarefa_id, loja_id)
+        atual = str(t.get("status") or "")
+        i = self.STATUS_TAREFA.index(atual) if atual in self.STATUS_TAREFA else len(self.STATUS_TAREFA) - 1
+        novo = self.STATUS_TAREFA[(i + 1) % len(self.STATUS_TAREFA)]
+        self.atualizar_status_estabelecimento(int(t["id"]), novo)
+        return novo
+
+    def remover_tarefa_da_loja(self, tarefa_id: Any, loja_id: int | None) -> int:
+        t = self.tarefa_da_loja(tarefa_id, loja_id)
+        self.remover_tarefa_estabelecimento(int(t["id"]))
+        return int(t["id"])
 
     def criar_tarefas_estoque_baixo(self, loja_id: int | None = None) -> int:
         return int(self.db.criar_tarefas_estoque_baixo(loja_id=loja_id) or 0)
@@ -355,8 +460,6 @@ class CadastroService:
     # ------------------------------------------------------------------
     # Usuários (hash de senha permanece em db; nunca logar senha)
     # ------------------------------------------------------------------
-
-    _PESO_PERFIL = {"admin": 3, "gerente": 2, "vendedor": 1, "caixa": 1}
 
     def _perfis_permitidos(self) -> set[str]:
         perfis = getattr(self.db, "PERFIS_PERMISSOES", None)
@@ -436,7 +539,7 @@ class CadastroService:
                 raise PermissionError("Você não pode desativar o próprio usuário.")
             if alvo:
                 perfil_atual = str(alvo.get("perfil") or "").strip().lower()
-                if self._PESO_PERFIL.get(perfil_ok, 0) < self._PESO_PERFIL.get(perfil_atual, 0):
+                if _PESO_PERFIL.get(perfil_ok, 0) < _PESO_PERFIL.get(perfil_atual, 0):
                     raise PermissionError("Você não pode rebaixar o próprio perfil.")
 
         if alvo:
@@ -475,3 +578,59 @@ class CadastroService:
             if eh_admin_ativo and self._contar_admins_ativos() <= 1:
                 raise PermissionError("Não é possível remover o último administrador ativo.")
         self.db.remover_usuario(uid)
+
+    # ------------------------------------------------------------------
+    # Tela SPA "Lojas e Usuários" (ponte do sistema): regras extras sobre o legado
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _proteger_admin(operador_perfil: Any, perfil_alvo: Any) -> None:
+        """Só administrador mexe em usuário administrador (evita escalada de privilégio por gerente)."""
+        if str(perfil_alvo or "").strip().lower() == "admin" and str(operador_perfil or "").strip().lower() != "admin":
+            raise PermissionError("Apenas administradores podem gerenciar usuários administradores.")
+
+    def criar_usuario_da_tela(self, nome: Any, login: Any, senha: Any, perfil: Any, loja_id: int | None, operador_perfil: Any) -> str:
+        """Cria o usuário; devolve a mensagem do legado ou levanta ValueError com o motivo da recusa."""
+        perfil_ok = self._validar_perfil(perfil or "vendedor")
+        self._proteger_admin(operador_perfil, perfil_ok)
+        if loja_id is not None and int(loja_id) not in {int(l["id"]) for l in self.listar_lojas()}:
+            raise ValueError("Loja não encontrada ou inativa.")
+        ok, msg = self.adicionar_usuario(nome, login, senha, perfil_ok, loja_id)
+        if not ok:
+            raise ValueError(msg)
+        return msg
+
+    def desativar_usuario_da_tela(self, user_id: Any, operador_id: int, operador_perfil: Any) -> None:
+        alvo = self._obter_usuario(int(user_id))
+        if alvo is None:
+            raise ValueError("Usuário não encontrado.")
+        self._proteger_admin(operador_perfil, alvo.get("perfil"))
+        self.remover_usuario(int(user_id), operador_id=operador_id)
+
+    def redefinir_senha_usuario(self, user_id: Any, nova_senha: Any, operador_perfil: Any) -> None:
+        """Troca de senha com a mesma política de senha forte da criação (o legado só exigia 4 caracteres)."""
+        from services.security import validate_password_strength
+
+        alvo = self._obter_usuario(int(user_id))
+        if alvo is None:
+            raise ValueError("Usuário não encontrado.")
+        self._proteger_admin(operador_perfil, alvo.get("perfil"))
+        senha = str(nova_senha or "")
+        if not senha.strip():
+            raise ValueError("Informe a nova senha.")
+        forte, msg = validate_password_strength(senha)
+        if not forte:
+            raise ValueError(msg)
+        self.db.alterar_senha_usuario(int(user_id), senha)
+
+    def desativar_loja_da_tela(self, loja_id: Any, loja_da_sessao: Any) -> None:
+        """Desativa a loja, mas nunca a única ativa nem a que a sessão está usando."""
+        lojas = self.listar_lojas()
+        lid = int(loja_id)
+        if lid not in {int(l["id"]) for l in lojas}:
+            raise ValueError("Loja não encontrada.")
+        if len(lojas) <= 1:
+            raise ValueError("Não é possível desativar a única loja ativa.")
+        if loja_da_sessao is not None and lid == int(loja_da_sessao):
+            raise ValueError("Esta é a loja ativa da sessão. Troque de loja antes de desativá-la.")
+        self.remover_loja(lid)
