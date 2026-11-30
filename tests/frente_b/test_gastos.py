@@ -69,3 +69,11 @@ def test_loja_vem_da_sessao_e_isola_gastos(bridge, isolated_db):
     assert [g["descricao"] for g in estado["gastos"]] == ["Loja 1"]
     # não remove gasto de outra loja
     fail(bridge.gasto_remover(gid2), "INVALID_INPUT", "Gasto não encontrado.")
+
+
+def test_aviso_de_truncamento_acima_de_300(bridge, isolated_db):
+    logar_admin(bridge)
+    for i in range(301):
+        isolated_db.adicionar_gasto("2026-01-01", 1.0, "Outro", f"g{i}", tipo="Variável", loja_id=1)
+    d = ok(bridge.gasto_listar())
+    assert len(d["gastos"]) == 300 and d["quantidade"] == 301 and d["truncado"] is True and d["limite"] == 300

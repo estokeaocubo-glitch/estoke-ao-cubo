@@ -12,6 +12,11 @@ CATEGORIAS_GASTO_PADRAO = ["Material", "Transporte", "Serviços", "Aluguel", "Ou
 TIPOS_GASTO = ("Variável", "Fixo")
 VALOR_MAXIMO = decimal.Decimal("999999999.99")
 LIMITE_LISTA_GASTOS = 300
+LIMITE_TRIAL_TRANSACOES = 5
+MSG_TRIAL_TRANSACAO = (
+    "Você atingiu o limite da versão de teste (máximo de 10 produtos e 5 movimentações). "
+    "Assine a versão completa para liberar cadastros e vendas ilimitados."
+)
 _Q2 = decimal.Decimal("0.01")
 
 
@@ -164,6 +169,11 @@ class FinanceiroService:
     # Telas da SPA (Marco 4): sempre com a loja da sessão e dinheiro em texto decimal
     # ------------------------------------------------------------------
 
+    def _checar_trial_transacao(self) -> None:
+        """Igual ao check_trial_limits('transacao') do legado: bloqueia a partir de 5 movimentações no trial."""
+        if self.db.is_trial_mode() and self.db.contar_transacoes() >= LIMITE_TRIAL_TRANSACOES:
+            raise ValueError(MSG_TRIAL_TRANSACAO)
+
     def estado_saldo(self, loja_id: int) -> dict[str, Any]:
         """Saldo atual da loja e as últimas entradas manuais (somente leitura)."""
         with self.db._lock:
@@ -183,6 +193,7 @@ class FinanceiroService:
 
     def registrar_entrada(self, valor: Any, descricao: str, loja_id: int) -> dict[str, Any]:
         """Valida e grava a entrada manual na loja informada; devolve o saldo novo."""
+        self._checar_trial_transacao()
         dec = parse_valor(valor, "Digite um valor.", "Valor inválido. Use vírgula ou ponto como separador decimal.")
         desc = str(descricao or "").strip()[:200] or "Entrada Manual"
         with self.db._lock:
@@ -219,6 +230,8 @@ class FinanceiroService:
             ],
             "total": dinheiro(total[0]),
             "quantidade": int(total[1] or 0),
+            "truncado": int(total[1] or 0) > LIMITE_LISTA_GASTOS,
+            "limite": LIMITE_LISTA_GASTOS,
             "hoje": datetime.date.today().isoformat(),
         }
 
@@ -226,6 +239,7 @@ class FinanceiroService:
         self, valor: Any, data: str, categoria: str, descricao: str, tipo: str, loja_id: int
     ) -> dict[str, Any]:
         """Valida (valor, data ISO, tipo) e grava o gasto na loja informada."""
+        self._checar_trial_transacao()
         dec = parse_valor(valor, "Valor inválido.", "Valor inválido.")
         data_str = str(data or "").strip()
         try:

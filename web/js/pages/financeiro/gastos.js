@@ -152,6 +152,9 @@ function lista(dados) {
       h("div", { class: "card-title" }, `Gastos (${dados.quantidade ?? itens.length})`),
       h("span", { class: "page-sub tabular-nums" }, `Total: ${formatBRL(dados.total)}`)
     ),
+    dados.truncado
+      ? h("div", { class: "page-sub", role: "status" }, `Mostrando os ${itens.length} gastos mais recentes de ${dados.quantidade}. Os mais antigos não aparecem nesta lista.`)
+      : null,
     corpo
   );
 }

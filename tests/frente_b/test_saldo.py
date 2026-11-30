@@ -55,3 +55,19 @@ def test_loja_da_sessao(bridge, isolated_db):
     ok(bridge.saldo_adicionar_entrada("7", "L2"))
     ok(bridge.set_loja_ativa(1))
     assert ok(bridge.saldo_obter())["saldo"] == "50.00"
+
+
+def test_trial_bloqueia_a_partir_de_5_movimentacoes(bridge, isolated_db, monkeypatch):
+    """Igual ao check_trial_limits('transacao') do legado: 5 movimentações (vendas + entradas + gastos) esgotam o trial."""
+    logar_admin(bridge)
+    monkeypatch.setattr(isolated_db, "is_trial_mode", lambda: True)
+    hoje = datetime.date.today().isoformat()
+    for _ in range(3):
+        ok(bridge.saldo_adicionar_entrada("10"))
+    for _ in range(2):
+        ok(bridge.gasto_adicionar("1", hoje, "Material"))
+    msg = "limite da versão de teste (máximo de 10 produtos e 5 movimentações)"
+    fail(bridge.saldo_adicionar_entrada("10"), "INVALID_INPUT", msg)
+    fail(bridge.gasto_adicionar("1", hoje, "Material"), "INVALID_INPUT", msg)
+    monkeypatch.setattr(isolated_db, "is_trial_mode", lambda: False)
+    ok(bridge.saldo_adicionar_entrada("10"))  # fora do trial segue liberado
