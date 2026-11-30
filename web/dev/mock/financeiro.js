@@ -134,6 +134,18 @@ export function criarMockFinanceiro(ctx) {
       avisar("gastos", "adicionado");
       return ok({ mensagem: "Gasto registrado!", valor: dinheiro(v), data, categoria: String(categoria || "").trim() || "Outro" });
     }),
+    // D3: edição pela aba Gastos da LISTA (espelha FinanceiroService.atualizar_gasto_da_loja)
+    gasto_atualizar: guarda(async (gastoId, valor, data, categoria = "", descricao = "", tipo = "Variável") => {
+      const err = guardarSimulado("gastos"); if (err) return err;
+      const g = gastos.find((x) => x.id === Number(gastoId));
+      if (!g) return fail("INVALID_INPUT", "Gasto não encontrado.");
+      const v = parseValor(valor, "Valor inválido.", "Valor inválido.");
+      if (!dataValida(data)) throw new Error("Data inválida. Use o formato YYYY-MM-DD (ex: 2026-02-28).");
+      if (!TIPOS_GASTO.includes(String(tipo || "Variável"))) throw new Error("Tipo de gasto inválido (Variável ou Fixo).");
+      Object.assign(g, { valor: v, data, categoria: String(categoria || "").trim().slice(0, 60) || "Outro", descricao: String(descricao || "").trim().slice(0, 200), tipo: tipo || "Variável" });
+      avisar("gastos", "atualizado");
+      return ok({ mensagem: "Gasto atualizado!", id: g.id, valor: dinheiro(v), data, categoria: g.categoria });
+    }),
     async gasto_remover(gastoId) {
       const err = guardarSimulado("gastos"); if (err) return err;
       const id = Number(gastoId);

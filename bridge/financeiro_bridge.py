@@ -53,6 +53,12 @@ class FinanceiroBridge:
         self._avisar("gastos", "adicionado", loja)
         return {"mensagem": "Gasto registrado!", **res}
 
+    def gasto_atualizar(self, gasto_id: Any, valor: Any, data: Any, categoria: Any = "", descricao: Any = "", tipo: Any = "Variável") -> dict:
+        loja = self._loja()
+        res = self._financeiro().atualizar_gasto_da_loja(gasto_id, valor, data, categoria, descricao, tipo, loja)
+        self._avisar("gastos", "atualizado", loja)
+        return {"mensagem": "Gasto atualizado!", **res}
+
     def gasto_remover(self, gasto_id: Any) -> dict:
         loja = self._loja()
         self._financeiro().remover_gasto_da_loja(gasto_id, loja)

@@ -255,6 +255,34 @@ class FinanceiroService:
             self.db.adicionar_gasto(data_str, float(dec), cat, desc, tipo=tipo_str, loja_id=int(loja_id))
         return {"valor": str(dec), "data": data_str, "categoria": cat}
 
+    def atualizar_gasto_da_loja(
+        self, gasto_id: Any, valor: Any, data: str, categoria: str, descricao: str, tipo: str, loja_id: int
+    ) -> dict[str, Any]:
+        """Edita o gasto (aba Gastos da LISTA, D3) só se ele pertencer à loja (ou for legado sem loja)."""
+        try:
+            gid = int(gasto_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Gasto inválido.") from exc
+        dec = parse_valor(valor, "Valor inválido.", "Valor inválido.")
+        data_str = str(data or "").strip()
+        try:
+            datetime.date.fromisoformat(data_str)
+        except ValueError as exc:
+            raise ValueError("Data inválida. Use o formato YYYY-MM-DD (ex: 2026-02-28).") from exc
+        tipo_str = str(tipo or "Variável").strip()
+        if tipo_str not in TIPOS_GASTO:
+            raise ValueError("Tipo de gasto inválido (Variável ou Fixo).")
+        cat = str(categoria or "").strip()[:60] or "Outro"
+        desc = str(descricao or "").strip()[:200]
+        with self.db._lock:
+            achou = self.db.conn.execute(
+                "SELECT 1 FROM gastos WHERE id = ? AND (loja_id = ? OR loja_id IS NULL)", (gid, int(loja_id))
+            ).fetchone()
+            if not achou:
+                raise ValueError("Gasto não encontrado.")
+            self.db.atualizar_gasto(gid, data_str, float(dec), cat, desc, tipo=tipo_str)
+        return {"id": gid, "valor": str(dec), "data": data_str, "categoria": cat}
+
     def remover_gasto_da_loja(self, gasto_id: Any, loja_id: int) -> None:
         """Remove o gasto só se ele pertencer à loja (ou for legado sem loja)."""
         try:

@@ -44,6 +44,11 @@ class FachadaFinanceiroMixin:
 
     @safe_call
     @requer_permissao("gastos")
+    def gasto_atualizar(self, gasto_id: Any, valor: Any, data: Any, categoria: Any = "", descricao: Any = "", tipo: Any = "Variável") -> Any:
+        return _financeiro(self).gasto_atualizar(gasto_id, valor, data, categoria, descricao, tipo)
+
+    @safe_call
+    @requer_permissao("gastos")
     def gasto_remover(self, gasto_id: Any) -> Any:
         return _financeiro(self).gasto_remover(gasto_id)
 

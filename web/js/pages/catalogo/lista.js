@@ -1,4 +1,4 @@
-// Tela LISTA (topbar, chave "t:lista"): abas Produtos e Tarefas. A aba Gastos fica para depois (D3).
+// Tela LISTA (topbar, chave "t:lista"): abas Produtos, Gastos (D3, pela API da Frente B: gasto_*) e Tarefas.
 import { h, clear, toast, call, on, cabecalho, abas, campo, entrada, dinheiro, selecao, alerta, mostrar, msgErro, vazio, debounce, fmtNum, fmtQtd, icone, lerDinheiro, escolherArquivo, modal, confirmar, fecharModais, mostrarCalculo } from "./ui.js";
 import { abrirQrProduto } from "./imagens_qr.js";
 
@@ -26,16 +26,16 @@ function desenhar() {
   const { raiz } = est;
   clear(raiz);
   const busca = entrada({ id: "pg-lista-busca", type: "search", placeholder: "Buscar…", value: est.busca, "aria-label": "Buscar" });
-  const filtro = selecao([], "", { id: "pg-lista-filtro", "aria-label": est.aba === "produto" ? "Categoria" : "Status" });
+  const filtro = selecao([], "", { id: "pg-lista-filtro", "aria-label": est.aba === "tarefa" ? "Status" : "Categoria" });
   est.ui = { busca, filtro, contador: h("span", { class: "badge", id: "pg-lista-contador", "aria-live": "polite" }, ""), corpo: h("div", { class: "stack", role: "tabpanel" }) };
   busca.addEventListener("input", debounce(() => { est.busca = busca.value; carregar(); }, 300));
   filtro.addEventListener("change", () => { est.filtro = filtro.value; carregar(); });
   raiz.append(
     cabecalho({
       titulo: "Lista",
-      sub: "Consulte, edite e remova produtos e tarefas do estabelecimento.",
+      sub: "Consulte, edite e remova produtos, gastos e tarefas do estabelecimento.",
       icon: "lista",
-      direita: abas([["produto", "Produtos"], ["tarefa", "Tarefas"]], est.aba, (id) => { est.aba = id; est.busca = ""; est.filtro = ""; desenhar(); }, "Tipos de item"),
+      direita: abas([["produto", "Produtos"], ["gasto", "Gastos"], ["tarefa", "Tarefas"]], est.aba, (id) => { est.aba = id; est.busca = ""; est.filtro = ""; desenhar(); }, "Tipos de item"),
     }),
     h("section", { class: "card glass-content stack" }, h("div", { class: "row-between" }, h("div", { class: "pg-catalogo-linha" }, busca, filtro), est.ui.contador), est.ui.corpo)
   );
@@ -49,6 +49,10 @@ async function prepararFiltro() {
     filtro.append(h("option", { value: "" }, "Todas"));
     const r = await call("produto_opcoes_cadastro");
     if (est && r.ok) r.data.categorias.forEach((c) => filtro.append(h("option", { value: c }, c)));
+  } else if (est.aba === "gasto") {
+    filtro.append(h("option", { value: "" }, "Todas"));
+    const r = await call("gasto_listar");
+    if (est && r.ok) r.data.categorias.forEach((c) => filtro.append(h("option", { value: c }, c)));
   } else {
     STATUS.forEach((s) => filtro.append(h("option", { value: s === "Todos" ? "" : s }, s)));
   }
@@ -58,6 +62,7 @@ async function prepararFiltro() {
 async function carregar() {
   if (!est?.ui) return;
   const { corpo, contador } = est.ui;
+  if (est.aba === "gasto") return carregarGastos();
   const produto = est.aba === "produto";
   const res = await call(produto ? "produto_listar" : "tarefa_listar", produto ? { categoria: est.filtro, busca: est.busca.trim() } : { status: est.filtro, busca: est.busca.trim() });
   if (!est?.ui) return;
@@ -119,9 +124,62 @@ function tabelaTarefas(itens) {
     h("thead", {}, h("tr", {}, ["Tarefa", "Prioridade", "Status", "Ações"].map((t, i) => h("th", { scope: "col", class: i === 3 ? "num" : "" }, t)))), h("tbody", {}, linhas)));
 }
 
+// ------------------------------------------------------------ aba Gastos (D3)
+async function carregarGastos() {
+  const { corpo, contador } = est.ui;
+  const res = await call("gasto_listar");
+  if (!est?.ui) return;
+  clear(corpo);
+  if (!res.ok) {
+    contador.textContent = "";
+    return corpo.append(h("div", { class: "alert alert-danger", role: "alert" }, msgErro(res, "Erro ao carregar os gastos.")));
+  }
+  est.gastos = res.data;
+  const termo = est.busca.trim().toLowerCase();
+  const itens = res.data.gastos.filter((g) => (!est.filtro || g.categoria === est.filtro)
+    && (!termo || `${g.descricao} ${g.categoria}`.toLowerCase().includes(termo)));
+  contador.textContent = itens.length === 1 ? "1 item" : `${itens.length} itens`;
+  if (!itens.length) return corpo.append(vazio(est.busca || est.filtro ? "Nenhum resultado para a busca." : "Nenhum item cadastrado."));
+  const linhas = itens.map((g) => h("tr", { dataset: { gastoId: String(g.id) } },
+    h("td", { class: "tabular-nums" }, g.data),
+    h("td", {}, h("strong", {}, g.descricao || "—"), h("div", { class: "page-sub" }, g.tipo)),
+    h("td", {}, g.categoria || "—"),
+    h("td", { class: "num" }, `R$ ${fmtNum(g.valor)}`),
+    h("td", {}, acoesLinha(() => editarGasto(g), () => removerItem("gasto", g.id, "Remover este gasto?", `${g.descricao || g.categoria} (R$ ${fmtNum(g.valor)})`), g.descricao || g.categoria))));
+  corpo.append(h("div", { class: "table-wrap" }, h("table", { class: "data-table", "aria-label": "Gastos" },
+    h("thead", {}, h("tr", {}, ["Data", "Descrição", "Categoria", "Valor", "Ações"].map((t, i) => h("th", { scope: "col", class: i >= 3 ? "num" : "" }, t)))), h("tbody", {}, linhas))));
+  if (res.data.truncado) corpo.append(h("p", { class: "page-sub" }, `Mostrando os ${res.data.limite} gastos mais recentes de ${res.data.quantidade}.`));
+}
+
+function editarGasto(g) {
+  const valor = entrada({ id: "pg-eg-valor", inputmode: "decimal", value: g.valor });
+  const data = entrada({ id: "pg-eg-data", type: "date", value: g.data });
+  const categoria = selecao(est.gastos?.categorias || [g.categoria], g.categoria, { id: "pg-eg-categoria" });
+  const tipo = selecao(est.gastos?.tipos || ["Variável", "Fixo"], g.tipo, { id: "pg-eg-tipo" });
+  const descricao = entrada({ id: "pg-eg-descricao", value: g.descricao, maxlength: "200" });
+  const erro = alerta();
+  const form = h("form", { class: "stack", novalidate: true }, erro,
+    h("div", { class: "grid-2" }, campo("Valor (R$)", valor), campo("Data", data)),
+    h("div", { class: "grid-2" }, campo("Categoria", categoria), campo("Tipo", tipo)),
+    campo("Descrição", descricao),
+    h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", onClick: () => m.fechar() }, "Cancelar"), h("button", { class: "btn btn-primary", type: "submit", id: "pg-eg-salvar" }, "Salvar")));
+  const m = modal({ titulo: "Editar gasto", corpo: form });
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    mostrar(erro, "");
+    const res = await call("gasto_atualizar", g.id, valor.value.trim().replace(",", "."), data.value, categoria.value, descricao.value, tipo.value);
+    if (!res.ok) return mostrar(erro, msgErro(res, "Erro"));
+    toast(res.data.mensagem, "success");
+    m.fechar();
+    carregar();
+  });
+}
+
+const REMOVER = { produto: "produto_remover", tarefa: "tarefa_remover", gasto: "gasto_remover" };
+
 async function removerItem(tipo, id, pergunta, nome) {
   if (!(await confirmar("Confirmar", `${pergunta}\n${nome}`, { rotulo: "Remover", perigo: true }))) return;
-  const res = await call(tipo === "produto" ? "produto_remover" : "tarefa_remover", id);
+  const res = await call(REMOVER[tipo], id);
   if (!res.ok) return toast(msgErro(res, "Erro"), "danger");
   toast(res.data.mensagem, "success");
   carregar();

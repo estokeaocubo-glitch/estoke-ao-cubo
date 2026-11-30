@@ -49,7 +49,7 @@ def _abrir(h, c, base: str, tema: str, rota: str, seletor: str) -> None:
 
 
 def _capturar(h, c, tema: str, shot_dir: pathlib.Path, tela: str) -> None:
-    c.eval_js("const t = document.querySelector('#toasts'); if (t) t.innerHTML = '';")
+    c.eval_js("(() => { const t = document.querySelector('#toasts'); if (t) t.innerHTML = ''; })()")
     h._fixar_tema_e_capturar(c, tema, shot_dir / f"pg_catalogo_{tela}_1366x768_{tema}.png", f"catalogo {tela}")
 
 
@@ -132,6 +132,16 @@ def _lista(h, c, base, tema, shot_dir):
     _definir(c, "#pg-ed-qtd", "30")
     _clicar(c, "#pg-ed-salvar")
     _esperar_texto(h, c, "Produto atualizado!")
+    # D3: aba Gastos (API da Frente B) com edição pelo modal
+    c.eval_js("document.querySelector(\"[data-aba='gasto']\").click()")
+    h.wait_selector(c, "[data-gasto-id]")
+    _clicar(c, "[data-gasto-id] [data-acao='editar']")
+    h.wait_selector(c, "#pg-eg-salvar")
+    _definir(c, "#pg-eg-descricao", "Gasto editado pelo smoke")
+    _clicar(c, "#pg-eg-salvar")
+    _esperar_texto(h, c, "Gasto atualizado!")
+    _esperar_texto(h, c, "Gasto editado pelo smoke")
+    _capturar(h, c, tema, shot_dir, "lista_gastos")
     c.eval_js("document.querySelector(\"[data-aba='tarefa']\").click()")
     h.wait_selector(c, "[data-tarefa-id]")
     _clicar(c, "[data-tarefa-id='3'] [data-acao='remover']")
