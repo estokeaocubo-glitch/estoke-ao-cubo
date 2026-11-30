@@ -1,0 +1,55 @@
+# -*- coding: utf-8 -*-
+"""
+Sub-ponte de estoque (Frente A, Marco 4): kits, reposição, trocas, insumos, produção, inventário e compras.
+
+Sessão (operador/loja) SEMPRE de ``BridgeSession``; só valida entrada e delega para ``services/*``.
+Sem SQL e sem regra de negócio.
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # pragma: no cover
+    from bridge import EstokeBridge
+
+
+class EstoqueBridge:
+    def __init__(self, root: "EstokeBridge") -> None:
+        self._root = root
+
+    def _ctx(self) -> tuple[dict, int]:
+        sessao = self._root._session
+        user = sessao.require_user()
+        return user, int(sessao.loja_ativa_id or user.get("loja_id") or 1)
+
+    def _emitir(self, entidade: str, acao: str) -> None:
+        self._root._events.emit("catalogo_changed", {"entidade": entidade, "acao": acao})
+
+    def _estoque(self):
+        from services.estoque_service import EstoqueService
+
+        return EstoqueService(self._root._db)
+
+    # --- kits -------------------------------------------------------------
+    def kit_listar(self) -> dict:
+        _, loja = self._ctx()
+        from services.produto_service import ProdutoService
+
+        produtos = ProdutoService(self._root._db).listar(loja, limite=2000)["itens"]
+        return {
+            "kits": self._estoque().kits_da_loja(loja),
+            "produtos": [{k: p[k] for k in ("id", "nome", "preco", "preco_compra", "quantidade")} for p in produtos],
+        }
+
+    def kit_salvar(self, dados: Any) -> dict:
+        _, loja = self._ctx()
+        if not isinstance(dados, dict):
+            raise ValueError("Parâmetro 'dados' inválido.")
+        res = self._estoque().salvar_kit(dados.get("nome"), dados.get("preco_venda"), dados.get("itens"), loja)
+        self._emitir("kit", "criado")
+        return res
+
+    # --- reposição --------------------------------------------------------
+    def reposicao_listar(self) -> dict:
+        _, loja = self._ctx()
+        return self._estoque().reposicao_da_loja(loja)

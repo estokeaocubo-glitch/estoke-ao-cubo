@@ -108,11 +108,40 @@ def _lista(h, c, base, tema, shot_dir):
     _capturar(h, c, tema, shot_dir, "lista")
 
 
+def _kits(h, c, base, tema, shot_dir):
+    h._navegar(c, _url(base, tema, "/m/kits"), "#pg-kit-nome")
+    h.wait_selector(c, "[data-kit-id]")
+    _clicar(c, "#pg-kit-salvar")
+    _esperar_texto(h, c, "Defina um nome para o kit.")
+    _clicar(c, "[data-prod-id='1'] button")
+    h.wait_selector(c, "#pg-kit-qtd-ok")
+    _definir(c, "#pg-kit-qtd", "2")
+    _clicar(c, "#pg-kit-qtd-ok")
+    _esperar_texto(h, c, "2un - Camiseta Básica")
+    _definir(c, "#pg-kit-nome", "Kit Verão")
+    _definir(c, "#pg-kit-preco", "89,90")
+    _clicar(c, "#pg-kit-salvar")
+    _esperar_texto(h, c, "Kit criado com sucesso!")
+    h.wait_text(c, "Kit Verão")
+    _capturar(h, c, tema, shot_dir, "kits")
+
+
+def _reposicao(h, c, base, tema, shot_dir):
+    _montar(h, c, base, tema, "lista_reposicao", "#pg-repo-copiar")
+    h.wait_selector(c, "[data-prod-id]")
+    _esperar_texto(h, c, "repor 2")
+    _clicar(c, "#pg-repo-atualizar")
+    h.wait_selector(c, "[data-prod-id]")
+    _capturar(h, c, tema, shot_dir, "reposicao")
+
+
 # @@TELAS@@
 
 TELAS = (
     ("adicionar", _adicionar),
     ("lista", _lista),
+    ("kits", _kits),
+    ("reposicao", _reposicao),
     # @@REGISTRO@@
 )
 

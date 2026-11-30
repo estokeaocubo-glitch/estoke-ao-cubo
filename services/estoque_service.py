@@ -137,3 +137,50 @@ class EstoqueService:
                 f"• {r['nome']}: repor {r['qtd_repor']}un (atual: {r['quantidade']}, mín: {r['estoque_minimo']})"
             )
         return "\n".join(linhas)
+
+    # ==================== Frente A (SPA): kits e reposição por loja ====================
+
+    def kits_da_loja(self, loja_id) -> list:
+        """Kits da loja (ou compartilhados) com componentes e quantidade montável pelo estoque atual."""
+        with self.db._lock:
+            cur = self.db.conn.execute(
+                "SELECT id, nome, preco_venda FROM kits WHERE loja_id = ? OR loja_id IS NULL ORDER BY nome COLLATE NOCASE",
+                (int(loja_id),),
+            )
+            kits = cur.fetchall()
+        saida = []
+        for kid, nome, preco in kits:
+            comps = self.db.get_kit_components(kid)
+            saida.append({
+                "id": int(kid), "nome": nome, "preco_venda": f"{Decimal(str(preco or 0)).quantize(_CENTAVOS)}",
+                "componentes": comps, "disponivel": int(self.db.verificar_disponibilidade_kit(kid) or 0),
+            })
+        return saida
+
+    def salvar_kit(self, nome, preco, itens, loja_id) -> dict:
+        """Cria kit validando que cada componente existe na loja; devolve id, soma de custo e mensagem."""
+        if not isinstance(itens, list):
+            raise ValueError("O kit precisa ter pelo menos um produto.")
+        with self.db._lock:
+            for it in itens:
+                achou = self.db.conn.execute(
+                    "SELECT 1 FROM produtos WHERE nome = ? AND (loja_id = ? OR loja_id IS NULL)",
+                    (str((it or {}).get("nome", "")), int(loja_id)),
+                ).fetchone()
+                if not achou:
+                    raise ValueError(f"Produto '{(it or {}).get('nome', '')}' não encontrado.")
+        kit_id = self.criar_kit(nome, preco, itens, loja_id=int(loja_id))
+        return {"id": int(kit_id), "mensagem": "Kit criado com sucesso!\nEle aparecerá no PDV."}
+
+    def reposicao_da_loja(self, loja_id) -> dict:
+        """Produtos vendáveis com estoque <= mínimo (> 0) da loja, maior falta primeiro, mais o texto do WhatsApp."""
+        with self.db._lock:
+            cur = self.db.conn.execute(
+                "SELECT id, nome, quantidade, estoque_minimo, COALESCE(categoria, ''), (estoque_minimo - quantidade) AS falta "
+                "FROM produtos WHERE tipo_produto != 'insumo' AND quantidade <= estoque_minimo AND estoque_minimo > 0 "
+                "AND (loja_id = ? OR loja_id IS NULL) ORDER BY falta DESC, nome COLLATE NOCASE",
+                (int(loja_id),),
+            )
+            linhas = cur.fetchall()
+        itens = [{"id": r[0], "nome": r[1], "quantidade": r[2], "estoque_minimo": r[3], "categoria": r[4], "qtd_repor": r[5]} for r in linhas]
+        return {"itens": itens, "texto": self.texto_reposicao_whatsapp(itens)}

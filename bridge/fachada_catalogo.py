@@ -109,3 +109,16 @@ class FachadaCatalogoMixin:
     @_chave("remover")
     def tarefa_remover(self, tarefa_id: Any) -> Any:
         return self._cat().tarefa_remover(tarefa_id)
+
+    # -- kits e reposição --
+    @_chave("kits")
+    def kit_listar(self) -> Any:
+        return self._est().kit_listar()
+
+    @_chave("kits")
+    def kit_salvar(self, dados: Any) -> Any:
+        return self._est().kit_salvar(dados)
+
+    @_chave("adicionar")
+    def reposicao_listar(self) -> Any:
+        return self._est().reposicao_listar()

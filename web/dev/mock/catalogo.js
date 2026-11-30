@@ -241,6 +241,44 @@ function secaoProdutos(b) {
   };
 }
 
+// ---------------------------------------------------------------- KITS + REPOSIÇÃO
+function secaoKits(b) {
+  const { proteger, mudou, produtos } = b;
+  const kits = [{ id: 1, nome: "Kit Presente", preco_venda: 79.9, componentes: [{ nome: "Camiseta Básica", quantidade: 1 }, { nome: "Caneca Personalizada", quantidade: 1 }] }];
+  const disponivel = (k) => Math.min(...k.componentes.map((c) => Math.floor((produtos.find((p) => p.nome === c.nome)?.quantidade || 0) / c.quantidade)));
+  return {
+    kit_listar: proteger("kits", () => ({
+      kits: kits.map((k) => ({ ...k, preco_venda: s2(k.preco_venda), disponivel: disponivel(k) })),
+      produtos: produtos.map((p) => ({ id: p.id, nome: p.nome, preco: s2(p.preco), preco_compra: s2(p.preco_compra), quantidade: p.quantidade })),
+    })),
+    kit_salvar: proteger("kits", (dados) => {
+      exigirDict(dados);
+      const nome = txt(dados.nome);
+      if (!nome) throw new Error("Defina um nome para o kit.");
+      if (!Array.isArray(dados.itens) || !dados.itens.length) throw new Error("O kit precisa ter pelo menos um produto.");
+      let preco;
+      try { preco = textoDecimal(dados.preco_venda, "preco"); } catch { throw new Error("Preço inválido"); }
+      if (typeof dados.preco_venda === "number" && !Number.isInteger(dados.preco_venda)) throw new Error("Preço inválido");
+      const itens = dados.itens.map((it) => {
+        const q = Number(String(it?.quantidade ?? "").trim());
+        if (!Number.isInteger(q) || q <= 0) throw new Error("Quantidade inválida.");
+        return { nome: String(it.nome), quantidade: q };
+      });
+      for (const it of itens) if (!produtos.some((p) => p.nome === it.nome)) throw new Error(`Produto '${it.nome}' não encontrado.`);
+      kits.push({ id: kits.length + 1, nome, preco_venda: preco, componentes: itens });
+      mudou("kit", "criado");
+      return { id: kits.length, mensagem: "Kit criado com sucesso!\nEle aparecerá no PDV." };
+    }),
+    reposicao_listar: proteger("adicionar", () => {
+      const itens = produtos.filter((p) => p.tipo_produto !== "insumo" && p.estoque_minimo > 0 && p.quantidade <= p.estoque_minimo)
+        .map((p) => ({ id: p.id, nome: p.nome, quantidade: p.quantidade, estoque_minimo: p.estoque_minimo, categoria: p.categoria, qtd_repor: p.estoque_minimo - p.quantidade }))
+        .sort((a, c) => c.qtd_repor - a.qtd_repor || a.nome.localeCompare(c.nome, "pt-BR"));
+      const texto = itens.length ? ["📋 *Lista de Reposição*\n", ...itens.map((r) => `• ${r.nome}: repor ${r.qtd_repor}un (atual: ${r.quantidade}, mín: ${r.estoque_minimo})`)].join("\n") : "";
+      return { itens, texto };
+    }),
+  };
+}
+
 // @@SECOES@@
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
@@ -248,6 +286,7 @@ export function criarMockCatalogo(ctx) {
   const base = criarBase(ctx);
   return {
     ...secaoProdutos(base),
+    ...secaoKits(base),
     // @@SPREADS@@
   };
 }

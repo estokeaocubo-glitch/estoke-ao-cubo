@@ -5,6 +5,8 @@
 // e nunca colidem com ação real (as reais terminam em _manager/_dialog ou são "lista_reposicao").
 import { registrarTela } from "../../telas/registro.js";
 import { renderAdicionar, desmontarAdicionar } from "./adicionar.js";
+import { renderKits, desmontarKits } from "./kits.js";
+import { renderReposicao, desmontarReposicao } from "./reposicao.js";
 import { renderLista, desmontarLista } from "./lista.js";
 
 /** Registra a mesma tela para a ação real e para os apelidos do preview. */
@@ -14,3 +16,5 @@ function registrar(chaves, tela) {
 
 registrar(["t:adicionar"], { render: renderAdicionar, unmount: desmontarAdicionar });
 registrar(["t:lista"], { render: renderLista, unmount: desmontarLista });
+registrar(["kit_manager", "kits"], { render: renderKits, unmount: desmontarKits });
+registrar(["lista_reposicao"], { render: renderReposicao, unmount: desmontarReposicao });
