@@ -30,7 +30,7 @@ def _clicar(c: Any, seletor: str) -> None:
 
 
 def _limpar_toasts(c: Any) -> None:
-    c.eval_js("const t = document.querySelector('#toasts'); if (t) t.replaceChildren();")
+    c.eval_js("(() => { const t = document.querySelector('#toasts'); if (t) t.replaceChildren(); })()")
 
 
 def _ativo(c: Any, href: str) -> None:
@@ -118,11 +118,86 @@ def _acao_dre(c: Any, h: Any) -> None:
     h.wait_text(c, "COMISSÕES DE SERVIÇOS")
 
 
+def _acao_relatorio_dashboard(c: Any, h: Any) -> None:
+    h.wait_text(c, "FATURAMENTO HOJE")
+    h.wait_text(c, "PREVISÃO GASTOS (PRÓX. MÊS)")
+    h.wait_text(c, "ESTOQUE BAIXO")
+    h.wait_text(c, "Vencido em")
+    _clicar(c, "#pgf-rel-contador-gerar")  # seletor de pasta do mock devolve um identificador opaco
+    h.wait_text(c, "Pacote gerado: pacote_contador_")
+    assert "arq_" not in _texto(c), "identificador do seletor vazou para a tela"
+    _limpar_toasts(c)
+
+
+def _abrir_aba(c: Any, h: Any, aba: str, esperado: str) -> None:
+    _clicar(c, f"#pgf-rel-aba-{aba}")
+    h.wait_text(c, esperado)
+
+
+def _acao_relatorio(c: Any, h: Any) -> None:
+    h.wait_text(c, "FATURAMENTO HOJE")
+    # Vendas: cancelamento com motivo + supervisor (fluxo do PDV)
+    _abrir_aba(c, h, "vendas", "VENDAS POR FORMA DE PAGAMENTO (MÊS)")
+    assert c.eval_js("!document.querySelector('[data-cancelar=\"104\"]')"), "venda sem transação não pode ter botão de cancelar"
+    _clicar(c, "[data-cancelar='101']")
+    h.wait_text(c, "Cancelar e estornar venda #101")
+    _clicar(c, ".modal button[type=submit]")
+    h.wait_text(c, "Informe: motivo do cancelamento.")
+    _preencher(c, "#pgf-texto-valor", "Cliente desistiu")
+    _clicar(c, ".modal button[type=submit]")
+    h.wait_selector(c, "#sup-login")
+    _preencher(c, "#sup-login", "gerente")
+    _preencher(c, "#sup-senha", "senha")
+    _clicar(c, ".modal button[type=submit]")
+    h.wait_text(c, "Venda cancelada e estornada.")
+    assert c.eval_js("!document.querySelector('[data-cancelar=\"101\"]')"), "venda cancelada continuou na lista"
+    _limpar_toasts(c)
+    c.eval_js("document.querySelector('.seg button[data-valor=hoje]').click()")
+    h.wait_text(c, "VENDAS NO PERÍODO")
+    # Lucro & Ranking
+    _abrir_aba(c, h, "lucro", "CURVA ABC (PARETO) — MÊS")
+    h.wait_text(c, "Classe A: 1")
+    # Fiados: cobrança (telefone ausente -> mensagem da spec -> texto pronto) e quitar
+    _abrir_aba(c, h, "fiados", "Total pendente")
+    _clicar(c, "[data-cobrar='2']")
+    h.wait_selector(c, "#pgf-rel-cobr-gerar")
+    _preencher(c, "#pgf-rel-cobr-tel", "")
+    _clicar(c, "#pgf-rel-cobr-gerar")
+    h.wait_text(c, "não possui telefone cadastrado")
+    _preencher(c, "#pgf-rel-cobr-tel", "11999998888")
+    _clicar(c, "#pgf-rel-cobr-gerar")
+    h.wait_selector(c, "#pgf-rel-cobr-pix")
+    assert "João da Padaria" in c.eval_js("document.querySelector('#pgf-rel-cobr-msg').value"), "texto da cobrança sem o cliente"
+    c.eval_js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+    h.wait_selector(c, "[data-quitar='1']")
+    _clicar(c, "[data-quitar='1']")
+    h.wait_text(c, "Marcar conta #1 como paga?")
+    c.eval_js("document.querySelector('.modal .btn-primary').click()")
+    h.wait_text(c, "Conta quitada!")
+    _limpar_toasts(c)
+    # Histórico: filtro por tipo e exportação
+    _abrir_aba(c, h, "historico", "Aplicar Filtros")
+    _preencher(c, "#pgf-rel-hist-tipo", "Venda")
+    _clicar(c, "#pgf-rel-hist-aplicar")
+    h.wait_text(c, "Venda #102 concluída")
+    assert "Usuário Brian entrou" not in _texto(c), "filtro de tipo não removeu o login"
+    _clicar(c, "#pgf-rel-hist-exportar")
+    h.wait_text(c, "Relatório exportado!")
+    _limpar_toasts(c)
+    # Fechamentos de caixa
+    _abrir_aba(c, h, "fechamentos", "DIFERENÇA ACUMULADA")
+    _clicar(c, "[data-pdf='12']")
+    h.wait_text(c, "Relatório de fechamento gerado!")
+    _limpar_toasts(c)
+
+
 ROTEIROS: list[tuple[str, str, str, Callable[[Any, Any], None]]] = [
     ("gastos", "/m/gastos", "#pgf-gasto-valor", _acao_gastos),
     ("saldo", "/m/saldo", "#pgf-saldo-entrada", _acao_saldo),
     ("contas_pagar", "/m/contas-pagar", "#pgf-cp-total", _acao_contas_pagar),
     ("dre", "/t/dre", "#pgf-dre-aba-dre", _acao_dre),
+    ("relatorio_dashboard", "/t/relatorio", "#pgf-rel-fat-hoje", _acao_relatorio_dashboard),
+    ("relatorio", "/t/relatorio", "#pgf-rel-fat-hoje", _acao_relatorio),
 ]
 
 

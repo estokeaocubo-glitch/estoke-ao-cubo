@@ -12,3 +12,22 @@ Métodos novos em `database.py`, migrações ou mudanças em arquivos congelados
 - **O quê:** no preview, o item "SALDO" sai com `acao: "saldo"`, mas a SPA real recebe `saldo_dialog` (`BOTAO_ACAO_MAP`). As telas de sidebar registram pela ação real.
 - **Stub usado:** `web/dev/mock/financeiro.js` embrulha `get_sidebar_menu` e troca a `acao` de SALDO/GASTOS/CONTAS PAGAR pela real.
 - **Proposta:** `menuParaPerfil()` do mock-bridge usar a mesma tabela de `BOTAO_ACAO_MAP` (ou `acao` explícita por item) para todas as frentes.
+
+## 3. `database.py`: `contas_receber`, `clientes` e `historico` sem `loja_id`
+- **O quê:** migração com `loja_id` em `contas_receber` (herdando da venda/cliente), `clientes` e `historico`, mais filtro opcional por loja em `listar_fiados`, `total_fiado_pendente` e `listar_historico`.
+- **Por quê:** no RELATÓRIO as abas Fiados e Histórico (e o KPI "Fiados Pendentes") mostram dados de todas as lojas, como no legado; os demais números já são filtrados pela loja da sessão.
+- **Stub usado:** `RelatorioTelaService` consulta essas tabelas sem filtro de loja e a tela avisa "Todas as lojas" no KPI de fiados.
+
+## 4. `database.py`: consultas de relatório que ignoram `loja_id` e pacote do contador
+- **O quê:** `lucro_por_periodo`, `ranking_produtos_vendidos`, `ranking_produtos_por_lucro`, `curva_abc`, `vendas_por_dia`, `comparativo_mensal`, `vendas_por_forma_pagamento`, `produtos_abaixo_estoque_minimo` e `exportar_pacote_contador(mes_ano, destino_zip_path)` não recebem `loja_id`.
+- **Por quê:** o ZIP do contador mistura vendas, entradas, gastos e XMLs de todas as lojas (o operador de uma loja exporta dados das outras).
+- **Assinatura proposta:** `exportar_pacote_contador(mes_ano=None, destino_zip_path=None, loja_id=None)` filtrando vendas/entradas/gastos/serviços por `(loja_id = ? OR loja_id IS NULL)`; idem `loja_id=None` nas demais.
+- **Stub usado:** as consultas de números foram refeitas em SQL no `RelatorioTelaService` com a loja da sessão; o pacote ainda chama o `Database` sem filtro.
+
+## 5. Envio da cobrança de fiado por WhatsApp
+- **O quê:** método/serviço do integrador que enfileire na Outbox a mensagem gerada por `relatorio_fiado_cobranca` (texto + PIX), com metadata `{"origem": "cobranca_fiado"}`, como o legado fazia via `_enviar_whatsapp_resiliente`.
+- **Stub usado:** a tela só gera e copia o texto e o PIX copia e cola (sem rede e sem enfileirar).
+
+## 6. `web/dev/mock-bridge.js`: sem `pdv_cancelar_venda`
+- **O quê:** o mock não define `pdv_cancelar_venda(transacao_id, motivo, grant_id)`, que a aba Vendas do RELATÓRIO usa para cancelar.
+- **Stub usado:** `web/dev/mock/financeiro.js` define o método só quando o mock-bridge ainda não o tem. Quando o integrador adicionar o dele, o stub deixa de valer sozinho.

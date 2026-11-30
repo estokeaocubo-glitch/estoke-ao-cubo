@@ -1,6 +1,6 @@
 // Peças comuns das telas da Frente B (financeiro/relatórios): cabeçalho, ícones, confirmação, formatação.
 // Dados da bridge entram sempre via textContent (h() nunca usa innerHTML).
-import { h, clear } from "../../dom.js";
+import { h, clear, toast } from "../../dom.js";
 import { call } from "../../bridge-client.js";
 import { formatBRL } from "../../money.js";
 
@@ -162,6 +162,91 @@ export function abas({ itens, atual, prefixo, rotulo, onTroca }) {
     );
   });
   return bar;
+}
+
+/** Seletor de pasta do app: devolve o identificador opaco {id, nome} (nunca um caminho) ou null se cancelar. */
+export async function escolherPasta() {
+  const res = await call("selecionar_pasta");
+  if (!res.ok) {
+    toast(res.error?.message || "Não foi possível abrir o seletor de pasta.", "danger");
+    return null;
+  }
+  return res.data || null;
+}
+
+/** Seletor segmentado (role=group + aria-pressed); `onEscolha(valor)` redesenha. */
+export function seletor(opcoes, atual, rotulo, onEscolha) {
+  return h(
+    "div",
+    { class: "seg", role: "group", "aria-label": rotulo },
+    opcoes.map(([v, t]) => h("button", { type: "button", "aria-pressed": v === atual ? "true" : "false", dataset: { valor: v }, onClick: () => onEscolha(v) }, t))
+  );
+}
+
+/** Pede um texto obrigatório em modal (Promise<string|null>). Esc/fundo/Cancelar = null. */
+export function pedirTexto({ titulo, descricao, rotulo, confirmarTexto = "Continuar", maxlength = 200 }) {
+  const host = document.getElementById("modal-root");
+  if (!host) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let fim = false;
+    const encerrar = (v) => {
+      if (fim) return;
+      fim = true;
+      document.removeEventListener("keydown", onEsc, true);
+      clear(host);
+      resolve(v);
+    };
+    const onEsc = (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        encerrar(null);
+      }
+    };
+    document.addEventListener("keydown", onEsc, true);
+    const erro = caixaErro();
+    const inp = h("input", { class: "input", id: "pgf-texto-valor", type: "text", maxlength: String(maxlength), autocomplete: "off", required: true });
+    const form = h(
+      "form",
+      {
+        class: "stack",
+        novalidate: true,
+        onSubmit: (ev) => {
+          ev.preventDefault();
+          const v = inp.value.trim();
+          if (!v) return erro.show(`Informe: ${rotulo.toLowerCase()}.`);
+          encerrar(v);
+        },
+      },
+      h("p", { class: "page-sub" }, descricao),
+      h("div", { class: "field" }, h("label", { for: "pgf-texto-valor" }, rotulo), inp),
+      erro,
+      h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", onClick: () => encerrar(null) }, "Cancelar"), h("button", { class: "btn btn-primary", type: "submit" }, confirmarTexto))
+    );
+    const backdrop = h(
+      "div",
+      { class: "modal-backdrop", onClick: (ev) => ev.target === backdrop && encerrar(null) },
+      h("div", { class: "modal glass-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "pgf-texto-titulo" }, h("h2", { id: "pgf-texto-titulo" }, titulo), form)
+    );
+    clear(host);
+    host.append(backdrop);
+    requestAnimationFrame(() => inp.focus());
+  });
+}
+
+/** Tabela padrão (cabeçalho + linhas); colunas: [titulo, (linha) => conteudo, numerica?]. Dados entram via textContent. */
+export function tabela(colunas, linhas, { caption = "", id = "" } = {}) {
+  return h(
+    "div",
+    { class: "table-wrap pg-financeiro-tabela" },
+    h(
+      "table",
+      { class: "data-table", id: id || undefined },
+      caption ? h("caption", { class: "sr-only" }, caption) : null,
+      h("thead", {}, h("tr", {}, colunas.map(([t, , num]) => h("th", { scope: "col", class: num ? "num" : "" }, t)))),
+      h("tbody", {}, linhas.map((r) => h("tr", {}, colunas.map(([, f, num]) => h("td", { class: num ? "num" : "" }, f(r))))))
+    )
+  );
 }
 
 export { call };

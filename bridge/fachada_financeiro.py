@@ -22,6 +22,12 @@ def _financeiro(self: Any) -> Any:
     return subponte(self, "_financeiro_ponte", FinanceiroBridge)
 
 
+def _relatorio(self: Any) -> Any:
+    from bridge.relatorio_bridge import RelatorioBridge
+
+    return subponte(self, "_relatorio_ponte", RelatorioBridge)
+
+
 class FachadaFinanceiroMixin:
     """Métodos da Frente B expostos ao JS (gasto_*, saldo_*, conta_pagar_*, dre_*, relatorio_*)."""
 
@@ -97,3 +103,59 @@ class FachadaFinanceiroMixin:
     @requer_permissao("ver_relatorio")
     def dre_comissoes(self, periodo: Any = "mes") -> Any:
         return _financeiro(self).dre_comissoes(periodo)
+
+    # -- RELATÓRIO (topbar; permissão "ver_relatorio") --------------------------------
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_dashboard(self) -> Any:
+        return _relatorio(self).dashboard()
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_vendas(self, periodo: Any = "mes") -> Any:
+        return _relatorio(self).vendas(periodo)
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_lucro_ranking(self) -> Any:
+        return _relatorio(self).lucro_ranking()
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_fiados(self, status: Any = "Pendente") -> Any:
+        return _relatorio(self).fiados(status)
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_fiado_quitar(self, conta_id: Any) -> Any:
+        return _relatorio(self).fiado_quitar(conta_id)
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_fiado_cobranca(self, conta_id: Any, telefone: Any = "") -> Any:
+        return _relatorio(self).fiado_cobranca(conta_id, telefone)
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_historico(self, periodo: Any = "Histórico Completo", tipo: Any = "Tudo") -> Any:
+        return _relatorio(self).historico(periodo, tipo)
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_historico_exportar(self, pasta_id: Any, periodo: Any = "Histórico Completo", tipo: Any = "Tudo") -> Any:
+        return _relatorio(self).historico_exportar(pasta_id, periodo, tipo)
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_pacote_contador(self, pasta_id: Any, competencia: Any = "") -> Any:
+        return _relatorio(self).pacote_contador(pasta_id, competencia)
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_fechamentos(self, periodo: Any = "30") -> Any:
+        return _relatorio(self).fechamentos(periodo)
+
+    @safe_call
+    @requer_permissao("ver_relatorio")
+    def relatorio_fechamento_pdf(self, caixa_id: Any, pasta_id: Any) -> Any:
+        return _relatorio(self).fechamento_pdf(caixa_id, pasta_id)

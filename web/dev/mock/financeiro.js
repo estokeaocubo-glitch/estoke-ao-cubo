@@ -2,6 +2,7 @@
 // Só a frente dona edita este arquivo. Cada método espelha o contrato e as validações da ponte real
 // e devolve o envelope { ok, data, error } pelos helpers recebidos em `ctx`.
 
+const ID_ARQUIVO = /^arq_[A-Za-z0-9_-]{22,}$/; // mesmo formato dos identificadores do seletor de pasta
 const VALOR_MAXIMO = 999999999.99;
 const CATEGORIAS_GASTO = ["Material", "Transporte", "Serviços", "Aluguel", "Outro"];
 const TIPOS_GASTO = ["Variável", "Fixo"];
@@ -66,6 +67,30 @@ export function criarMockFinanceiro(ctx) {
     { id: 1, descricao: "Energia elétrica", valor: 310.4, data_vencimento: somarDias(hoje, -2), fornecedor_id: null, status: "Pendente", parcela_atual: 1, total_parcelas: 1, categoria: "Serviços" },
     { id: 2, descricao: "Fornecedor de tecidos", valor: 450.0, data_vencimento: somarDias(hoje, 9), fornecedor_id: 1, status: "Pendente", parcela_atual: 1, total_parcelas: 2, categoria: "Material" },
     { id: 3, descricao: "Internet", valor: 119.9, data_vencimento: somarDias(hoje, -20), fornecedor_id: null, status: "Pago", parcela_atual: 1, total_parcelas: 1, categoria: "Serviços" },
+  ];
+
+  // Dados de exemplo do RELATÓRIO (vendas por linha, fiados, histórico e fechamentos de caixa).
+  const vendasMock = [
+    { id: 101, data_venda: `${hoje}T09:42`, produto_nome: "Camisa Básica", quantidade: 2, valor_total: 80.0, lucro: 31.0, forma_pagamento: "PIX", cliente: "Consumidor Final", status: "Concluída", transacao_id: "tx-101" },
+    { id: 102, data_venda: `${hoje}T10:15`, produto_nome: "Bermuda Jeans", quantidade: 1, valor_total: 70.0, lucro: 23.0, forma_pagamento: "Dinheiro", cliente: "Marina", status: "Concluída", transacao_id: "tx-102" },
+    { id: 103, data_venda: `${somarDias(hoje, -1)}T16:30`, produto_nome: "Meia Esportiva", quantidade: 3, valor_total: 36.0, lucro: 12.5, forma_pagamento: "Cartão Crédito", cliente: "Consumidor Final", status: "Concluída", transacao_id: "tx-103" },
+    { id: 104, data_venda: `${somarDias(hoje, -2)}T11:05`, produto_nome: "Kit/Outro", quantidade: 1, valor_total: 120.0, lucro: 45.0, forma_pagamento: "Fiado", cliente: "Maria Fiada", status: "Concluída", transacao_id: "" },
+  ];
+  const fiadosMock = [
+    { id: 1, cliente: "Maria Fiada", telefone: "11988887777", valor: 120.0, data_venda: somarDias(hoje, -2), vencimento: somarDias(hoje, 28), status: "Pendente" },
+    { id: 2, cliente: "João da Padaria", telefone: "", valor: 64.9, data_venda: somarDias(hoje, -15), vencimento: somarDias(hoje, 15), status: "Pendente" },
+    { id: 3, cliente: "Carla Souza", telefone: "11977776666", valor: 45.0, data_venda: somarDias(hoje, -40), vencimento: somarDias(hoje, -10), status: "Pago" },
+  ];
+  const historicoMock = [
+    { id: 5, data_hora: `${hoje}T10:15:02`, acao: "Venda", detalhe: "Venda #102 concluída (R$ 70,00)" },
+    { id: 4, data_hora: `${hoje}T09:50:11`, acao: "Gasto", detalhe: "Gasto de R$ 62,50 (Transporte)" },
+    { id: 3, data_hora: `${somarDias(hoje, -1)}T17:02:40`, acao: "Atualizar Produto", detalhe: "Estoque de 'Linha 10 branca' ajustado" },
+    { id: 2, data_hora: `${somarDias(hoje, -3)}T08:01:00`, acao: "Login", detalhe: "Usuário Brian entrou" },
+    { id: 1, data_hora: `${somarDias(hoje, -8)}T18:30:00`, acao: "Config", detalhe: "Configuração da nota atualizada" },
+  ];
+  const fechamentosMock = [
+    { id: 12, data_abertura: `${somarDias(hoje, -1)}T08:00`, data_fechamento: `${somarDias(hoje, -1)}T18:05`, operador: "Brian", valor_abertura: 100, total_vendas: 840, total_dinheiro: 310, total_pix: 380, total_cartao: 150, total_fiado: 0, total_sangrias: 120, total_suprimentos: 0, esperado: 290, informado: 281.5, diferenca: -8.5, observacao: "" },
+    { id: 11, data_abertura: `${somarDias(hoje, -2)}T08:10`, data_fechamento: `${somarDias(hoje, -2)}T18:00`, operador: "Marina", valor_abertura: 100, total_vendas: 612, total_dinheiro: 240, total_pix: 290, total_cartao: 82, total_fiado: 0, total_sangrias: 0, total_suprimentos: 50, esperado: 390, informado: 390, diferenca: 0, observacao: "" },
   ];
 
   const saldo = () => entradas.reduce((s, e) => s + e.valor, 0) - gastos.reduce((s, g) => s + g.valor, 0);
@@ -249,5 +274,167 @@ export function criarMockFinanceiro(ctx) {
         total_vendas: dinheiro(69.5 * k), total_servicos: dinheiro(9.1 * k), total: dinheiro(78.6 * k),
       });
     },
+
+    // ---- RELATÓRIO (espelha bridge/relatorio_bridge.py e services/relatorio_service.py) ----
+    async relatorio_dashboard() {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      const abertas = fiadosMock.filter((f) => f.status === "Pendente");
+      return ok({
+        faturamento_hoje: dinheiro(vendasMock.filter((v) => v.data_venda.startsWith(hoje) && v.status === "Concluída").reduce((s, v) => s + v.valor_total, 0)),
+        qtd_vendas_hoje: 2,
+        lucro_mes: dinheiro(1280),
+        faturamento_mes: dinheiro(3650),
+        faturamento_mes_anterior: dinheiro(3100),
+        variacao_mensal_pct: dinheiro(17.74),
+        fiado_pendente: dinheiro(abertas.reduce((s, f) => s + f.valor, 0)),
+        previsao_gastos: { valor: dinheiro(668.4), detalhes: "Média dos últimos 3 mês(es) com gastos." },
+        alertas_estoque: [{ nome: "Linha 10 branca", quantidade: 2, estoque_minimo: 10 }, { nome: "Botão 15mm", quantidade: 0, estoque_minimo: 20 }],
+        alertas_validade: [
+          { nome: "Cola de tecido", quantidade: 6, data_validade: somarDias(hoje, -2), vencido: true },
+          { nome: "Spray fixador", quantidade: 3, data_validade: somarDias(hoje, 4), vencido: false },
+        ],
+      });
+    },
+    async relatorio_vendas(periodo = "mes") {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      const per = String(periodo || "mes").trim();
+      if (!["hoje", "semana", "mes", "ano", "todos"].includes(per)) return fail("INVALID_INPUT", "Período inválido (hoje, semana, mes, ano ou todos).");
+      const itens = vendasMock.filter((v) => v.status !== "Cancelada");
+      return ok({
+        periodo: per,
+        itens: itens.map((v) => ({ ...v, valor_total: dinheiro(v.valor_total), lucro: dinheiro(v.lucro), cancelavel: v.status === "Concluída" && Boolean(v.transacao_id) })),
+        truncado: false,
+        total_valor: dinheiro(itens.reduce((s, v) => s + v.valor_total, 0)),
+        total_lucro: dinheiro(itens.reduce((s, v) => s + v.lucro, 0)),
+        qtd_vendas: new Set(itens.map((v) => v.transacao_id)).size,
+        formas_pagamento_mes: [{ forma: "PIX", total: dinheiro(1900), qtd: 21 }, { forma: "Dinheiro", total: dinheiro(1250), qtd: 14 }, { forma: "Cartão Crédito", total: dinheiro(500), qtd: 6 }],
+      });
+    },
+    async relatorio_lucro_ranking() {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      const dias = Array.from({ length: 10 }, (_, i) => somarDias(hoje, i - 9));
+      return ok({
+        lucros_periodo: {
+          hoje: { lucro: dinheiro(95), faturamento: dinheiro(260) },
+          semana: { lucro: dinheiro(410), faturamento: dinheiro(1120) },
+          mes: { lucro: dinheiro(1280), faturamento: dinheiro(3650) },
+          ano: { lucro: dinheiro(9870), faturamento: dinheiro(28400) },
+        },
+        ranking_vendidos: [
+          { nome: "Camisa Básica", quantidade: 42, faturamento: dinheiro(1680), lucro: dinheiro(620) },
+          { nome: "Bermuda Jeans", quantidade: 18, faturamento: dinheiro(1260), lucro: dinheiro(410) },
+          { nome: "Meia Esportiva", quantidade: 60, faturamento: dinheiro(720), lucro: dinheiro(250) },
+        ],
+        ranking_lucro: [
+          { nome: "Camisa Básica", tamanho: "M", quantidade: 24, faturamento: dinheiro(960), lucro: dinheiro(380) },
+          { nome: "Bermuda Jeans", tamanho: "42", quantidade: 18, faturamento: dinheiro(1260), lucro: dinheiro(410) },
+        ],
+        curva_abc: {
+          itens: [
+            { nome: "Camisa Básica", quantidade: 42, faturamento: dinheiro(1680), lucro: dinheiro(620), pct: dinheiro(46.03), pct_acum: dinheiro(46.03), classe: "A" },
+            { nome: "Bermuda Jeans", quantidade: 18, faturamento: dinheiro(1260), lucro: dinheiro(410), pct: dinheiro(34.52), pct_acum: dinheiro(80.55), classe: "B" },
+            { nome: "Meia Esportiva", quantidade: 60, faturamento: dinheiro(720), lucro: dinheiro(250), pct: dinheiro(19.73), pct_acum: dinheiro(100), classe: "C" },
+          ],
+          contagem: { A: 1, B: 1, C: 1 },
+        },
+        serie_diaria: dias.map((dia, i) => ({ dia, faturamento: dinheiro(180 + ((i * 53) % 190)), lucro: dinheiro(60 + ((i * 29) % 70)) })),
+      });
+    },
+    async relatorio_fiados(status = "Pendente") {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      const st = String(status || "Pendente").trim();
+      if (!["Pendente", "Pago", "Todos"].includes(st)) return fail("INVALID_INPUT", "Status inválido (Pendente, Pago ou Todos).");
+      const itens = fiadosMock.filter((f) => st === "Todos" || f.status === st);
+      return ok({
+        status: st,
+        total_pendente: dinheiro(fiadosMock.filter((f) => f.status === "Pendente").reduce((s, f) => s + f.valor, 0)),
+        itens: itens.map((f) => ({ ...f, valor: dinheiro(f.valor) })),
+        truncado: false,
+      });
+    },
+    relatorio_fiado_quitar: guarda(async (contaId) => {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      const n = Number(contaId);
+      if (!Number.isInteger(n) || String(contaId).trim() === "") return fail("INVALID_INPUT", "Selecione uma conta.");
+      const f = fiadosMock.find((x) => x.id === n);
+      if (!f) return fail("INVALID_INPUT", "Conta não encontrada.");
+      if (f.status === "Pago") return fail("INVALID_INPUT", "Esta conta já consta como paga.");
+      f.status = "Pago";
+      avisar("fiados", "quitado");
+      return ok({ mensagem: "Conta quitada!", conta_id: n });
+    }),
+    relatorio_fiado_cobranca: guarda(async (contaId, telefone = "") => {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      const f = fiadosMock.find((x) => x.id === Number(contaId));
+      if (!f) return fail("INVALID_INPUT", "Conta não encontrada.");
+      if (f.status === "Pago") return fail("INVALID_INPUT", "Esta conta já consta como paga.");
+      const dig = String(telefone || f.telefone || "").replace(/\D/g, "");
+      if (!dig) return fail("INVALID_INPUT", `Cliente '${f.cliente}' não possui telefone cadastrado.\nDigite o WhatsApp com DDD (ex: 11999999999):`);
+      if (dig.length < 8) return fail("INVALID_INPUT", "Número de telefone inválido ou incompleto.");
+      const pix = "00020126360014BR.GOV.BCB.PIX0114pix@loja.com5204000053039865406" + dinheiro(f.valor).replace(".", "") + "5802BR5909Loja Mock6006BRASIL6304ABCD";
+      return ok({
+        conta_id: f.id, cliente: f.cliente, telefone: dig, telefone_whatsapp: dig.startsWith("55") || dig.length > 11 ? dig : `55${dig}`, valor: dinheiro(f.valor),
+        mensagem: `Olá, *${f.cliente}*! Tudo bem?\n\nPassando para lembrar do lançamento em aberto na *Loja Mock*:\n• *Referência:* Conta #${f.id}\n• *Vencimento:* ${f.vencimento}\n• *Valor:* R$ ${dinheiro(f.valor)}\n\n💠 *Chave PIX:* pix@loja.com\n📋 *PIX Copia e Cola:*\n${pix}\n\nMuito obrigado!`,
+        payload_pix: pix, origem_pix: "chave_estatica",
+      });
+    }),
+    async relatorio_historico(periodo = "Histórico Completo", tipo = "Tudo") {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      if (!["Histórico Completo", "Hoje", "Últimos 7 dias", "Últimos 30 dias"].includes(periodo)) return fail("INVALID_INPUT", "Período inválido.");
+      if (!["Tudo", "Venda", "Estoque", "Financeiro", "Sistema"].includes(tipo)) return fail("INVALID_INPUT", "Tipo inválido.");
+      const termos = { Venda: ["venda", "saída"], Estoque: ["produto", "estoque", "kit"], Financeiro: ["gasto", "saldo", "pagamento"], Sistema: ["login", "config"] }[tipo];
+      const itens = historicoMock.filter((r) => !termos || termos.some((t) => r.acao.toLowerCase().includes(t)));
+      return ok({ periodo, tipo, total: itens.length, truncado: false, itens });
+    },
+    relatorio_historico_exportar: guarda(async (pastaId, periodo = "Histórico Completo", tipo = "Tudo") => {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      if (!ID_ARQUIVO.test(String(pastaId || ""))) return fail("PERMISSION_DENIED", "Seleção de arquivo inválida. Escolha o arquivo pelo seletor do aplicativo.");
+      return ok({ arquivo: `historico_${hoje.replaceAll("-", "")}_101500.csv`, linhas: historicoMock.length, mensagem: "Relatório exportado!" });
+    }),
+    relatorio_pacote_contador: guarda(async (pastaId, competencia = "") => {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      if (!ID_ARQUIVO.test(String(pastaId || ""))) return fail("PERMISSION_DENIED", "Seleção de arquivo inválida. Escolha o arquivo pelo seletor do aplicativo.");
+      const comp = String(competencia || "").trim() || hoje.slice(0, 7);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(comp)) return fail("INVALID_INPUT", "Competência inválida. Use AAAA-MM (ex: 2026-03).");
+      return ok({ arquivo: `pacote_contador_${comp}.zip`, competencia: comp, qtd_vendas: 35, qtd_entradas: 4, qtd_gastos: 9, qtd_xmls: 2, mensagem: "Arquivo ZIP gerado com sucesso." });
+    }),
+    async relatorio_fechamentos(periodo = "30") {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      const per = String(periodo === "" || periodo == null ? "30" : periodo).trim();
+      if (!["30", "90", "365", "todos"].includes(per)) return fail("INVALID_INPUT", "Período inválido (30, 90, 365 ou todos).");
+      const fmt = (c) => ({ ...c, ...Object.fromEntries(["valor_abertura", "total_vendas", "total_dinheiro", "total_pix", "total_cartao", "total_fiado", "total_sangrias", "total_suprimentos", "esperado", "informado", "diferenca"].map((k) => [k, dinheiro(c[k])])), divergente: Number(c.diferenca) !== 0 });
+      const itens = fechamentosMock.map(fmt);
+      return ok({
+        periodo: per, itens, truncado: false,
+        total_vendas: dinheiro(fechamentosMock.reduce((s, c) => s + c.total_vendas, 0)),
+        total_diferenca: dinheiro(fechamentosMock.reduce((s, c) => s + c.diferenca, 0)),
+        qtd_divergentes: fechamentosMock.filter((c) => c.diferenca !== 0).length,
+      });
+    },
+    relatorio_fechamento_pdf: guarda(async (caixaId, pastaId) => {
+      const err = guardarSimulado("ver_relatorio"); if (err) return err;
+      if (!ID_ARQUIVO.test(String(pastaId || ""))) return fail("PERMISSION_DENIED", "Seleção de arquivo inválida. Escolha o arquivo pelo seletor do aplicativo.");
+      const n = Number(caixaId);
+      if (!Number.isInteger(n) || String(caixaId).trim() === "") return fail("INVALID_INPUT", "Selecione um fechamento.");
+      if (!fechamentosMock.some((c) => c.id === n)) return fail("INVALID_INPUT", "Fechamento não encontrado.");
+      return ok({ arquivo: `fechamento_caixa_${n}_${hoje.replaceAll("-", "")}_101500.pdf`, caixa_id: n, mensagem: "Relatório de fechamento gerado!" });
+    }),
+
+    // Cancelamento de venda: método do PDV (congelado). Só entra no preview se o mock-bridge ainda não o definir.
+    ...(window.pywebview?.api?.pdv_cancelar_venda
+      ? {}
+      : {
+          pdv_cancelar_venda: guarda(async (transacaoId, motivo, grantId = null) => {
+            const err = guardarSimulado("vender"); if (err) return err;
+            const tx = String(transacaoId || "").trim();
+            if (!tx) return fail("INVALID_INPUT", "Informe o código da transação.");
+            if (!String(motivo || "").trim()) return fail("INVALID_INPUT", "Informe o motivo do cancelamento.");
+            if (!grantId) return fail("PERMISSION_DENIED", "Autorização de supervisor obrigatória.");
+            const linhas = vendasMock.filter((v) => v.transacao_id === tx);
+            if (!linhas.length) return fail("INVALID_INPUT", "Venda não encontrada.");
+            linhas.forEach((v) => { v.status = "Cancelada"; });
+            return ok({ cancelada: true, transacao_id: tx });
+          }),
+        }),
   };
 }
