@@ -265,6 +265,17 @@ export async function escolherArquivo(tipos) {
   return res.data || null;
 }
 
+/** Modal "Cálculo Realizado" da precificação (preço, custo base e fórmula, como o legado). */
+export function mostrarCalculo(d) {
+  return modal({
+    titulo: "Cálculo Realizado",
+    largura: "480px",
+    corpo: h("div", { class: "stack" },
+      h("p", { class: "tabular-nums", id: "pg-calculo-preco" }, `Preço Sugerido: R$ ${fmtNum(d.preco_sugerido)}`),
+      h("pre", { class: "pg-catalogo-detalhes", id: "pg-calculo-detalhes" }, `Custo Base: R$ ${fmtNum(d.custo_base)}\nFórmula: ${d.detalhes}`)),
+  });
+}
+
 /** Lê o <input> de dinheiro como texto decimal; null se inválido; "" se vazio. */
 export function lerDinheiro(input) {
   return normalizarParaDecimalString(input.value);

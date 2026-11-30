@@ -27,6 +27,36 @@ def test_permissoes(bridge, isolated_db):
     fail(bridge.tarefa_remover(1), "PERMISSION_DENIED")
 
 
+def test_miniaturas_so_da_loja_e_so_da_pasta_de_imagens(bridge, isolated_db, tmp_path):
+    import base64
+    import io
+
+    from PIL import Image
+
+    pasta = tmp_path / "product_images"
+    pasta.mkdir(exist_ok=True)
+    Image.new("RGB", (300, 200), "red").save(pasta / "a.png")
+    (pasta / "ruim.png").write_bytes(b"nao e imagem")
+    Image.new("RGB", (10, 10), "blue").save(tmp_path / "fora_real.png")
+    login_perfil(bridge, isolated_db, "gerente")
+    a = inserir_produto(isolated_db, nome="Com foto", imagem="a.png")
+    b = inserir_produto(isolated_db, nome="Foto quebrada", imagem="ruim.png")
+    c = inserir_produto(isolated_db, nome="Sem foto")
+    d = inserir_produto(isolated_db, nome="Traversal", imagem="../fora_real.png")
+    e = inserir_produto(isolated_db, nome="Alheio", imagem="a.png", loja_id=criar_loja(isolated_db))
+    r = ok(bridge.produto_miniaturas([a, b, c, d, e, "x", True]))["miniaturas"]
+    assert set(r) == {str(a)} and r[str(a)].startswith("data:image/png;base64,")
+    img = Image.open(io.BytesIO(base64.b64decode(r[str(a)].split(",", 1)[1])))
+    assert max(img.size) <= 80
+    fail(bridge.produto_miniaturas("1"), "INVALID_INPUT")
+
+
+def test_miniaturas_exige_permissao(bridge, isolated_db):
+    fail(bridge.produto_miniaturas([1]), "NOT_AUTHENTICATED")
+    login_perfil(bridge, isolated_db, "vendedor")  # sem "editar"
+    fail(bridge.produto_miniaturas([1]), "PERMISSION_DENIED")
+
+
 def test_listar_com_filtros_e_contador(bridge, isolated_db):
     login_perfil(bridge, isolated_db, "gerente")
     inserir_produto(isolated_db, nome="Zeta", categoria="Material")

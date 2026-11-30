@@ -1,5 +1,5 @@
 // Tela LISTA (topbar, chave "t:lista"): abas Produtos e Tarefas. A aba Gastos fica para depois (D3).
-import { h, clear, toast, call, on, cabecalho, abas, campo, entrada, dinheiro, selecao, alerta, mostrar, msgErro, vazio, debounce, fmtNum, fmtQtd, icone, lerDinheiro, escolherArquivo, modal, confirmar, fecharModais } from "./ui.js";
+import { h, clear, toast, call, on, cabecalho, abas, campo, entrada, dinheiro, selecao, alerta, mostrar, msgErro, vazio, debounce, fmtNum, fmtQtd, icone, lerDinheiro, escolherArquivo, modal, confirmar, fecharModais, mostrarCalculo } from "./ui.js";
 import { abrirQrProduto } from "./imagens_qr.js";
 
 const STATUS = ["Todos", "Pendente", "Em Progresso", "Concluído"];
@@ -70,6 +70,20 @@ async function carregar() {
   contador.textContent = total === 1 ? "1 item" : `${total} itens`;
   if (!itens.length) return corpo.append(vazio(est.busca || est.filtro ? "Nenhum resultado para a busca." : "Nenhum item cadastrado."));
   corpo.append(produto ? tabelaProdutos(itens) : tabelaTarefas(itens));
+  if (produto) carregarMiniaturas(itens, corpo);
+}
+
+// Miniatura 40x40: a ponte devolve data: URL pequena (a CSP só permite img-src 'self' data: blob:).
+async function carregarMiniaturas(itens, corpo) {
+  const ids = itens.filter((p) => p.imagem).map((p) => p.id);
+  if (!ids.length) return;
+  const res = await call("produto_miniaturas", ids);
+  if (!res.ok || !est?.ui || !corpo.isConnected) return;
+  for (const [id, url] of Object.entries(res.data.miniaturas || {})) {
+    const caixa = corpo.querySelector(`[data-thumb="${CSS.escape(id)}"]`);
+    if (!caixa) continue;
+    caixa.replaceChildren(h("img", { src: url, width: "40", height: "40", alt: "", loading: "lazy" }));
+  }
 }
 
 function acoesLinha(editar, remover, rotulo, qr = null) {
@@ -84,6 +98,7 @@ function tabelaProdutos(itens) {
     const q = Number(p.quantidade);
     const nivel = q <= 0 ? "critico" : q < 5 ? "baixo" : "ok";
     return h("tr", { dataset: { prodId: String(p.id) } },
+      h("td", { class: "pg-catalogo-col-thumb" }, h("span", { class: "pg-catalogo-thumb", dataset: { thumb: String(p.id) }, "aria-hidden": "true" }, icone("imagem", 18))),
       h("td", {}, h("strong", {}, p.nome), p.codigo_barras ? h("div", { class: "page-sub tabular-nums" }, p.codigo_barras) : null),
       h("td", {}, p.categoria || "—"),
       h("td", { class: "num" }, h("span", { class: `pg-catalogo-qtd pg-catalogo-qtd-${nivel}` }, fmtQtd(p.quantidade))),
@@ -91,7 +106,7 @@ function tabelaProdutos(itens) {
       h("td", {}, acoesLinha(() => editarProduto(p), () => removerItem("produto", p.id, "Remover este produto?", p.nome), p.nome, () => abrirQrProduto(p))));
   });
   return h("div", { class: "table-wrap" }, h("table", { class: "data-table", "aria-label": "Produtos" },
-    h("thead", {}, h("tr", {}, ["Produto", "Categoria", "Estoque", "Preço", "Ações"].map((t, i) => h("th", { scope: "col", class: i === 2 || i === 3 ? "num" : "" }, t)))), h("tbody", {}, linhas)));
+    h("thead", {}, h("tr", {}, ["", "Produto", "Categoria", "Estoque", "Preço", "Ações"].map((t, i) => h("th", { scope: "col", class: i === 3 || i === 4 || i === 5 ? "num" : "" }, i === 0 ? h("span", { class: "sr-only" }, "Imagem") : t)))), h("tbody", {}, linhas)));
 }
 
 function tabelaTarefas(itens) {
@@ -101,7 +116,7 @@ function tabelaTarefas(itens) {
     h("td", {}, h("span", { class: `badge ${t.status === "Concluído" ? "badge-success" : t.status === "Em Progresso" ? "badge-warning" : ""}` }, t.status)),
     h("td", {}, acoesLinha(() => editarTarefa(t), () => removerItem("tarefa", t.id, "Remover esta tarefa?", t.tarefa), t.tarefa))));
   return h("div", { class: "table-wrap" }, h("table", { class: "data-table", "aria-label": "Tarefas" },
-    h("thead", {}, h("tr", {}, ["Tarefa", "Prioridade", "Status", "Ações"].map((t) => h("th", { scope: "col" }, t)))), h("tbody", {}, linhas)));
+    h("thead", {}, h("tr", {}, ["Tarefa", "Prioridade", "Status", "Ações"].map((t, i) => h("th", { scope: "col", class: i === 3 ? "num" : "" }, t)))), h("tbody", {}, linhas)));
 }
 
 async function removerItem(tipo, id, pergunta, nome) {
@@ -159,7 +174,7 @@ function editarProduto(p) {
     if (!r.ok) return mostrar(erro, msgErro(r));
     f.venda.value = fmtNum(r.data.preco_sugerido);
     f.venda.dispatchEvent(new Event("input"));
-    toast(`Preço sugerido: R$ ${fmtNum(r.data.preco_sugerido)}`, "info");
+    mostrarCalculo(r.data);
   });
   const btnSalvar = h("button", { class: "btn btn-primary", type: "submit", id: "pg-ed-salvar" }, "Salvar alterações");
   const form = h("form", { class: "stack", novalidate: true },

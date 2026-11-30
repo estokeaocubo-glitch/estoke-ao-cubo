@@ -61,7 +61,7 @@ function criarBase(ctx) {
   const categorias = ["Material", "Produto Pronto", "Insumo", "Outro"];
   const subcats = { Material: { Malha: { tamanhos: ["P", "M", "G"], subsub: ["Lisa", "Estampada"] } } };
   const produtos = [
-    { id: 1, nome: "Camiseta Básica", quantidade: 24, preco: 49.9, preco_compra: 22, categoria: "Produto Pronto", subcategoria: "", codigo_barras: "7891000100103", estoque_minimo: 5, imagem: "", lote_serie: "", tipo_produto: "produto", unidade_medida: "un", horas_trabalho: 0, valor_hora: 0, margem_lucro: 0.3 },
+    { id: 1, nome: "Camiseta Básica", quantidade: 24, preco: 49.9, preco_compra: 22, categoria: "Produto Pronto", subcategoria: "", codigo_barras: "7891000100103", estoque_minimo: 5, imagem: "camiseta.png", lote_serie: "", tipo_produto: "produto", unidade_medida: "un", horas_trabalho: 0, valor_hora: 0, margem_lucro: 0.3 },
     { id: 2, nome: "Tecido Malha 1m", quantidade: 3, preco: 18, preco_compra: 9, categoria: "Material", subcategoria: "Malha", codigo_barras: "", estoque_minimo: 5, imagem: "", lote_serie: "L-2026", tipo_produto: "produto", unidade_medida: "m", horas_trabalho: 0, valor_hora: 0, margem_lucro: 0.2 },
     { id: 3, nome: "Linha Preta", quantidade: 0, preco: 4.5, preco_compra: 2, categoria: "Insumo", subcategoria: "", codigo_barras: "7891000200205", estoque_minimo: 10, imagem: "", lote_serie: "", tipo_produto: "insumo", unidade_medida: "un", horas_trabalho: 0, valor_hora: 0, margem_lucro: 0.2 },
     { id: 4, nome: "Caneca Personalizada", quantidade: 12, preco: 35, preco_compra: 14, categoria: "Produto Pronto", subcategoria: "", codigo_barras: "7891000300307", estoque_minimo: 4, imagem: "", lote_serie: "", tipo_produto: "produto", unidade_medida: "un", horas_trabalho: 1, valor_hora: 20, margem_lucro: 0.3 },
@@ -83,6 +83,25 @@ function secaoProdutos(b) {
     casa_construcao: ["unidade"], pet_shop_agro: ["unidade"], farmacia_suplementos: ["unidade"],
     loja_roupa: ["tamanhos_pmgg", "variacoes"], moda_customizacao: ["tamanhos_pmgg", "variacoes"],
   };
+  const unidadesNicho = {
+    casa_construcao: ["un", "m", "kg", "g", "L", "mL", "barra", "rolo", "pacote", "saco"],
+    pet_shop_agro: ["un", "kg", "g", "saco (15kg)", "saco (20kg)", "frasco", "dose", "pacote"],
+    farmacia_suplementos: ["un", "cx", "frasco", "blister", "pote", "g", "kg", "dose"],
+  };
+  // Miniatura de exemplo (PNG gerado em canvas, como data URL; a CSP do app permite img-src data:)
+  const miniatura = (() => {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 80;
+    const g = cv.getContext("2d");
+    g.fillStyle = "#5b8def";
+    g.fillRect(0, 0, 80, 80);
+    g.fillStyle = "#ffffff";
+    g.beginPath();
+    g.arc(40, 34, 14, 0, Math.PI * 2);
+    g.fill();
+    g.fillRect(18, 52, 44, 14);
+    return cv.toDataURL("image/png");
+  })();
   const tarefas = [
     { id: 1, area_local: "Estoque", tarefa: "Repor Linha Preta (atual: 0, mín: 10)", prioridade: "Alta", status: "Pendente" },
     { id: 2, area_local: "Loja", tarefa: "Organizar vitrine", prioridade: "Média", status: "Em Progresso" },
@@ -156,7 +175,7 @@ function secaoProdutos(b) {
     const q = inteiro(quantidade || 0);
     const lucro = Math.round((p - c) * 100) / 100;
     const margem = p > 0 ? ((p - c) / p) * 100 : 0;
-    return { texto: `Lucro unit: R$ ${lucro.toFixed(2)} (${margem.toFixed(1)}%)  |  Total estoque: R$ ${(lucro * q).toFixed(2)}`, sem_custo: false, lucro: lucro.toFixed(2), margem_pct: margem.toFixed(1), markup_pct: (((p - c) / c) * 100).toFixed(1) };
+    return { texto: `Lucro unit: R$ ${lucro.toFixed(2)} (${margem.toFixed(1)}%)  |  Markup: ${(((p - c) / c) * 100).toFixed(1)}%  |  Total estoque: R$ ${(lucro * q).toFixed(2)}`, sem_custo: false, lucro: lucro.toFixed(2), margem_pct: margem.toFixed(1), markup_pct: (((p - c) / c) * 100).toFixed(1) };
   }
 
   function sugerirPreco(d) {
@@ -165,11 +184,11 @@ function secaoProdutos(b) {
       const custo = textoDecimal(d.custo_material, "custo");
       const horas = textoDecimal(d.horas_trabalho, "horas");
       const vh = textoDecimal(d.valor_hora, "valor_hora");
-      const margem = Number(String(d.margem_pct || "30").replace(",", ".")) / 100;
+      const margem = Number(String(d.margem_pct || "20").replace(",", ".")) / 100;
       const risco = Number(String(d.risco_pct || "0").replace(",", ".")) / 100;
       if (!Number.isFinite(margem) || !Number.isFinite(risco)) throw new Error("x");
       const base = custo + horas * vh;
-      return { preco_sugerido: s2((base * (1 + risco)) / Math.max(0.01, 1 - margem)), detalhes: `Custo base: R$ ${s2(base)}\nRisco: ${(risco * 100).toFixed(0)}%\nMargem: ${(margem * 100).toFixed(0)}%` };
+      return { preco_sugerido: s2((base * (1 + risco)) / Math.max(0.01, 1 - margem)), custo_base: s2(base), detalhes: `Base: ${base.toFixed(2)} / (1 - ${(margem + risco).toFixed(2)}) * 1.00` };
     } catch {
       throw new Error("Verifique se todos os campos numéricos estão preenchidos corretamente.");
     }
@@ -194,7 +213,7 @@ function secaoProdutos(b) {
 
   return {
     produto_opcoes_cadastro: proteger("adicionar", () => ({
-      nicho: ctx.previewCfg.nicho, categorias: [...categorias], unidades: ["un", "kg", "g", "L", "ml", "m", "cx", "pct"], tipos_produto: ["produto", "insumo"],
+      nicho: ctx.previewCfg.nicho, categorias: [...categorias], unidades: [...(unidadesNicho[ctx.previewCfg.nicho] || ["un", "kg", "g", "L", "mL"])], tipos_produto: ["produto", "insumo"],
       campos_extras: [...(nichoExtras[ctx.previewCfg.nicho] || [])], estoque_minimo_padrao: 5,
     })),
     produto_subcategorias: proteger("adicionar", (cat) => ({ subcategorias: Object.keys(subcats[txt(cat)] || {}) })),
@@ -207,14 +226,23 @@ function secaoProdutos(b) {
     produto_adicionar_estoque: proteger("adicionar", (id, qtd) => {
       const p = achar(id);
       let q;
-      try { q = inteiro(qtd, 1); } catch { throw new Error("Informe uma quantidade válida maior que zero."); }
+      try { q = inteiro(qtd, 1); } catch { throw new Error("Informe uma quantidade válida."); }
       p.quantidade += q;
       mudou("produto", "estoque");
-      return { mensagem: `Estoque atualizado: +${q} em '${p.nome}'.`, quantidade: p.quantidade };
+      return { mensagem: `+${q} unidades adicionadas a '${p.nome}'!\nNovo estoque: ${p.quantidade}`, quantidade: p.quantidade };
     }),
     produto_calcular_margem: proteger("adicionar", (c, p, q) => calcularMargem(c, p, q)),
     produto_sugerir_preco: proteger("adicionar", (d) => sugerirPreco(d)),
     produto_listar: proteger("editar", (f) => listarProdutos(f || {})),
+    produto_miniaturas: proteger("editar", (ids) => {
+      if (!Array.isArray(ids)) throw new Error("Parâmetro 'ids' inválido.");
+      const saida = {};
+      for (const id of ids) {
+        const p = produtos.find((x) => x.id === Number(id));
+        if (p && p.imagem) saida[String(p.id)] = miniatura;
+      }
+      return { miniaturas: saida };
+    }),
     produto_atualizar: proteger("editar", (id, dados) => atualizarProduto(id, dados)),
     produto_remover: proteger("remover", (id) => {
       produtos.splice(produtos.indexOf(achar(id)), 1);

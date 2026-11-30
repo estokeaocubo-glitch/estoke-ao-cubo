@@ -237,3 +237,28 @@
   background: white;
   border-radius: 8px;
 }
+
+/* Miniatura 40x40 do produto na LISTA */
+.pg-catalogo-col-thumb {
+  width: 56px;
+}
+
+.pg-catalogo-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: var(--surface-nested);
+  border: var(--border);
+  color: var(--text-2);
+  overflow: hidden;
+}
+
+.pg-catalogo-thumb img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  display: block;
+}
