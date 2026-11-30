@@ -273,8 +273,8 @@ class TestOnda3SchedulerAndUpdater:
 
         manifest = sign_manifest(
             {
-                "version": "4.7.0",
-                "url": "https://cdn.estoke.dev/EstokeAoCubo-Setup-4.7.0.exe",
+                "version": "5.1.0",
+                "url": "https://cdn.estoke.dev/EstokeAoCubo-Setup-5.1.0.exe",
                 "sha256": "a" * 64,
                 "notes": "Onda 3",
             },
@@ -290,7 +290,7 @@ class TestOnda3SchedulerAndUpdater:
         assert ok_t is False
 
         # HTTP sem TLS deve ser rejeitado mesmo assinado
-        http_m = sign_manifest({"version": "4.7.0", "url": "http://inseguro/setup.exe", "sha256": "a" * 64}, priv)
+        http_m = sign_manifest({"version": "5.1.0", "url": "http://inseguro/setup.exe", "sha256": "a" * 64}, priv)
         ok_h, _ = verify_manifest_signature(http_m, public_key=pub)
         assert ok_h is False
 
