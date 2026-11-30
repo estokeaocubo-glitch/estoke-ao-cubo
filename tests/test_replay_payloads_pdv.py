@@ -427,7 +427,13 @@ def test_04_estorno_pendente_fallback_intent_id_outbox_e_alerta(env_r1):
         itens_out = [i for i in outbox.listar_itens(limit=20) if i["tipo"] == "mp_estorno_pendente"]
         assert len(itens_out) == 1
 
-        ev_pend = [p for n, p in win.eventos if n == "tef_estorno_pendente"]
+        # O EventDispatcher entrega os eventos por uma thread própria: espera a entrega em vez de ler na hora
+        limite = time.monotonic() + 3.0
+        ev_pend = []
+        while not ev_pend and time.monotonic() < limite:
+            ev_pend = [p for n, p in list(win.eventos) if n == "tef_estorno_pendente"]
+            if not ev_pend:
+                time.sleep(0.02)
         assert ev_pend and "Estorno pendente" in ev_pend[0]["mensagem"]
 
         alertas = _ok(bridge.get_alertas())
