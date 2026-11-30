@@ -283,3 +283,14 @@ class FachadaCatalogoMixin:
     @requer_permissao("adicionar")
     def importar_nfe_confirmar(self, arquivo_id: Any, dados: Any = None) -> Any:
         return self._cat().importar_nfe_confirmar(arquivo_id, dados)
+
+    # -- imagens em lote (ADICIONAR) --
+    @safe_call
+    @requer_permissao("adicionar")
+    def imagens_lote_analisar(self, pasta_id: Any) -> Any:
+        return self._cat().imagens_lote_analisar(pasta_id)
+
+    @safe_call
+    @requer_permissao("adicionar")
+    def imagens_lote_confirmar(self, pasta_id: Any) -> Any:
+        return self._cat().imagens_lote_confirmar(pasta_id)

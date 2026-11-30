@@ -27,6 +27,8 @@ TIPOS_PRODUTO = ("produto", "insumo")
 PRIORIDADES = ("Baixa", "Média", "Alta")
 STATUS_TAREFA = ("Pendente", "Em Progresso", "Concluído")
 EXTENSOES_IMAGEM = (".png", ".jpg", ".jpeg", ".webp")
+LIMITE_IMAGENS_LOTE = 500
+TAMANHO_MAX_IMAGEM = 10 * 1024 * 1024  # 10 MB por imagem no lote
 
 # Campos extras do cadastro por nicho (espelha as seções condicionais do diálogo legado).
 CAMPOS_NICHO: dict[str, tuple[str, ...]] = {
@@ -500,3 +502,117 @@ class ProdutoService:
             raise ValueError("Categoria não encontrada.")
         if subcategoria and subcategoria not in cad.listar_subcategorias(categoria, tipo):
             raise ValueError("Subcategoria não encontrada.")
+
+    # ------------------------------------------------- imagens em lote (importador legado)
+    @staticmethod
+    def _assinatura_ok(caminho: str, ext: str) -> bool:
+        """Confere o cabeçalho do arquivo (não basta a extensão) para PNG/JPEG/WEBP."""
+        try:
+            with open(caminho, "rb") as f:
+                cab = f.read(12)
+        except OSError:
+            return False
+        if ext == ".png":
+            return cab.startswith(b"\x89PNG\r\n\x1a\n")
+        if ext in (".jpg", ".jpeg"):
+            return cab.startswith(b"\xff\xd8\xff")
+        return cab[:4] == b"RIFF" and cab[8:12] == b"WEBP"
+
+    def _casar_imagens(self, pasta: str, loja_id: int) -> list[dict[str, Any]]:
+        """Lê a pasta e associa cada imagem a um produto da loja (código de barras > nome exato > nome parcial)."""
+        if not pasta or not os.path.isdir(pasta):
+            raise ValueError("Pasta inválida. Escolha a pasta de novo.")
+        produtos = self._linhas(
+            "SELECT id, nome, COALESCE(codigo_barras, '') AS codigo_barras, COALESCE(imagem, '') AS imagem FROM produtos"
+            " WHERE (loja_id = ? OR loja_id IS NULL) ORDER BY id",
+            (int(loja_id),),
+        )
+        if not produtos:
+            raise ValueError("Não há produtos cadastrados no sistema para associar.")
+        try:
+            with os.scandir(pasta) as it:
+                achados = sorted(
+                    (e for e in it if e.is_file(follow_symlinks=False) and e.name.lower().endswith(EXTENSOES_IMAGEM)),
+                    key=lambda e: e.name.casefold(),
+                )
+        except OSError:
+            raise ValueError("Não foi possível ler a pasta escolhida.") from None
+        if len(achados) > LIMITE_IMAGENS_LOTE:
+            raise ValueError(f"A pasta tem mais de {LIMITE_IMAGENS_LOTE} imagens. Separe em lotes menores.")
+        itens: list[dict[str, Any]] = []
+        for e in achados:
+            ext = os.path.splitext(e.name)[1].lower()
+            item = {"arquivo": e.name, "produto_id": None, "produto_nome": "", "tipo_match": "", "status": "Não Correspondido", "motivo": "", "caminho": e.path}
+            try:
+                tamanho = e.stat(follow_symlinks=False).st_size
+            except OSError:
+                tamanho = -1
+            if tamanho < 0 or tamanho > TAMANHO_MAX_IMAGEM:
+                itens.append({**item, "status": "Ignorado", "motivo": "Arquivo maior que 10 MB."})
+                continue
+            if not self._assinatura_ok(e.path, ext):
+                itens.append({**item, "status": "Ignorado", "motivo": "O arquivo não é uma imagem válida."})
+                continue
+            nome = os.path.splitext(e.name)[0].strip()
+            tipo = ""
+            alvo = next((p for p in produtos if p["codigo_barras"].strip() == nome), None)
+            if alvo is not None:
+                tipo = "Código de Barras"
+            else:
+                alvo = next((p for p in produtos if (p["nome"] or "").strip().lower() == nome.lower()), None)
+                if alvo is not None:
+                    tipo = "Nome Exato"
+                elif nome:
+                    alvo = next((p for p in produtos if nome.lower() in (p["nome"] or "").lower()), None)
+                    tipo = "Nome Parcial" if alvo is not None else ""
+            if alvo is not None:
+                item.update(produto_id=int(alvo["id"]), produto_nome=alvo["nome"] or "", tipo_match=tipo,
+                            status="Substituir Imagem" if alvo["imagem"] else "Associar")
+            itens.append(item)
+        return itens
+
+    def imagens_lote_analisar(self, pasta: str, loja_id: int) -> dict[str, Any]:
+        """Prévia da associação; não grava nada. Devolve só nomes de arquivo (nunca caminho)."""
+        itens = self._casar_imagens(pasta, loja_id)
+        saida = [{k: v for k, v in i.items() if k != "caminho"} for i in itens]
+        return {
+            "itens": saida, "total": len(saida), "correspondidos": sum(1 for i in saida if i["produto_id"]),
+            "mensagem": "" if saida else "Nenhuma imagem válida encontrada nesta pasta.",
+        }
+
+    def imagens_lote_confirmar(self, pasta: str, loja_id: int) -> dict[str, Any]:
+        """Copia as imagens casadas para ``product_images`` e atualiza ``produtos.imagem`` numa transação."""
+        casados = [i for i in self._casar_imagens(pasta, loja_id) if i["produto_id"]]
+        if not casados:
+            raise ValueError("Nenhuma imagem correspondida a produtos.")
+        por_produto: dict[int, dict[str, Any]] = {}
+        for i in casados:  # duas imagens para o mesmo produto: vale a última (ordem do nome), como no legado
+            por_produto[i["produto_id"]] = i
+        from paths import get_app_data_path
+
+        pasta_imgs = get_app_data_path("product_images")
+        copiados: list[str] = []
+        try:
+            novos: list[tuple[str, int]] = []
+            for pid, i in por_produto.items():
+                nome = self.copiar_imagem(i["caminho"], i["produto_nome"] or "produto")
+                copiados.append(nome)
+                novos.append((nome, pid))
+            with self.db._lock:
+                try:
+                    self.db.conn.executemany("UPDATE produtos SET imagem = ? WHERE id = ?", novos)
+                    self.db.conn.commit()
+                except Exception:
+                    self.db.conn.rollback()
+                    raise
+        except Exception as exc:
+            for nome in copiados:  # desfaz as cópias para não deixar arquivo órfão
+                try:
+                    os.remove(os.path.join(pasta_imgs, nome))
+                except OSError:
+                    pass
+            logger.warning("Falha ao importar imagens em lote: %s", exc)
+            raise ValueError("Erro ao importar imagens. Nada foi alterado.") from None
+        n = len(por_produto)
+        self.db.registrar_alteracao("Importar Imagens Lote", f"{n} imagens associadas aos produtos")
+        return {"associadas": n, "mensagem": f"{n} imagens associadas aos produtos com sucesso!"}

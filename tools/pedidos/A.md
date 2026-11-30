@@ -38,3 +38,9 @@ Métodos novos em `database.py`, migrações ou mudanças em arquivos congelados
 - **O quê:** `listar_sessoes_inventario` não filtra por `inventarios.loja_id` e `registrar_contagem_inventario` resolve o produto por código/nome em qualquer loja.
 - **Stub usado:** `services/inventario_service.py` faz as duas consultas com a loja da sessão (SQL sob `db._lock`); `criar_sessao_inventario` e `aplicar_ajuste_inventario` continuam sendo os do banco.
 - **Proposta:** adicionar `loja_id` opcional nesses dois métodos e trocar o SQL do service por chamadas a eles.
+
+## 7. `Database.importar_imagem_avulsa` não serve para o lote de imagens (sem loja e com colisão de nome)
+
+- **O quê:** o método do legado nomeia o destino com `timestamp` em segundos (duas imagens do mesmo produto na mesma pasta/segundo se sobrescrevem), aceita `.gif`/`.bmp` e não conhece a loja; o lote do legado também fazia `UPDATE produtos` sem filtrar loja e a associação parcial usava regex (`str.contains`) sobre o texto do nome do arquivo.
+- **Stub usado:** `ProdutoService.imagens_lote_*` associa só produtos da loja da sessão (substring literal), valida cabeçalho PNG/JPEG/WEBP, limita 500 arquivos de até 10 MB, copia com `copiar_imagem` (nome com microssegundos) e faz o `UPDATE` em uma transação, desfazendo as cópias se falhar.
+- **Proposta:** quando o integrador congelar `database.py`, aposentar `importar_imagem_avulsa` (ou aceitar `loja_id` e nome único) e apontar o `main.py` legado para o service.

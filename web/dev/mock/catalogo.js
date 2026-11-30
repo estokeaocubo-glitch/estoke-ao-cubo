@@ -785,6 +785,44 @@ function secaoImportar(b) {
   };
 }
 
+// ---------------------------------------------------------------- IMAGENS EM LOTE
+function secaoImagensLote(b) {
+  const { proteger, mudou, produtos, achar } = b;
+  // pasta simulada: nomes que o Python leria (código de barras, nome exato, nome parcial, sem correspondência, inválido)
+  const arquivos = [
+    { arquivo: "7891000100103.png", alvo: "7891000100103" }, { arquivo: "caneca personalizada.jpg", alvo: "caneca personalizada" },
+    { arquivo: "tecido.webp", alvo: "tecido" }, { arquivo: "desconhecido.png", alvo: "desconhecido" }, { arquivo: "corrompido.png", alvo: null },
+  ];
+  const casar = () => {
+    if (!produtos.length) throw new Error("Não há produtos cadastrados no sistema para associar.");
+    return arquivos.map((f) => {
+      const item = { arquivo: f.arquivo, produto_id: null, produto_nome: "", tipo_match: "", status: "Não Correspondido", motivo: "" };
+      if (f.alvo === null) return { ...item, status: "Ignorado", motivo: "O arquivo não é uma imagem válida." };
+      let p = produtos.find((x) => String(x.codigo_barras).trim() === f.alvo);
+      let tipo = "Código de Barras";
+      if (!p) { p = produtos.find((x) => x.nome.trim().toLowerCase() === f.alvo.toLowerCase()); tipo = "Nome Exato"; }
+      if (!p) { p = produtos.find((x) => x.nome.toLowerCase().includes(f.alvo.toLowerCase())); tipo = "Nome Parcial"; }
+      return p ? { ...item, produto_id: p.id, produto_nome: p.nome, tipo_match: tipo, status: p.imagem ? "Substituir Imagem" : "Associar" } : item;
+    });
+  };
+  return {
+    imagens_lote_analisar: proteger("adicionar", (pastaId) => {
+      exigirIdArquivo(pastaId);
+      const itens = casar();
+      return { itens, total: itens.length, correspondidos: itens.filter((i) => i.produto_id).length, mensagem: "" };
+    }),
+    imagens_lote_confirmar: proteger("adicionar", (pastaId) => {
+      exigirIdArquivo(pastaId);
+      const casados = new Map();
+      for (const i of casar().filter((x) => x.produto_id)) casados.set(i.produto_id, i);
+      if (!casados.size) throw new Error("Nenhuma imagem correspondida a produtos.");
+      for (const [pid, i] of casados) achar(pid).imagem = `${i.produto_nome.replace(/[^A-Za-z0-9]/g, "")}_${pid}.png`;
+      mudou("produto", "atualizado");
+      return { associadas: casados.size, mensagem: `${casados.size} imagens associadas aos produtos com sucesso!` };
+    }),
+  };
+}
+
 // @@SECOES@@
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
@@ -799,6 +837,7 @@ export function criarMockCatalogo(ctx) {
     ...secaoCompras(base),
     ...secaoEtiquetas(base),
     ...secaoImportar(base),
+    ...secaoImagensLote(base),
     // @@SPREADS@@
   };
 }

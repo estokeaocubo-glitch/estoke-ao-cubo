@@ -205,3 +205,16 @@ class CatalogoBridge:
         res = self._importacao().importar_nfe(self._caminho(arquivo_id), dados, loja, int(user.get("id") or 0))
         self._emitir("produto", "importado")
         return res
+
+    # --- imagens em lote (ação da tela ADICIONAR) ---
+    def imagens_lote_analisar(self, pasta_id: Any) -> dict:
+        _, loja = self._ctx()
+        pasta = self._root._arquivos().resolver(pasta_id, "pasta")  # só identificador do seletor; caminho cru é recusado
+        return self._produtos().imagens_lote_analisar(pasta, loja)
+
+    def imagens_lote_confirmar(self, pasta_id: Any) -> dict:
+        _, loja = self._ctx()
+        pasta = self._root._arquivos().resolver(pasta_id, "pasta")
+        res = self._produtos().imagens_lote_confirmar(pasta, loja)
+        self._emitir("produto", "atualizado")
+        return res

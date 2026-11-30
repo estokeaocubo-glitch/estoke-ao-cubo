@@ -333,6 +333,20 @@ def _importar_nfe(h, c, base, tema, shot_dir):
     _esperar_texto(h, c, "Produtos vinculados/atualizados")
 
 
+def _imagens_lote(h, c, base, tema, shot_dir):
+    h._navegar(c, _url(base, tema, "/t/adicionar"), "#pg-add-imp-img")
+    _clicar(c, "#pg-add-imp-img")
+    h.wait_selector(c, "#pg-img-procurar")
+    _clicar(c, "#pg-img-procurar")
+    _esperar_texto(h, c, "5 imagem(ns) encontrada(s); 3 com produto correspondente.")
+    _esperar_texto(h, c, "Código de Barras")
+    _esperar_texto(h, c, "O arquivo não é uma imagem válida.")
+    _esperar_texto(h, c, "Associar 3 Imagens")
+    _capturar(h, c, tema, shot_dir, "imagens_lote")
+    _clicar(c, "#pg-img-confirmar")
+    _esperar_texto(h, c, "3 imagens associadas aos produtos com sucesso!")
+
+
 # @@TELAS@@
 
 TELAS = (
@@ -350,6 +364,7 @@ TELAS = (
     ("etiquetas", _etiquetas),
     ("importar_csv", _importar_csv),
     ("importar_nfe", _importar_nfe),
+    ("imagens_lote", _imagens_lote),
     # @@REGISTRO@@
 )
 
