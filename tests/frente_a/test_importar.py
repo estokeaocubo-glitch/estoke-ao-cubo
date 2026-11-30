@@ -111,6 +111,29 @@ def _cenario_nfe(db, loja_id=1):
     return caneta
 
 
+def test_nfe_recusa_doctype_e_entity_antes_do_parse(bridge, isolated_db, tmp_path, monkeypatch):
+    login_perfil(bridge, isolated_db, "gerente")
+    _cenario_nfe(isolated_db)
+    chamado = []
+    monkeypatch.setattr(isolated_db, "parse_nfe_xml", lambda *a, **k: chamado.append(1) or (False, "não deveria parsear"))
+    corpos = {
+        "doctype": XML.replace("<nfeProc", '<!DOCTYPE nfeProc [<!ENTITY x "y">]>\n<nfeProc', 1),
+        "externa": XML.replace("<nfeProc", '<!DOCTYPE a [<!ENTITY e SYSTEM "file:///C:/Windows/win.ini">]>\n<nfeProc', 1),
+        "minusculas": XML.replace("<nfeProc", "<!doctype nfeProc>\n<nfeProc", 1),
+        "so_entity": XML.replace("<nfeProc", '<!ENTITY a "b">\n<nfeProc', 1),
+    }
+    for nome, corpo in corpos.items():
+        arq = _id(bridge, _xml(tmp_path, corpo, nome=f"{nome}.xml"))
+        for chamada in (lambda: bridge.importar_nfe_analisar(arq), lambda: bridge.importar_nfe_confirmar(arq, {})):
+            fail(chamada(), "INVALID_INPUT", "DOCTYPE/ENTITY")
+    # UTF-16 também é barrado (sem depender de ASCII puro)
+    u16 = tmp_path / "u16.xml"
+    u16.write_bytes(corpos["doctype"].encode("utf-16"))
+    fail(bridge.importar_nfe_analisar(_id(bridge, u16)), "INVALID_INPUT", "DOCTYPE/ENTITY")
+    assert chamado == []  # nenhuma recusa chegou ao parse
+    assert linha(isolated_db, "SELECT COUNT(*) FROM nfe_importadas")[0][0] == 0
+
+
 def test_nfe_analisar_vincula_so_na_loja(bridge, isolated_db, tmp_path):
     login_perfil(bridge, isolated_db, "gerente")
     caneta = _cenario_nfe(isolated_db)

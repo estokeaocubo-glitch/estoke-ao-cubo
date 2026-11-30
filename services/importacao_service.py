@@ -39,6 +39,15 @@ def _checar_arquivo(caminho: str, extensoes: tuple[str, ...], limite: int, rotul
         raise ValueError(f"Arquivo muito grande (máximo {limite // (1024 * 1024)} MB).")
 
 
+def _recusar_dtd(caminho: str) -> None:
+    """NF-e legítima nunca traz DTD: recusa ``<!DOCTYPE`` e ``<!ENTITY`` antes de qualquer parse."""
+    with open(caminho, "rb") as arq:
+        bruto = arq.read(LIMITE_BYTES_XML + 1)
+    texto = bruto.replace(b"\x00", b"").lower()  # sem NUL cobre também UTF-16
+    if b"<!doctype" in texto or b"<!entity" in texto:
+        raise ValueError("XML recusado: NF-e com DOCTYPE/ENTITY não é aceita por segurança. Use o XML original da SEFAZ.")
+
+
 def _margem(valor: Any) -> float:
     """Margem em % -> fração. Vazia/inválida volta para 35%, como no legado."""
     try:
@@ -153,6 +162,7 @@ class ImportacaoService:
     def _ler_nfe(self, caminho: str, loja_id: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """Lê o XML e refaz o vínculo sugerido SÓ com produtos da loja (o parse do banco olha todas as lojas)."""
         _checar_arquivo(caminho, (".xml",), LIMITE_BYTES_XML, ".xml de NF-e")
+        _recusar_dtd(caminho)  # antes do parse: bloqueia entidades externas/expansão (XXE, billion laughs)
         ok, dados = self.db.parse_nfe_xml(caminho, margem_padrao=MARGEM_PADRAO)
         if not ok:
             raise ValueError(str(dados))
