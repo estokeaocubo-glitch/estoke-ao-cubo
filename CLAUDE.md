@@ -39,7 +39,14 @@ views/             Telas já modularizadas (pdv_view, financeiro_view, admin_vie
 paths.py           Caminhos de dados/recursos (respeita ESTOKE_DATA_DIR) e get_web_path()
 crash_handler.py   Hooks de exceção + diálogo de erro
 printer.py, barcode_scanner.py, invoice_generator.py, label_generator.py, notifications.py
-tests/             Suíte pytest (pytest.ini: testpaths = tests, pythonpath = .)
+tests/             Suíte pytest (pytest.ini: testpaths = tests, pythonpath = .); tests/frente_{a,b,c}/ do Marco 4
+bridge/            Ponte PyWebView v2: __init__.py (fachada EstokeBridge, teto 874 linhas) herda os mixins
+                   fachada_{comum,catalogo,financeiro,operacao}.py; sub-pontes <=400 linhas e sem SQL
+web/               SPA (CSP estrita: script-src/style-src 'self'); telas por ação em web/js/telas/registro.js,
+                   páginas em web/js/pages/{catalogo,financeiro,operacao}/; preview em web/dev/ (fora do build)
+tools/             harness_smoke.py (CDP; modos caixa, servico, pdv, telas, frentes), prova_exposicao_api.py,
+                   prova_csp_boot.py, analisar_spec.py, manifesto_frentes.json, specs/ (paridade das 33 telas),
+                   pedidos/ (pendências de database.py por frente), git-hooks/ + instalar_hooks.py
 build_local.py     Pipeline único de build/release (APP_VERSION)
 version_info.txt   Metadados PE da versão
 ```
@@ -55,7 +62,7 @@ Use o venv do projeto `C:\dev\EstokeAoCubo\.venv` (Python 3.14, `requirements.tx
 $py = "C:\dev\EstokeAoCubo\.venv\Scripts\python.exe"
 $env:PYTHONUTF8 = "0"
 
-# Testes (baseline atual: 257 passam / 1 falha preexistente em
+# Testes (baseline do Marco 4 em 30/11/2026: ~785 passam / 1 falha preexistente em
 # test_mercadopago_integration::test_01_carregamento_credenciais, que exige token real no .env)
 $env:ESTOKE_DATA_DIR = (New-Item -ItemType Directory -Force "$env:TEMP\estoke_pytest").FullName
 & $py -m pytest -q
@@ -64,10 +71,13 @@ $env:ESTOKE_DATA_DIR = (New-Item -ItemType Directory -Force "$env:TEMP\estoke_py
 $env:ESTOKE_DATA_DIR = (New-Item -ItemType Directory -Force "$env:TEMP\estoke_selftest").FullName
 & $py main.py --self-test
 
-# Smoke test da UI: script em ESTOKE_DATA_DIR temporário, com MP/Focus/impressora mockados
-# (referência: smoke_pdv_lote6.py do agente anterior; ESTOKE_LOAD_DOTENV=0).
-# Padrão do Lote 7: patch de App._show_first_access_screen/_show_login_screen para no-op,
-# messagebox mockado, abrir cada diálogo e destruir as janelas novas.
+# Portão da SPA v2 (Marco 4): replay da ponte real, smoke CDP e provas em runtime
+& $py -m pytest -q tests/test_replay_payloads_pdv.py      # 10/10
+& $py tools/harness_smoke.py --mode pdv                    # sem diff em tests/fixtures/
+& $py tools/harness_smoke.py --mode frentes                # telas das 3 frentes, light/dark 1366x768
+& $py tools/prova_exposicao_api.py                         # métodos dos mixins visíveis no WebView2
+& $py tools/prova_csp_boot.py                              # boot real sem violação de CSP
+& $py tools/analisar_spec.py                               # spec empacota bridge/ e telas, não tools/ nem web/dev
 
 # Build/release (só quando pedido)
 & $py build_local.py
