@@ -162,7 +162,8 @@ function mockAnotacoes(ctx) {
     if (!payload || typeof payload !== "object") return { erro: fail("INVALID_INPUT", "Dados inválidos.") };
     const titulo = String(payload.titulo || "").trim();
     const descricao = String(payload.descricao || "").trim();
-    if (titulo.length < 3 || titulo.length > 100) return { erro: fail("INVALID_INPUT", "O título deve ter entre 3 e 100 caracteres.") };
+    if (titulo.length < 3) return { erro: fail("INVALID_INPUT", "O título deve ter pelo menos 3 caracteres.") };
+    if (titulo.length > 100) return { erro: fail("INVALID_INPUT", "O título deve ter no máximo 100 caracteres.") };
     if (descricao.length < 10) return { erro: fail("INVALID_INPUT", "A descrição deve possuir pelo menos 10 caracteres.") };
     return { titulo, descricao, categoria: String(payload.categoria || "").trim() || "Geral" };
   };
@@ -717,7 +718,10 @@ function mockConfig(ctx) {
       }
       nota.ambiente = ambiente;
       nota.emitir_nfce_automatico = !!payload.emitir_nfce_automatico;
-      for (const k of ["token_api", "csc"]) if (texto(payload[k])) nota.segredos[k] = true; // o valor nunca é guardado nem devolvido
+      for (const k of ["token_api", "csc"]) {
+        if (payload[`limpar_${k}`] === true) nota.segredos[k] = false;
+        else if (texto(payload[k])) nota.segredos[k] = true; // o valor nunca é guardado nem devolvido
+      }
       return ok({ mensagem: "Configuração da nota salva!" });
     },
     async config_nota_logo(arquivo) {
