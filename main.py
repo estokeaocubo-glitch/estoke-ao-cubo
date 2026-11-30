@@ -6,10 +6,12 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 if script_dir not in sys.path:
     sys.path.insert(0, script_dir)
 
-# Interface v2.0 (PyWebView) opt-in via --ui=web; o padrão segue sendo a UI legada (CustomTkinter).
-if __name__ == '__main__' and "--ui=web" in sys.argv[1:] and "--self-test" not in sys.argv[1:]:
-    from app_desktop import main as _main_web
-    sys.exit(_main_web(sys.argv[1:]))
+# Cutover F8a: a UI web (PyWebView) é o padrão; o CustomTkinter só abre com --ui=legacy.
+# --ui=web continua aceito como sinônimo do padrão e --self-test segue no caminho abaixo.
+if __name__ == '__main__':
+    import launcher
+    if launcher.escolher_ui(sys.argv[1:]) == "web":
+        sys.exit(launcher.rodar_web(sys.argv[1:]))
 
 import customtkinter as ctk
 from customtkinter import CTkButton
@@ -8617,6 +8619,20 @@ def run_self_test() -> int:
             __import__(mod_name)
         report["checks"]["imports"] = {"ok": True, "count": len(modulos)}
 
+        # 1b. Caminho web (padrão após o cutover): sem abrir janela
+        import launcher
+        import instancia_unica
+        import app_desktop
+        import bridge as _bridge_pkg
+        index_web = paths.get_web_path("index.html")
+        if not os.path.isfile(index_web):
+            raise FileNotFoundError(f"Frontend web ausente: {index_web}")
+        if launcher.escolher_ui([]) != "web" or launcher.escolher_ui(["--ui=legacy"]) != "legacy":
+            raise RuntimeError("Roteamento de argv do launcher inconsistente.")
+        if not callable(getattr(app_desktop, "main", None)) or not hasattr(_bridge_pkg, "EstokeBridge"):
+            raise RuntimeError("app_desktop.main ou EstokeBridge indisponível.")
+        report["checks"]["web_path"] = {"ok": True, "index": index_web}
+
         # 2. Validar bundle SSL certifi e recursos empacotados
         import certifi
         cacert = certifi.where()
@@ -8684,6 +8700,9 @@ if __name__ == '__main__':
         sys.exit(run_self_test())
 
     import atexit
+    import instancia_unica
+    if not instancia_unica.garantir_instancia_unica():
+        sys.exit(0)  # já havia outra instância aberta: a janela dela foi trazida para frente
     app = App()
     crash_handler.install_crash_handlers(app=app, show_ui=True)
     

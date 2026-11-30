@@ -2,7 +2,7 @@
 """
 Ponto de entrada da Interface v2.0 (PyWebView + frontend web offline).
 
-Uso:  python main.py --ui=web     (o padrão continua sendo a UI legada CustomTkinter)
+Uso:  python main.py             (UI web é o padrão; --ui=web é sinônimo; --ui=legacy abre o CustomTkinter)
 
 - Serve ``web/index.html`` (via ``paths.get_web_path``) pelo servidor HTTP embutido do
   pywebview, somente em 127.0.0.1.

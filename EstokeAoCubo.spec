@@ -53,6 +53,10 @@ binaries = list(_pyzbar_binaries)
 hiddenimports = [
     # === Módulos internos do projeto ===
     "paths",
+    "launcher",
+    "instancia_unica",
+    "app_desktop",
+    "webview",
     "database",
     "migrations",
     "crash_handler",

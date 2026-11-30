@@ -233,10 +233,10 @@ class TestInicializacao:
         assert callable(app_desktop.main)
         assert hasattr(app_desktop, "BackgroundWorkers")
 
-    def test_main_mantem_legado_como_padrao(self):
+    def test_main_usa_web_como_padrao_apos_cutover(self):
         src = (RAIZ / "main.py").read_text(encoding="utf-8")
-        assert '"--ui=web" in sys.argv[1:]' in src
-        assert '"--self-test" not in sys.argv[1:]' in src
+        assert 'launcher.escolher_ui(sys.argv[1:]) == "web"' in src
+        assert "--ui=legacy" in (RAIZ / "launcher.py").read_text(encoding="utf-8")
 
     def test_eventos_entregues_a_janela(self, bridge):
         janela = FakeWindow()
