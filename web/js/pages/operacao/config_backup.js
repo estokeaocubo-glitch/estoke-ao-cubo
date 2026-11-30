@@ -94,7 +94,7 @@ export async function montarBackup(pai, ciclo) {
               if (!r.ok) return mostrarErro(err, r, "Não foi possível restaurar o backup.");
               fechar();
               estado.aviso = r.data.reiniciando ? "Reiniciando…" : r.data.mensagem; // com reinício automático a janela fecha e o app reabre sozinho
-              if (!r.data.reiniciando && ciclo.ativo()) await recarregar();
+              if (ciclo.ativo()) await recarregar(); // redesenha com o aviso (o reinício só começa depois de uma folga)
             });
           },
         },

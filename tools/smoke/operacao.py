@@ -227,7 +227,7 @@ def _config(c, h, port, shot_dir, tema):
     _enviar(c, "#imp-form")
     h.wait_text(c, "Configurações salvas!")
     _foto(c, h, shot_dir, "config", tema)
-    # backup: restaurar exige a 2ª confirmação (digitar RESTAURAR) e só avisa para reabrir
+    # backup: restaurar exige a 2ª confirmação (digitar RESTAURAR); o app reinicia sozinho (F8a)
     _clicar(c, "#cfg-backup")
     h.wait_selector(c, "#bk-lista")
     _clicar(c, "#bk-lista tbody tr .btn-danger")
@@ -235,7 +235,7 @@ def _config(c, h, port, shot_dir, tema):
     h.wait_selector(c, "#bk-palavra")
     _preencher(c, "#bk-palavra", "RESTAURAR")
     _clicar(c, "#bk-restaurar-ok")
-    h.wait_text(c, "abra o Estoke novamente")
+    h.wait_text(c, "Reiniciando…")
     # nota: segredo só como "configurado" e campo para substituir
     _clicar(c, "#cfg-nota")
     h.wait_selector(c, "#nota-form")
