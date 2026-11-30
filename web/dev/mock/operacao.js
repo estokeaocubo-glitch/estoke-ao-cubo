@@ -306,7 +306,10 @@ function menuComEstabelecimento(ctx) {
     if (!res.ok) return res;
     const menu = JSON.parse(JSON.stringify(res.data));
     const sistema = menu.secoes.find((s) => s.titulo === "Sistema & IA");
-    if (sistema) sistema.itens.push({ id: "estabelecimento", texto: "ESTABELECIMENTO", acao: "estabelecimento_manager", permitido: gestor });
+    if (sistema) {
+      sistema.itens.push({ id: "estabelecimento", texto: "ESTABELECIMENTO", acao: "estabelecimento_manager", permitido: gestor });
+      sistema.itens.push({ id: "lojas-usuarios", texto: "LOJAS E USUÁRIOS", acao: "lojas_usuarios_dialog", permitido: gestor });
+    }
     return ctx.ok(menu);
   };
 }
@@ -498,6 +501,121 @@ function mockEstabelecimento(ctx) {
   };
 }
 
+// Validação de senha forte espelhando services/security.validate_password_strength.
+function validarSenhaForte(senha) {
+  if (senha.length < 8) return "A senha deve ter pelo menos 8 caracteres.";
+  if (!/[A-Z]/.test(senha)) return "A senha deve conter pelo menos uma letra maiúscula.";
+  if (!/[a-z]/.test(senha)) return "A senha deve conter pelo menos uma letra minúscula.";
+  if (!/[0-9]/.test(senha)) return "A senha deve conter pelo menos um número.";
+  if (!/[!@#$%^&*(),.?":{}|<>]/.test(senha)) return "A senha deve conter pelo menos um caractere especial.";
+  return "";
+}
+
+function mockLojasUsuarios(ctx) {
+  const { ok, fail, guardarSimulado, previewCfg } = ctx;
+  const guarda = () => guardarSimulado("ver_config");
+  const PERFIS = ["admin", "gerente", "vendedor", "caixa"];
+  const lojas = [
+    { id: 1, nome: "Matriz Centro", endereco: "Av. Brasil, 100", telefone: "(11) 3000-0000", cnpj: "12.345.678/0001-90" },
+    { id: 2, nome: "Filial Zona Sul", endereco: "Rua das Flores, 45", telefone: "", cnpj: "12.345.678/0002-71" },
+  ];
+  const usuarios = [
+    { id: 1, nome: "Brian (Admin)", login: "admincentral", perfil: "admin", ativo: true, loja_id: 1 },
+    { id: 2, nome: "Marina (Gerente)", login: "marina", perfil: "gerente", ativo: true, loja_id: 1 },
+    { id: 3, nome: "Lucas (Vendedor)", login: "lucas", perfil: "vendedor", ativo: true, loja_id: null },
+  ];
+  const euId = () => ({ admin: 1, gerente: 2, vendedor: 3, caixa: 4 })[previewCfg.perfil] || 1;
+  const soAdminMexeEmAdmin = (perfilAlvo) =>
+    perfilAlvo === "admin" && previewCfg.perfil !== "admin" ? fail("PERMISSION_DENIED", "Apenas administradores podem gerenciar usuários administradores.") : null;
+  let proxLoja = 3;
+  let proxUsuario = 4;
+  const texto = (v) => String(v ?? "").trim();
+  return {
+    async loja_listar() {
+      return guarda() || ok({ lojas: lojas.map((l) => ({ ...l })) });
+    },
+    async loja_criar(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (!payload || typeof payload !== "object") return fail("INVALID_INPUT", "Dados inválidos.");
+      if (!texto(payload.nome)) return fail("INVALID_INPUT", "Nome obrigatório.");
+      const l = { id: proxLoja++, nome: texto(payload.nome), endereco: texto(payload.endereco), telefone: texto(payload.telefone), cnpj: texto(payload.cnpj) };
+      lojas.push(l);
+      return ok({ id: l.id, mensagem: "Loja adicionada!" });
+    },
+    async loja_remover(loja) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(loja, "loja", ctx);
+      if (id.erro) return id.erro;
+      const i = lojas.findIndex((l) => l.id === id.valor);
+      if (i < 0) return fail("INVALID_INPUT", "Loja não encontrada.");
+      if (lojas.length <= 1) return fail("INVALID_INPUT", "Não é possível desativar a única loja ativa.");
+      if (id.valor === 1) return fail("INVALID_INPUT", "Esta é a loja ativa da sessão. Troque de loja antes de desativá-la.");
+      lojas.splice(i, 1);
+      return ok({ id: id.valor, mensagem: "Loja desativada." });
+    },
+    async usuario_listar() {
+      const err = guarda();
+      if (err) return err;
+      const nomeLoja = (id) => lojas.find((l) => l.id === id)?.nome || "Todas";
+      return ok({
+        usuarios: usuarios.map((u) => ({ id: u.id, nome: u.nome, login: u.login, perfil: u.perfil, ativo: u.ativo, loja: nomeLoja(u.loja_id) })),
+        perfis: PERFIS,
+        lojas: lojas.map((l) => ({ id: l.id, nome: l.nome })),
+      });
+    },
+    async usuario_criar(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (!payload || typeof payload !== "object") return fail("INVALID_INPUT", "Dados inválidos.");
+      const perfil = texto(payload.perfil).toLowerCase() || "vendedor";
+      if (!PERFIS.includes(perfil)) return fail("INVALID_INPUT", `Perfil inválido: '${payload.perfil}'. Permitidos: ${[...PERFIS].sort().join(", ")}.`);
+      const negado = soAdminMexeEmAdmin(perfil);
+      if (negado) return negado;
+      const loja = payload.loja === null || payload.loja === undefined || payload.loja === "" ? null : inteiro(payload.loja, "loja", ctx);
+      if (loja?.erro) return loja.erro;
+      if (loja && !lojas.some((l) => l.id === loja.valor)) return fail("INVALID_INPUT", "Loja não encontrada ou inativa.");
+      const nome = texto(payload.nome);
+      const login = texto(payload.login);
+      const senha = texto(payload.senha);
+      if (!nome || !login || !senha) return fail("INVALID_INPUT", "Preencha todos os campos.");
+      if (usuarios.some((u) => u.login === login)) return fail("INVALID_INPUT", "Login já existe.");
+      const fraca = validarSenhaForte(senha);
+      if (fraca) return fail("INVALID_INPUT", fraca);
+      usuarios.push({ id: proxUsuario++, nome, login, perfil, ativo: true, loja_id: loja ? loja.valor : null });
+      return ok({ mensagem: "Usuário criado com sucesso." });
+    },
+    async usuario_desativar(usuario) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(usuario, "usuario", ctx);
+      if (id.erro) return id.erro;
+      const u = usuarios.find((x) => x.id === id.valor);
+      if (!u) return fail("INVALID_INPUT", "Usuário não encontrado.");
+      const negado = soAdminMexeEmAdmin(u.perfil);
+      if (negado) return negado;
+      if (u.id === euId()) return fail("PERMISSION_DENIED", "Você não pode remover o próprio usuário.");
+      u.ativo = false;
+      return ok({ id: u.id, mensagem: "Usuário desativado." });
+    },
+    async usuario_alterar_senha(usuario, novaSenha) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(usuario, "usuario", ctx);
+      if (id.erro) return id.erro;
+      const u = usuarios.find((x) => x.id === id.valor);
+      if (!u) return fail("INVALID_INPUT", "Usuário não encontrado.");
+      const negado = soAdminMexeEmAdmin(u.perfil);
+      if (negado) return negado;
+      if (!String(novaSenha ?? "").trim()) return fail("INVALID_INPUT", "Informe a nova senha.");
+      const fraca = validarSenhaForte(String(novaSenha));
+      if (fraca) return fail("INVALID_INPUT", fraca);
+      return ok({ id: u.id, mensagem: "Senha alterada!" });
+    },
+  };
+}
+
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
 export function criarMockOperacao(ctx) {
   const rest = criarEstadoRestaurante();
@@ -506,6 +624,7 @@ export function criarMockOperacao(ctx) {
     ...mockComandas(ctx, rest),
     ...mockCozinha(ctx, rest),
     ...mockEstabelecimento(ctx),
+    ...mockLojasUsuarios(ctx),
     get_sidebar_menu: menuComEstabelecimento(ctx),
     ...mockClientes(ctx),
     ...mockVendedores(ctx),

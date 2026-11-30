@@ -190,3 +190,44 @@ class FachadaOperacaoMixin:
     @requer_permissao("ver_config")
     def estabelecimento_remover(self, tarefa_id: Any) -> dict:
         return self._op_cadastro().estabelecimento_remover(tarefa_id)
+
+    # -- sistema: lojas, usuários e Configurações (chave "ver_config", a mesma do botão CONFIG) --
+    def _op_sistema(self):
+        from bridge.sistema_bridge import SistemaBridge
+
+        return subponte(self, "_sistema_ponte", SistemaBridge)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def loja_listar(self) -> dict:
+        return self._op_sistema().loja_listar()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def loja_criar(self, payload: Any) -> dict:
+        return self._op_sistema().loja_criar(payload)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def loja_remover(self, loja: Any) -> dict:
+        return self._op_sistema().loja_remover(loja)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def usuario_listar(self) -> dict:
+        return self._op_sistema().usuario_listar()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def usuario_criar(self, payload: Any) -> dict:
+        return self._op_sistema().usuario_criar(payload)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def usuario_desativar(self, usuario: Any) -> dict:
+        return self._op_sistema().usuario_desativar(usuario)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def usuario_alterar_senha(self, usuario: Any, nova_senha: Any) -> dict:
+        return self._op_sistema().usuario_alterar_senha(usuario, nova_senha)

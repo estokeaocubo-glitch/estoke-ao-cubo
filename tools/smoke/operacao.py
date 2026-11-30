@@ -179,11 +179,30 @@ def _estabelecimento(c, h, port, shot_dir, tema):
     _foto(c, h, shot_dir, "estabelecimento", tema)
 
 
+# --------------------------------------------------------------------------- lojas e usuários
+def _lojas_usuarios(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/lojas-usuarios", "#lu-form-loja")
+    h.wait_text(c, "Matriz Centro")
+    _preencher(c, "#lu-loja-nome", "Filial Smoke")
+    _enviar(c, "#lu-form-loja")
+    h.wait_text(c, "Filial Smoke")
+    _foto(c, h, shot_dir, "lojas_usuarios", tema)
+    _clicar(c, "#lu-novo")
+    h.wait_selector(c, "#lu-form-usuario")
+    _preencher(c, "#lu-u-nome", "Usuário Smoke")
+    _preencher(c, "#lu-u-login", "smoke_" + tema)
+    _preencher(c, "#lu-u-senha", "Senha@Forte2026")
+    _enviar(c, "#lu-form-usuario")
+    h.wait_text(c, "Usuário Smoke")
+    _esperar(c, "!document.body.innerText.includes('Senha@Forte2026')")  # a senha nunca aparece na tela
+
+
 CENARIOS: list[tuple[str, Callable]] = [
     ("mesas", _mesas),
     ("comandas", _comandas),
     ("cozinha", _cozinha),
     ("estabelecimento", _estabelecimento),
+    ("lojas_usuarios", _lojas_usuarios),
     ("anota_tudo", _anota_tudo),
     ("clientes", _clientes),
     ("vendedores", _vendedores),

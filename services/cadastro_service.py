@@ -556,3 +556,59 @@ class CadastroService:
             if eh_admin_ativo and self._contar_admins_ativos() <= 1:
                 raise PermissionError("Não é possível remover o último administrador ativo.")
         self.db.remover_usuario(uid)
+
+    # ------------------------------------------------------------------
+    # Tela SPA "Lojas e Usuários" (ponte do sistema): regras extras sobre o legado
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _proteger_admin(operador_perfil: Any, perfil_alvo: Any) -> None:
+        """Só administrador mexe em usuário administrador (evita escalada de privilégio por gerente)."""
+        if str(perfil_alvo or "").strip().lower() == "admin" and str(operador_perfil or "").strip().lower() != "admin":
+            raise PermissionError("Apenas administradores podem gerenciar usuários administradores.")
+
+    def criar_usuario_da_tela(self, nome: Any, login: Any, senha: Any, perfil: Any, loja_id: int | None, operador_perfil: Any) -> str:
+        """Cria o usuário; devolve a mensagem do legado ou levanta ValueError com o motivo da recusa."""
+        perfil_ok = self._validar_perfil(perfil or "vendedor")
+        self._proteger_admin(operador_perfil, perfil_ok)
+        if loja_id is not None and int(loja_id) not in {int(l["id"]) for l in self.listar_lojas()}:
+            raise ValueError("Loja não encontrada ou inativa.")
+        ok, msg = self.adicionar_usuario(nome, login, senha, perfil_ok, loja_id)
+        if not ok:
+            raise ValueError(msg)
+        return msg
+
+    def desativar_usuario_da_tela(self, user_id: Any, operador_id: int, operador_perfil: Any) -> None:
+        alvo = self._obter_usuario(int(user_id))
+        if alvo is None:
+            raise ValueError("Usuário não encontrado.")
+        self._proteger_admin(operador_perfil, alvo.get("perfil"))
+        self.remover_usuario(int(user_id), operador_id=operador_id)
+
+    def redefinir_senha_usuario(self, user_id: Any, nova_senha: Any, operador_perfil: Any) -> None:
+        """Troca de senha com a mesma política de senha forte da criação (o legado só exigia 4 caracteres)."""
+        from services.security import validate_password_strength
+
+        alvo = self._obter_usuario(int(user_id))
+        if alvo is None:
+            raise ValueError("Usuário não encontrado.")
+        self._proteger_admin(operador_perfil, alvo.get("perfil"))
+        senha = str(nova_senha or "")
+        if not senha.strip():
+            raise ValueError("Informe a nova senha.")
+        forte, msg = validate_password_strength(senha)
+        if not forte:
+            raise ValueError(msg)
+        self.db.alterar_senha_usuario(int(user_id), senha)
+
+    def desativar_loja_da_tela(self, loja_id: Any, loja_da_sessao: Any) -> None:
+        """Desativa a loja, mas nunca a única ativa nem a que a sessão está usando."""
+        lojas = self.listar_lojas()
+        lid = int(loja_id)
+        if lid not in {int(l["id"]) for l in lojas}:
+            raise ValueError("Loja não encontrada.")
+        if len(lojas) <= 1:
+            raise ValueError("Não é possível desativar a única loja ativa.")
+        if loja_da_sessao is not None and lid == int(loja_da_sessao):
+            raise ValueError("Esta é a loja ativa da sessão. Troque de loja antes de desativá-la.")
+        self.remover_loja(lid)
