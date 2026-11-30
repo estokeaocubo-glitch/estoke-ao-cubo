@@ -1,2 +1,264 @@
 /* Estilos de página da Frente A — catálogo/estoque (Marco 4). Só a frente dona edita.
    Cores, raios e sombras só via tokens de styles/tokens.css; classes prefixadas com .pg-catalogo- */
+
+/* Layout geral */
+.pg-catalogo-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+.pg-catalogo-linha {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.pg-catalogo-linha > .field {
+  flex: 1 1 140px;
+}
+
+.pg-catalogo-grid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.pg-catalogo-muted {
+  color: var(--text-2);
+}
+
+.pg-catalogo-vazio {
+  padding: var(--sp-5) 0;
+  text-align: center;
+}
+
+.pg-catalogo-lucro {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.pg-catalogo-detalhes {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: var(--sp-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-nested);
+  border: var(--border);
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+/* Seletor de produto (lista de escolha única) */
+.pg-catalogo-seletor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--sp-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-nested);
+  border: var(--border);
+}
+
+.pg-catalogo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pg-catalogo-item:hover {
+  background: var(--hover-bg);
+}
+
+.pg-catalogo-item[aria-selected="true"] {
+  background: var(--active-bg);
+  border-color: var(--accent);
+}
+
+.pg-catalogo-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Lista: quantidade, prioridade e ações */
+.pg-catalogo-qtd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pg-catalogo-qtd-critico {
+  color: var(--danger);
+}
+
+.pg-catalogo-qtd-baixo {
+  color: var(--warning);
+}
+
+.pg-catalogo-qtd-ok {
+  color: var(--text-2);
+}
+
+.pg-catalogo-prio {
+  font-weight: 600;
+}
+
+.pg-catalogo-prio-alta {
+  color: var(--danger);
+}
+
+.pg-catalogo-prio-media {
+  color: var(--warning);
+}
+
+.pg-catalogo-prio-baixa {
+  color: var(--text-2);
+}
+
+.pg-catalogo-acoes {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  justify-content: flex-end;
+}
+
+/* Categorias: árvore, chips e linhas de ficha técnica */
+.pg-catalogo-sub {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.pg-catalogo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.pg-catalogo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.pg-catalogo-ficha-linha > select {
+  flex: 1 1 220px;
+}
+
+.pg-catalogo-ficha-qtd {
+  flex: 0 0 100px;
+}
+
+/* Inventário: feedback do bipe e saldo oculto na contagem cega */
+.pg-catalogo-feedback {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: var(--fs-sm);
+  color: var(--success);
+}
+
+.pg-catalogo-feedback-erro {
+  color: var(--danger);
+}
+
+.pg-catalogo-oculto {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* Compras: seletor segmentado da janela de análise */
+.pg-catalogo-seg {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+
+.pg-catalogo-seg > .btn[aria-pressed="true"] {
+  background: var(--active-bg);
+  border-color: var(--accent);
+}
+
+/* Etiquetas e importações: avisos com quebra de linha e listas roláveis */
+.pg-catalogo-preline {
+  white-space: pre-line;
+}
+
+.pg-catalogo-rolagem {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+/* Modais da frente */
+.pg-catalogo-modal {
+  max-height: calc(100vh - var(--sp-8));
+  overflow-y: auto;
+}
+
+@media (max-width: 1000px) {
+  .pg-catalogo-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pg-catalogo-grid4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* QR do produto: fundo branco fixo para o leitor, em qualquer tema */
+.pg-catalogo-qr-area {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3, 12px);
+}
+.pg-catalogo-qr {
+  width: 250px;
+  height: 250px;
+  max-width: 100%;
+  background: white;
+  border-radius: 8px;
+}
+
+/* Miniatura 40x40 do produto na LISTA */
+.pg-catalogo-col-thumb {
+  width: 56px;
+}
+
+.pg-catalogo-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: var(--surface-nested);
+  border: var(--border);
+  color: var(--text-2);
+  overflow: hidden;
+}
+
+.pg-catalogo-thumb img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  display: block;
+}
