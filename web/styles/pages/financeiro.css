@@ -1,2 +1,134 @@
 /* Estilos de página da Frente B — financeiro/relatórios (Marco 4). Só a frente dona edita.
    Cores, raios e sombras só via tokens de styles/tokens.css; classes prefixadas com .pg-financeiro- */
+
+.pg-financeiro-pagina {
+  max-width: 1180px;
+}
+
+.pg-financeiro-saldo-card .kpi-valor {
+  font-size: var(--fs-3xl);
+}
+
+.pg-financeiro-lista {
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.pg-financeiro-linha-acao {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.pg-financeiro-linha-sel {
+  background: var(--active-bg);
+}
+
+.pg-financeiro-dre-linha {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  border-bottom: var(--border);
+  font-size: var(--fs-md);
+}
+
+.pg-financeiro-dre-forte {
+  font-weight: 700;
+}
+
+.pg-financeiro-dre-recuo {
+  padding-left: var(--sp-5);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+/* ---------- RELATÓRIO ---------- */
+.pg-financeiro-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+@media (max-width: 900px) {
+  .pg-financeiro-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pg-financeiro-alertas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-md);
+}
+
+.pg-financeiro-badge-perigo {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.pg-financeiro-abc-a {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.pg-financeiro-abc-b {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.pg-financeiro-abc-c {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.pg-financeiro-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3);
+}
+
+.pg-financeiro-competencia {
+  max-width: 200px;
+}
+
+.pg-financeiro-cobranca-texto {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.pg-financeiro-tabela {
+  max-height: 520px;
+  overflow: auto;
+}
+
+.pg-financeiro-tabela td.num,
+.pg-financeiro-tabela th.num {
+  white-space: nowrap;
+}
+
+/* Tabelas largas (fechamentos de caixa): células compactas para a coluna PDF caber em 1366px. */
+.pg-financeiro-tabela-compacta table {
+  width: 100%;
+}
+
+.pg-financeiro-tabela-compacta th,
+.pg-financeiro-tabela-compacta td {
+  padding: 8px 6px;
+  font-size: var(--fs-sm);
+}
+
+.pg-financeiro-tabela-compacta th:last-child,
+.pg-financeiro-tabela-compacta td:last-child {
+  position: sticky;
+  right: 0;
+  white-space: nowrap;
+  background: var(--surface, inherit);
+}

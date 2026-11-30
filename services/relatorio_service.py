@@ -4,13 +4,18 @@ verificação de auditoria SHA-256 e acionamento do pacote mensal do contador.
 """
 from __future__ import annotations
 
+import csv
 import datetime
 import logging
+import os
+import re
+from decimal import Decimal
 from typing import Any
 
 import ai_module
 import pandas as pd
 from printer import gerar_payload_pix
+from services.financeiro_service import dinheiro
 
 logger = logging.getLogger("EstokeAoCubo.services.relatorio")
 
@@ -585,3 +590,350 @@ class RelatorioService:
         return self.db.exportar_pacote_contador(
             mes_ano=mes_ano, destino_zip_path=destino_zip_path
         )
+
+
+# ======================================================================================
+# SPA (Marco 4, Frente B): tela RELATÓRIO. Sem estado em self (só ``db``), loja sempre da sessão,
+# dinheiro como texto decimal e nenhuma rede. As consultas do Database que ignoram ``loja_id``
+# (lucro_por_periodo, rankings, curva ABC, vendas_por_dia, comparativo, estoque mínimo) são
+# refeitas aqui com SQL filtrado pela loja; fiados, clientes e histórico não têm coluna de loja
+# (ver tools/pedidos/B.md) e continuam globais, como no legado.
+# ======================================================================================
+
+PERIODOS_VENDAS = ("hoje", "semana", "mes", "ano", "todos")
+PERIODOS_HISTORICO = ("Histórico Completo", "Hoje", "Últimos 7 dias", "Últimos 30 dias")
+TIPOS_HISTORICO = ("Tudo", "Venda", "Estoque", "Financeiro", "Sistema")
+STATUS_FIADO = ("Pendente", "Pago", "Todos")
+LIMITE_LINHAS = 500
+_FILTRO_LOJA = "(loja_id = ? OR loja_id IS NULL)"
+_NAO_CANCELADA = "status != 'Cancelada'"
+
+
+def _inicio(periodo: str) -> str | None:
+    """Primeiro dia (ISO) do período; ``None`` para "todos". Semana começa na segunda."""
+    hoje = datetime.date.today()
+    if periodo == "hoje":
+        return hoje.isoformat()
+    if periodo == "semana":
+        return (hoje - datetime.timedelta(days=hoje.weekday())).isoformat()
+    if periodo == "mes":
+        return hoje.replace(day=1).isoformat()
+    if periodo == "ano":
+        return hoje.replace(month=1, day=1).isoformat()
+    return None
+
+
+def _periodo_vendas(periodo: Any) -> str:
+    per = str(periodo or "mes").strip()
+    if per not in PERIODOS_VENDAS:
+        raise ValueError("Período inválido (hoje, semana, mes, ano ou todos).")
+    return per
+
+
+def _celula_csv(valor: Any) -> str:
+    """Neutraliza fórmulas de planilha (=, +, -, @) em textos que vieram do usuário."""
+    texto = "" if valor is None else str(valor)
+    return "'" + texto if texto[:1] in ("=", "+", "-", "@", "\t", "\r") else texto
+
+
+def arquivo_inedito(pasta: str, base: str, extensao: str) -> str:
+    """Caminho de um arquivo que ainda não existe em ``pasta`` (acrescenta _2, _3... se preciso)."""
+    if not os.path.isdir(pasta):
+        raise ValueError("A pasta de destino não está disponível. Escolha a pasta de novo.")
+    n = 1
+    while True:
+        nome = f"{base}{'' if n == 1 else f'_{n}'}.{extensao}"
+        caminho = os.path.join(pasta, nome)
+        if not os.path.exists(caminho):
+            return caminho
+        n += 1
+
+
+class RelatorioTelaService:
+    def __init__(self, db: Any):
+        self.db = db
+
+    def _linhas(self, sql: str, params: tuple = ()) -> list[tuple]:
+        with self.db._lock:
+            return self.db.conn.execute(sql, params).fetchall()
+
+    # ------------------------------------------------------------------ Dashboard
+    def dashboard(self, loja_id: int) -> dict[str, Any]:
+        loja = int(loja_id)
+        hoje = RelatorioService(self.db).dados_dashboard(loja_id=loja)  # só para o faturamento de hoje (vendas + serviços)
+        inicio_mes = _inicio("mes") or ""
+        atual = datetime.date.fromisoformat(inicio_mes)
+        anterior = (atual - datetime.timedelta(days=1)).replace(day=1)
+        lin = self._linhas(
+            f"SELECT COALESCE(SUM(valor_total), 0), COALESCE(SUM(lucro), 0) FROM vendas WHERE {_NAO_CANCELADA} AND data_venda >= ? AND {_FILTRO_LOJA}",
+            (inicio_mes, loja),
+        )[0]
+        fat_mes, lucro_mes = Decimal(str(lin[0])), Decimal(str(lin[1]))
+        fat_ant = Decimal(
+            str(
+                self._linhas(
+                    f"SELECT COALESCE(SUM(valor_total), 0) FROM vendas WHERE {_NAO_CANCELADA} AND data_venda >= ? AND data_venda < ? AND {_FILTRO_LOJA}",
+                    (anterior.isoformat(), inicio_mes, loja),
+                )[0][0]
+            )
+        )
+        variacao = ((fat_mes - fat_ant) / fat_ant * 100) if fat_ant > 0 else Decimal("0")
+        fiado = self._linhas("SELECT COALESCE(SUM(valor), 0) FROM contas_receber WHERE status = 'Pendente'")[0][0]
+        estoque = self._linhas(
+            f"SELECT nome, quantidade, COALESCE(estoque_minimo, 0) FROM produtos WHERE quantidade <= estoque_minimo AND quantidade >= 0 AND {_FILTRO_LOJA} ORDER BY quantidade ASC LIMIT 50",
+            (loja,),
+        )
+        limite = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
+        validade = self._linhas(
+            f"SELECT nome, quantidade, data_validade FROM produtos WHERE data_validade IS NOT NULL AND data_validade != '' AND data_validade <= ? AND {_FILTRO_LOJA} ORDER BY data_validade ASC LIMIT 50",
+            (limite, loja),
+        )
+        hoje_iso = datetime.date.today().isoformat()
+        return {
+            "faturamento_hoje": dinheiro(hoje.get("faturamento_hoje")),
+            "qtd_vendas_hoje": int(hoje.get("qtd_vendas_hoje") or 0),
+            "lucro_mes": dinheiro(lucro_mes),
+            "faturamento_mes": dinheiro(fat_mes),
+            "faturamento_mes_anterior": dinheiro(fat_ant),
+            "variacao_mensal_pct": dinheiro(variacao),
+            "fiado_pendente": dinheiro(fiado),
+            "previsao_gastos": self._previsao_gastos(loja),
+            "alertas_estoque": [{"nome": str(n), "quantidade": int(q or 0), "estoque_minimo": int(m or 0)} for n, q, m in estoque],
+            "alertas_validade": [
+                {"nome": str(n), "quantidade": int(q or 0), "data_validade": str(v)[:10], "vencido": str(v)[:10] < hoje_iso}
+                for n, q, v in validade
+            ],
+        }
+
+    def _previsao_gastos(self, loja: int) -> dict[str, Any]:
+        """Média dos gastos mensais da loja nos últimos 3 meses fechados (offline e por loja, sem treinar IA)."""
+        primeiro = datetime.date.today().replace(day=1)
+        inicio = (primeiro - datetime.timedelta(days=90)).replace(day=1)
+        meses = self._linhas(
+            f"SELECT substr(data, 1, 7), SUM(valor) FROM gastos WHERE data >= ? AND data < ? AND {_FILTRO_LOJA} GROUP BY 1",
+            (inicio.isoformat(), primeiro.isoformat(), loja),
+        )
+        if not meses:
+            return {"valor": "0.00", "detalhes": "Dados insuficientes para previsão."}
+        media = sum((Decimal(str(v or 0)) for _, v in meses), Decimal("0")) / len(meses)
+        return {"valor": dinheiro(media), "detalhes": f"Média dos últimos {len(meses)} mês(es) com gastos."}
+
+    # ------------------------------------------------------------------ Vendas
+    def vendas(self, periodo: Any, loja_id: int) -> dict[str, Any]:
+        per = _periodo_vendas(periodo)
+        loja = int(loja_id)
+        inicio = _inicio(per)
+        base = f"(v.loja_id = ? OR v.loja_id IS NULL){' AND v.data_venda >= ?' if inicio else ''}"
+        filtro = f"v.status != 'Cancelada' AND {base}"  # totais/KPIs seguem sem canceladas
+        params: tuple = (loja, inicio) if inicio else (loja,)
+        # A lista inclui as canceladas (coluna Status = "Cancelada"), como o legado.
+        lin = self._linhas(
+            f"""SELECT v.id, v.data_venda, COALESCE(p.nome, 'Kit/Outro'), v.quantidade, v.valor_total, COALESCE(v.lucro, 0),
+                       COALESCE(v.forma_pagamento, 'N/A'), COALESCE(v.cliente, 'N/A'), COALESCE(v.status, 'N/A'), COALESCE(v.transacao_id, '')
+                FROM vendas v LEFT JOIN produtos p ON v.produto_id = p.id
+                WHERE {base} ORDER BY v.data_venda DESC, v.id DESC LIMIT ?""",
+            params + (LIMITE_LINHAS + 1,),
+        )
+        tot = self._linhas(
+            f"SELECT COALESCE(SUM(v.valor_total), 0), COALESCE(SUM(v.lucro), 0), COUNT(DISTINCT COALESCE(NULLIF(v.transacao_id, ''), 'id:' || v.id)) FROM vendas v WHERE {filtro}",
+            params,
+        )[0]
+        inicio_mes = _inicio("mes") or ""
+        formas = self._linhas(
+            f"""SELECT COALESCE(forma_pagamento, 'Dinheiro'), SUM(valor_total),
+                       COUNT(DISTINCT COALESCE(NULLIF(transacao_id, ''), 'id:' || id))
+                FROM vendas WHERE {_NAO_CANCELADA} AND data_venda >= ? AND {_FILTRO_LOJA}
+                GROUP BY 1 ORDER BY 2 DESC""",
+            (inicio_mes, loja),
+        )
+        return {
+            "periodo": per,
+            "itens": [
+                {
+                    "id": int(i), "data_venda": str(d or "")[:16], "produto_nome": str(n), "quantidade": q,
+                    "valor_total": dinheiro(vt), "lucro": dinheiro(lu), "forma_pagamento": str(fp), "cliente": str(cl),
+                    "status": str(st), "transacao_id": str(tx), "cancelavel": str(st) == "Concluída" and bool(tx),
+                }
+                for i, d, n, q, vt, lu, fp, cl, st, tx in lin[:LIMITE_LINHAS]
+            ],
+            "truncado": len(lin) > LIMITE_LINHAS,
+            "total_valor": dinheiro(tot[0]),
+            "total_lucro": dinheiro(tot[1]),
+            "qtd_vendas": int(tot[2] or 0),
+            "formas_pagamento_mes": [{"forma": str(f), "total": dinheiro(t), "qtd": int(q or 0)} for f, t, q in formas],
+        }
+
+    # ------------------------------------------------------------------ Lucro e ranking
+    def lucro_ranking(self, loja_id: int) -> dict[str, Any]:
+        loja = int(loja_id)
+        lucros: dict[str, dict[str, str]] = {}
+        for per in ("hoje", "semana", "mes", "ano"):
+            lin = self._linhas(
+                f"SELECT COALESCE(SUM(lucro), 0), COALESCE(SUM(valor_total), 0) FROM vendas WHERE {_NAO_CANCELADA} AND data_venda >= ? AND {_FILTRO_LOJA}",
+                (_inicio(per), loja),
+            )[0]
+            lucros[per] = {"lucro": dinheiro(lin[0]), "faturamento": dinheiro(lin[1])}
+        mes = _inicio("mes") or ""
+        base = "FROM vendas v LEFT JOIN produtos p ON v.produto_id = p.id"
+        vendidos = self._linhas(
+            f"""SELECT COALESCE(p.nome, 'Kit/Outro'), SUM(v.quantidade), SUM(v.valor_total), SUM(v.lucro) {base}
+                WHERE v.status != 'Cancelada' AND v.data_venda >= ? AND (v.loja_id = ? OR v.loja_id IS NULL)
+                GROUP BY v.produto_id ORDER BY 2 DESC LIMIT 10""",
+            (mes, loja),
+        )
+        por_lucro = self._linhas(
+            f"""SELECT COALESCE(p.nome, 'Kit/Outro'), COALESCE(p.tamanho, ''), SUM(v.quantidade), SUM(v.valor_total), SUM(v.lucro) {base}
+                WHERE v.status = 'Concluída' AND v.data_venda >= ? AND (v.loja_id = ? OR v.loja_id IS NULL)
+                GROUP BY v.produto_id ORDER BY 5 DESC LIMIT 10""",
+            (mes, loja),
+        )
+        abc_lin = self._linhas(
+            f"""SELECT COALESCE(p.nome, 'Kit/Outro'), SUM(v.quantidade), SUM(v.valor_total), SUM(v.lucro) {base}
+                WHERE v.status != 'Cancelada' AND v.data_venda >= ? AND (v.loja_id = ? OR v.loja_id IS NULL)
+                GROUP BY v.produto_id ORDER BY 3 DESC""",
+            (mes, loja),
+        )
+        total_fat = sum((Decimal(str(r[2] or 0)) for r in abc_lin), Decimal("0"))
+        abc: list[dict[str, Any]] = []
+        acum = Decimal("0")
+        contagem = {"A": 0, "B": 0, "C": 0}
+        for nome, qtd, fat, lucro in abc_lin:
+            pct = (Decimal(str(fat or 0)) / total_fat * 100).quantize(Decimal("0.01")) if total_fat > 0 else Decimal("0")
+            acum += pct
+            # mesmas faixas do Database.curva_abc: A até 80%, B até 95%, C acima (tudo C sem faturamento)
+            classe = ("A" if acum <= 80 else "B" if acum <= 95 else "C") if total_fat > 0 else "C"
+            contagem[classe] += 1
+            abc.append({"nome": str(nome), "quantidade": qtd, "faturamento": dinheiro(fat), "lucro": dinheiro(lucro), "pct": dinheiro(pct), "pct_acum": dinheiro(acum), "classe": classe})
+        inicio_serie = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
+        serie = self._linhas(
+            f"SELECT DATE(data_venda), COALESCE(SUM(valor_total), 0), COALESCE(SUM(lucro), 0) FROM vendas WHERE {_NAO_CANCELADA} AND data_venda >= ? AND {_FILTRO_LOJA} GROUP BY 1 ORDER BY 1",
+            (inicio_serie, loja),
+        )
+        return {
+            "lucros_periodo": lucros,
+            "ranking_vendidos": [{"nome": str(n), "quantidade": q, "faturamento": dinheiro(f), "lucro": dinheiro(lu)} for n, q, f, lu in vendidos],
+            "ranking_lucro": [{"nome": str(n), "tamanho": str(t), "quantidade": q, "faturamento": dinheiro(f), "lucro": dinheiro(lu)} for n, t, q, f, lu in por_lucro],
+            "curva_abc": {"itens": abc, "contagem": contagem},
+            "serie_diaria": [{"dia": str(d), "faturamento": dinheiro(f), "lucro": dinheiro(lu)} for d, f, lu in serie],
+        }
+
+    # ------------------------------------------------------------------ Fiados
+    def fiados(self, status: Any) -> dict[str, Any]:
+        st = str(status or "Pendente").strip()
+        if st not in STATUS_FIADO:
+            raise ValueError("Status inválido (Pendente, Pago ou Todos).")
+        filtro, params = ("", ()) if st == "Todos" else (" WHERE cr.status = ?", (st,))
+        lin = self._linhas(
+            f"""SELECT cr.id, COALESCE(c.nome, 'Cliente'), COALESCE(c.contato, ''), cr.valor, cr.data_venda, COALESCE(cr.data_vencimento, ''), cr.status
+                FROM contas_receber cr LEFT JOIN clientes c ON cr.cliente_id = c.id{filtro} ORDER BY cr.id DESC LIMIT ?""",
+            params + (LIMITE_LINHAS + 1,),
+        )
+        pendente = self._linhas("SELECT COALESCE(SUM(valor), 0) FROM contas_receber WHERE status = 'Pendente'")[0][0]
+        return {
+            "status": st,
+            "total_pendente": dinheiro(pendente),
+            "itens": [
+                {"id": int(i), "cliente": str(c), "telefone": str(t or "").strip(), "valor": dinheiro(v), "data_venda": str(dv or "")[:10], "vencimento": str(dvc)[:10], "status": str(s)}
+                for i, c, t, v, dv, dvc, s in lin[:LIMITE_LINHAS]
+            ],
+            "truncado": len(lin) > LIMITE_LINHAS,
+        }
+
+    def _conta(self, conta_id: Any) -> tuple:
+        if isinstance(conta_id, (bool, float)) or not str(conta_id or "").strip().isdigit():
+            raise ValueError("Selecione uma conta.")
+        lin = self._linhas(
+            "SELECT cr.id, COALESCE(c.nome, 'Cliente'), COALESCE(c.contato, ''), cr.status FROM contas_receber cr LEFT JOIN clientes c ON cr.cliente_id = c.id WHERE cr.id = ?",
+            (int(str(conta_id).strip()),),
+        )
+        if not lin:
+            raise ValueError("Conta não encontrada.")
+        return lin[0]
+
+    def quitar_fiado(self, conta_id: Any) -> dict[str, Any]:
+        conta = self._conta(conta_id)
+        if str(conta[3]) == "Pago":
+            raise ValueError("Esta conta já consta como paga.")
+        self.db.quitar_fiado(int(conta[0]))
+        return {"mensagem": "Conta quitada!", "conta_id": int(conta[0])}
+
+    def cobranca_fiado(self, conta_id: Any, telefone: Any) -> dict[str, Any]:
+        """Só monta o texto (e o PIX copia e cola da chave da loja); o envio por WhatsApp não acontece aqui."""
+        conta = self._conta(conta_id)
+        if str(conta[3]) == "Pago":
+            raise ValueError("Esta conta já consta como paga.")
+        digitos = "".join(ch for ch in str(telefone or conta[2] or "") if ch.isdigit())
+        if not digitos:
+            raise ValueError(f"Cliente '{conta[1]}' não possui telefone cadastrado.\nDigite o WhatsApp com DDD (ex: 11999999999):")
+        if len(digitos) < 8:
+            raise ValueError("Número de telefone inválido ou incompleto.")
+        res = RelatorioService(self.db).gerar_cobranca_fiado_pix(
+            int(conta[0]), digitos, usar_mercadopago=False, enfileirar_whatsapp=False
+        )
+        return {
+            "conta_id": int(conta[0]),
+            "cliente": str(res["cliente_nome"]),
+            "telefone": digitos,
+            "telefone_whatsapp": digitos if digitos.startswith("55") or len(digitos) > 11 else "55" + digitos,
+            "valor": dinheiro(res["valor"]),
+            "mensagem": str(res["mensagem"]),
+            "payload_pix": str(res["payload_pix"] or ""),
+            "origem_pix": str(res["origem_pix"]),
+        }
+
+    # ------------------------------------------------------------------ Histórico e arquivos
+    def historico(self, periodo: Any, tipo: Any, limite: int | None = LIMITE_LINHAS) -> dict[str, Any]:
+        per = str(periodo or "Histórico Completo").strip()
+        tp = str(tipo or "Tudo").strip()
+        if per not in PERIODOS_HISTORICO:
+            raise ValueError("Período inválido.")
+        if tp not in TIPOS_HISTORICO:
+            raise ValueError("Tipo inválido.")
+        hoje = datetime.date.today()
+        filtro, params = "", ()
+        if per == "Hoje":
+            filtro, params = " WHERE data_hora LIKE ?", (f"{hoje.isoformat()}%",)
+        elif per in ("Últimos 7 dias", "Últimos 30 dias"):
+            dias = 7 if per == "Últimos 7 dias" else 30
+            filtro, params = " WHERE data_hora >= ?", ((hoje - datetime.timedelta(days=dias)).isoformat(),)
+        palavras = {
+            "Venda": ("venda", "saída"),
+            "Estoque": ("produto", "estoque", "kit"),
+            "Financeiro": ("gasto", "saldo", "pagamento"),
+            "Sistema": ("login", "config"),
+        }.get(tp)
+        itens = []
+        for i, dh, acao, det in self._linhas(f"SELECT id, data_hora, acao, COALESCE(detalhe, '') FROM historico{filtro} ORDER BY id DESC", params):
+            if palavras and not any(p in str(acao).lower() for p in palavras):
+                continue
+            itens.append({"id": int(i), "data_hora": str(dh or ""), "acao": str(acao), "detalhe": str(det)})
+        total = len(itens)
+        return {"periodo": per, "tipo": tp, "total": total, "truncado": limite is not None and total > limite, "itens": itens if limite is None else itens[:limite]}
+
+    def exportar_historico(self, periodo: Any, tipo: Any, pasta: str) -> dict[str, Any]:
+        dados = self.historico(periodo, tipo, limite=None)
+        caminho = arquivo_inedito(pasta, "historico_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S"), "csv")
+        with open(caminho, "x", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f, delimiter=";", lineterminator="\r\n")
+            w.writerow(["id", "data_hora", "acao", "detalhe"])
+            for r in dados["itens"]:
+                w.writerow([r["id"], r["data_hora"], _celula_csv(r["acao"]), _celula_csv(r["detalhe"])])
+        return {"arquivo": os.path.basename(caminho), "linhas": dados["total"], "mensagem": "Relatório exportado!"}
+
+    def pacote_contador(self, competencia: Any, pasta: str) -> dict[str, Any]:
+        comp = str(competencia or "").strip() or datetime.date.today().strftime("%Y-%m")
+        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", comp):
+            raise ValueError("Competência inválida. Use AAAA-MM (ex: 2026-03).")
+        caminho = arquivo_inedito(pasta, f"pacote_contador_{comp}", "zip")
+        ok, res = RelatorioService(self.db).gerar_pacote_contador(mes_ano=comp, destino_zip_path=caminho)
+        if not ok or not isinstance(res, dict):
+            raise ValueError(str(res) or "Não foi possível gerar o pacote do contador.")
+        return {
+            "arquivo": os.path.basename(caminho),
+            "competencia": comp,
+            "qtd_vendas": int(res.get("qtd_vendas") or 0),
+            "qtd_entradas": int(res.get("qtd_entradas") or 0),
+            "qtd_gastos": int(res.get("qtd_gastos") or 0),
+            "qtd_xmls": int(res.get("qtd_xmls") or 0),
+            "mensagem": "Arquivo ZIP gerado com sucesso.",
+        }

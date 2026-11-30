@@ -222,3 +222,106 @@ def gerar_pdf_fechamento(resultado, filepath):
     elements.append(t_sig)
     
     doc.build(elements)
+
+
+# ======================================================================================
+# SPA (Marco 4, Frente B): histórico de fechamentos de caixa dentro da tela RELATÓRIO.
+# Sem estado em self (só ``db``), loja sempre da sessão e dinheiro como texto decimal.
+# O PDF reaproveita ``gerar_pdf_fechamento`` acima sem alterá-lo.
+# ======================================================================================
+import datetime as _dt  # noqa: E402
+import json  # noqa: E402
+from decimal import Decimal  # noqa: E402
+from typing import Any  # noqa: E402
+from xml.sax.saxutils import escape  # noqa: E402
+
+from services.financeiro_service import dinheiro  # noqa: E402
+from services.relatorio_service import arquivo_inedito  # noqa: E402
+
+PERIODOS_FECHAMENTO = {"30": 30, "90": 90, "365": 365, "todos": 0}
+LIMITE_FECHAMENTOS = 200
+_SQL_FECHAMENTO = """
+    SELECT c.id, c.data_abertura, c.data_fechamento, COALESCE(u.nome, ''), COALESCE(c.valor_abertura, 0),
+           COALESCE(c.total_vendas, 0), COALESCE(c.total_dinheiro, 0), COALESCE(c.total_pix, 0), COALESCE(c.total_cartao, 0),
+           (SELECT COALESCE(SUM(v.valor_fiado), 0) FROM vendas v WHERE v.caixa_id = c.id AND v.status = 'Concluída'),
+           (SELECT COALESCE(SUM(s.valor), 0) FROM sangrias s WHERE s.caixa_id = c.id),
+           (SELECT COALESCE(SUM(p.valor), 0) FROM suprimentos p WHERE p.caixa_id = c.id),
+           COALESCE(c.valor_fechamento_calculado, 0), COALESCE(c.valor_fechamento_declarado, c.valor_fechamento, 0),
+           COALESCE(c.diferenca, 0), COALESCE(c.observacao, '')
+    FROM caixa c LEFT JOIN usuarios u ON u.id = c.usuario_id
+    WHERE c.status = 'fechado' AND (c.loja_id = ? OR c.loja_id IS NULL)"""
+_CAMPOS = (
+    "id", "data_abertura", "data_fechamento", "operador", "valor_abertura", "total_vendas", "total_dinheiro", "total_pix",
+    "total_cartao", "total_fiado", "total_sangrias", "total_suprimentos", "esperado", "informado", "diferenca", "observacao",
+)
+_DINHEIRO = {
+    "valor_abertura", "total_vendas", "total_dinheiro", "total_pix", "total_cartao", "total_fiado", "total_sangrias",
+    "total_suprimentos", "esperado", "informado", "diferenca",
+}
+
+
+class FechamentosCaixaService:
+    def __init__(self, db: Any):
+        self.db = db
+
+    def _consultar(self, sql: str, params: tuple) -> list[tuple]:
+        with self.db._lock:
+            return self.db.conn.execute(sql, params).fetchall()
+
+    def listar(self, periodo: Any, loja_id: int) -> dict[str, Any]:
+        per = str(periodo if periodo not in (None, "") else "30").strip()
+        if per not in PERIODOS_FECHAMENTO:
+            raise ValueError("Período inválido (30, 90, 365 ou todos).")
+        dias = PERIODOS_FECHAMENTO[per]
+        filtro, params = "", (int(loja_id),)
+        if dias:
+            limite = (_dt.datetime.now() - _dt.timedelta(days=dias)).isoformat()
+            filtro, params = " AND c.data_fechamento >= ?", params + (limite,)
+        lin = self._consultar(_SQL_FECHAMENTO + filtro + " ORDER BY c.id DESC LIMIT ?", params + (LIMITE_FECHAMENTOS + 1,))
+        itens = [{k: (dinheiro(v) if k in _DINHEIRO else v) for k, v in zip(_CAMPOS, r)} for r in lin[:LIMITE_FECHAMENTOS]]
+        for it in itens:
+            it["data_abertura"] = str(it["data_abertura"] or "")[:16]
+            it["data_fechamento"] = str(it["data_fechamento"] or "")[:16]
+            it["divergente"] = Decimal(it["diferenca"]) != 0
+        return {
+            "periodo": per,
+            "itens": itens,
+            "truncado": len(lin) > LIMITE_FECHAMENTOS,
+            "total_vendas": dinheiro(sum((Decimal(i["total_vendas"]) for i in itens), Decimal("0"))),
+            "total_diferenca": dinheiro(sum((Decimal(i["diferenca"]) for i in itens), Decimal("0"))),
+            "qtd_divergentes": sum(1 for i in itens if i["divergente"]),
+        }
+
+    def gerar_pdf(self, caixa_id: Any, loja_id: int, pasta: str) -> dict[str, Any]:
+        if isinstance(caixa_id, (bool, float)) or not str(caixa_id or "").strip().isdigit():
+            raise ValueError("Selecione um fechamento.")
+        lin = self._consultar(_SQL_FECHAMENTO + " AND c.id = ?", (int(loja_id), int(str(caixa_id).strip())))
+        if not lin:
+            raise ValueError("Fechamento não encontrado.")
+        bruto = dict(zip(_CAMPOS, lin[0]))
+        conciliacao = None
+        aud = self._consultar(
+            "SELECT valores_depois FROM auditoria_caixa WHERE caixa_id = ? AND tipo_operacao = 'FECHAMENTO' ORDER BY id DESC LIMIT 1",
+            (int(bruto["id"]),),
+        )
+        if aud and aud[0][0]:
+            try:
+                conciliacao = json.loads(aud[0][0]).get("conciliacao_pix")
+            except (ValueError, AttributeError):
+                conciliacao = None
+        resultado = {
+            "id": bruto["id"],
+            "data_abertura": str(bruto["data_abertura"] or ""),
+            "usuario_id": bruto["operador"] or "",
+            "loja_id": int(loja_id),
+            "observacao": escape(str(bruto["observacao"] or "")),  # o Paragraph do ReportLab interpreta marcação
+            "conciliacao_pix": conciliacao if isinstance(conciliacao, dict) else None,
+            "esperado": float(bruto["esperado"] or 0),
+            "informado": float(bruto["informado"] or 0),
+            **{k: float(bruto[k] or 0) for k in (
+                "total_vendas", "valor_abertura", "total_dinheiro", "total_pix", "total_cartao", "total_fiado", "total_sangrias", "diferenca"
+            )},
+        }
+        caminho = arquivo_inedito(pasta, f"fechamento_caixa_{bruto['id']}_{_dt.datetime.now().strftime('%Y%m%d_%H%M%S')}", "pdf")
+        gerar_pdf_fechamento(resultado, caminho)
+        return {"arquivo": os.path.basename(caminho), "caixa_id": int(bruto["id"]), "mensagem": "Relatório de fechamento gerado!"}

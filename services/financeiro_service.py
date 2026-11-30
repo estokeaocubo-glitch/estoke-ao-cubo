@@ -5,9 +5,53 @@ DRE simplificado, projeção de fluxo de caixa (30/60/90 dias) e comissões.
 from __future__ import annotations
 
 import datetime
+import decimal
 from typing import Any
 
 CATEGORIAS_GASTO_PADRAO = ["Material", "Transporte", "Serviços", "Aluguel", "Outro"]
+TIPOS_GASTO = ("Variável", "Fixo")
+VALOR_MAXIMO = decimal.Decimal("999999999.99")
+LIMITE_LISTA_GASTOS = 300
+LIMITE_TRIAL_TRANSACOES = 5
+MSG_TRIAL_TRANSACAO = (
+    "Você atingiu o limite da versão de teste (máximo de 10 produtos e 5 movimentações). "
+    "Assine a versão completa para liberar cadastros e vendas ilimitados."
+)
+_Q2 = decimal.Decimal("0.01")
+
+
+def dinheiro(valor: Any) -> str:
+    """Formata qualquer número como texto decimal com 2 casas ("0.00" se inválido); dinheiro nunca trafega como float."""
+    try:
+        dec = decimal.Decimal(str(valor if valor is not None else 0))
+        if not dec.is_finite():
+            return "0.00"
+        return str(dec.quantize(_Q2, rounding=decimal.ROUND_HALF_UP))
+    except (decimal.InvalidOperation, ValueError, TypeError):
+        return "0.00"
+
+
+def parse_valor(valor: Any, msg_vazio: str, msg_invalido: str) -> decimal.Decimal:
+    """Converte texto decimal (aceita pt-BR) em Decimal > 0 com 2 casas; recusa float, NaN/Infinity e zero/negativo."""
+    if isinstance(valor, (bool, float)):
+        raise ValueError("O valor deve ser enviado como texto decimal.")
+    bruto = str(valor if valor is not None else "").strip().replace("R$", "").strip()
+    if not bruto:
+        raise ValueError(msg_vazio)
+    if "," in bruto:
+        bruto = bruto.replace(".", "").replace(",", ".")
+    try:
+        dec = decimal.Decimal(bruto)
+    except decimal.InvalidOperation as exc:
+        raise ValueError(msg_invalido) from exc
+    if not dec.is_finite():
+        raise ValueError(msg_invalido)
+    if abs(dec) > VALOR_MAXIMO:
+        raise ValueError("Valor acima do limite permitido.")
+    dec = dec.quantize(_Q2, rounding=decimal.ROUND_HALF_UP)
+    if dec <= 0:
+        raise ValueError("O valor deve ser maior que zero.")
+    return dec
 
 
 class FinanceiroService:
@@ -120,6 +164,110 @@ class FinanceiroService:
         if op == "categorias":
             return self.listar_categorias_gasto()
         raise ValueError(f"Ação de gastos desconhecida: {acao!r}")
+
+    # ------------------------------------------------------------------
+    # Telas da SPA (Marco 4): sempre com a loja da sessão e dinheiro em texto decimal
+    # ------------------------------------------------------------------
+
+    def _checar_trial_transacao(self) -> None:
+        """Igual ao check_trial_limits('transacao') do legado: bloqueia a partir de 5 movimentações no trial."""
+        if self.db.is_trial_mode() and self.db.contar_transacoes() >= LIMITE_TRIAL_TRANSACOES:
+            raise ValueError(MSG_TRIAL_TRANSACAO)
+
+    def estado_saldo(self, loja_id: int) -> dict[str, Any]:
+        """Saldo atual da loja e as últimas entradas manuais (somente leitura)."""
+        with self.db._lock:
+            saldo = self.db.get_saldo_atual(loja_id=loja_id)
+            linhas = self.db.conn.execute(
+                "SELECT id, data, valor, descricao FROM entradas WHERE (loja_id = ? OR loja_id IS NULL) "
+                "ORDER BY id DESC LIMIT 10",
+                (int(loja_id),),
+            ).fetchall()
+        return {
+            "saldo": dinheiro(saldo),
+            "entradas": [
+                {"id": int(r[0]), "data": str(r[1] or ""), "valor": dinheiro(r[2]), "descricao": str(r[3] or "")}
+                for r in linhas
+            ],
+        }
+
+    def registrar_entrada(self, valor: Any, descricao: str, loja_id: int) -> dict[str, Any]:
+        """Valida e grava a entrada manual na loja informada; devolve o saldo novo."""
+        self._checar_trial_transacao()
+        dec = parse_valor(valor, "Digite um valor.", "Valor inválido. Use vírgula ou ponto como separador decimal.")
+        desc = str(descricao or "").strip()[:200] or "Entrada Manual"
+        with self.db._lock:
+            self.db.adicionar_entrada(float(dec), desc, loja_id=int(loja_id))
+            saldo = self.db.get_saldo_atual(loja_id=int(loja_id))
+        return {"saldo": dinheiro(saldo), "valor": str(dec)}
+
+    def estado_gastos(self, loja_id: int) -> dict[str, Any]:
+        """Categorias, gastos recentes (mais novos primeiro) e total da loja."""
+        with self.db._lock:
+            linhas = self.db.conn.execute(
+                "SELECT id, data, valor, categoria, descricao, tipo FROM gastos "
+                "WHERE (loja_id = ? OR loja_id IS NULL) ORDER BY data DESC, id DESC LIMIT ?",
+                (int(loja_id), LIMITE_LISTA_GASTOS),
+            ).fetchall()
+            total = self.db.conn.execute(
+                "SELECT COALESCE(SUM(valor), 0), COUNT(*) FROM gastos WHERE (loja_id = ? OR loja_id IS NULL)",
+                (int(loja_id),),
+            ).fetchone()
+            cats = self.listar_categorias_gasto()
+        return {
+            "categorias": cats,
+            "tipos": list(TIPOS_GASTO),
+            "gastos": [
+                {
+                    "id": int(r[0]),
+                    "data": str(r[1] or ""),
+                    "valor": dinheiro(r[2]),
+                    "categoria": str(r[3] or ""),
+                    "descricao": str(r[4] or ""),
+                    "tipo": str(r[5] or "Variável"),
+                }
+                for r in linhas
+            ],
+            "total": dinheiro(total[0]),
+            "quantidade": int(total[1] or 0),
+            "truncado": int(total[1] or 0) > LIMITE_LISTA_GASTOS,
+            "limite": LIMITE_LISTA_GASTOS,
+            "hoje": datetime.date.today().isoformat(),
+        }
+
+    def registrar_gasto(
+        self, valor: Any, data: str, categoria: str, descricao: str, tipo: str, loja_id: int
+    ) -> dict[str, Any]:
+        """Valida (valor, data ISO, tipo) e grava o gasto na loja informada."""
+        self._checar_trial_transacao()
+        dec = parse_valor(valor, "Valor inválido.", "Valor inválido.")
+        data_str = str(data or "").strip()
+        try:
+            datetime.date.fromisoformat(data_str)
+        except ValueError as exc:
+            raise ValueError("Data inválida. Use o formato YYYY-MM-DD (ex: 2026-02-28).") from exc
+        tipo_str = str(tipo or "Variável").strip()
+        if tipo_str not in TIPOS_GASTO:
+            raise ValueError("Tipo de gasto inválido (Variável ou Fixo).")
+        cat = str(categoria or "").strip()[:60] or "Outro"
+        desc = str(descricao or "").strip()[:200]
+        with self.db._lock:
+            self.db.adicionar_gasto(data_str, float(dec), cat, desc, tipo=tipo_str, loja_id=int(loja_id))
+        return {"valor": str(dec), "data": data_str, "categoria": cat}
+
+    def remover_gasto_da_loja(self, gasto_id: Any, loja_id: int) -> None:
+        """Remove o gasto só se ele pertencer à loja (ou for legado sem loja)."""
+        try:
+            gid = int(gasto_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Gasto inválido.") from exc
+        with self.db._lock:
+            achou = self.db.conn.execute(
+                "SELECT 1 FROM gastos WHERE id = ? AND (loja_id = ? OR loja_id IS NULL)", (gid, int(loja_id))
+            ).fetchone()
+            if not achou:
+                raise ValueError("Gasto não encontrado.")
+            self.db.remover_gasto(gid)
 
     # ------------------------------------------------------------------
     # CRUD de Contas a Pagar
