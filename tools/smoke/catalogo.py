@@ -303,6 +303,36 @@ def _etiquetas(h, c, base, tema, shot_dir):
     _capturar(h, c, tema, shot_dir, "etiquetas")
 
 
+def _importar_csv(h, c, base, tema, shot_dir):
+    h._navegar(c, _url(base, tema, "/t/adicionar"), "#pg-add-imp-csv")
+    _clicar(c, "#pg-add-imp-csv")
+    h.wait_selector(c, "#pg-imp-procurar")
+    _clicar(c, "#pg-imp-procurar")
+    _esperar_texto(h, c, "Concluído com 2 inconsistência(s)")
+    _esperar_texto(h, c, "Linha 5 | Produto: Borracha")
+    _esperar_texto(h, c, "Importar apenas 3 válidos (desconsiderar erros)")
+    _capturar(h, c, tema, shot_dir, "importar_csv")
+    _clicar(c, "#pg-imp-confirmar")
+    _esperar_texto(h, c, "3 produtos importados com sucesso.")
+
+
+def _importar_nfe(h, c, base, tema, shot_dir):
+    h._navegar(c, _url(base, tema, "/t/adicionar"), "#pg-add-imp-nfe")
+    _clicar(c, "#pg-add-imp-nfe")
+    h.wait_selector(c, "#pg-nfe-procurar")
+    _clicar(c, "#pg-nfe-procurar")
+    _esperar_texto(h, c, "Fornecedor X")
+    _esperar_texto(h, c, "Lançar 1 duplicata(s) em Contas a Pagar")
+    _clicar(c, "[data-item-idx='1']")
+    h.wait_selector(c, "#pg-nfe-aplicar")
+    _definir(c, "#pg-nfe-vinculo", "4")
+    _clicar(c, "#pg-nfe-aplicar")
+    _esperar_texto(h, c, "Caneca Personalizada")
+    _capturar(h, c, tema, shot_dir, "importar_nfe")
+    _clicar(c, "#pg-nfe-confirmar")
+    _esperar_texto(h, c, "Produtos vinculados/atualizados")
+
+
 # @@TELAS@@
 
 TELAS = (
@@ -318,6 +348,8 @@ TELAS = (
     ("inventario", _inventario),
     ("compras", _compras),
     ("etiquetas", _etiquetas),
+    ("importar_csv", _importar_csv),
+    ("importar_nfe", _importar_nfe),
     # @@REGISTRO@@
 )
 

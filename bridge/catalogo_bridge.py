@@ -176,3 +176,32 @@ class CatalogoBridge:
         _, loja = self._ctx()
         pasta = self._root._arquivos().resolver(pasta_id, "pasta")  # só identificador do seletor; caminho cru é recusado
         return self._etiquetas().gerar(dados, loja, pasta)
+
+    # --- importações (ações da tela ADICIONAR) ---
+    def _importacao(self):
+        from services.importacao_service import ImportacaoService
+
+        return ImportacaoService(self._root._db)
+
+    def _caminho(self, arquivo_id: Any) -> str:
+        return self._root._arquivos().resolver(arquivo_id, "arquivo")  # só identificador do seletor
+
+    def importar_csv_validar(self, arquivo_id: Any) -> dict:
+        self._ctx()
+        return self._importacao().validar_produtos(self._caminho(arquivo_id))
+
+    def importar_csv_confirmar(self, arquivo_id: Any) -> dict:
+        user, loja = self._ctx()
+        res = self._importacao().importar_produtos(self._caminho(arquivo_id), loja, int(user.get("id") or 0))
+        self._emitir("produto", "importado")
+        return res
+
+    def importar_nfe_analisar(self, arquivo_id: Any) -> dict:
+        _, loja = self._ctx()
+        return self._importacao().analisar_nfe(self._caminho(arquivo_id), loja)
+
+    def importar_nfe_confirmar(self, arquivo_id: Any, dados: Any = None) -> dict:
+        user, loja = self._ctx()
+        res = self._importacao().importar_nfe(self._caminho(arquivo_id), dados, loja, int(user.get("id") or 0))
+        self._emitir("produto", "importado")
+        return res

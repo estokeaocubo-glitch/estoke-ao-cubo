@@ -1,5 +1,6 @@
 // Tela ADICIONAR (topbar, chave "t:adicionar"): repor estoque de produto existente e cadastrar produto novo.
 import { h, clear, toast, call, on, cabecalho, campo, entrada, dinheiro, selecao, alerta, mostrar, msgErro, vazio, debounce, fmtNum, icone, lerDinheiro, escolherArquivo, modal } from "./ui.js";
+import { abrirImportarCsv, abrirImportarNfe } from "./importar.js";
 
 let est = null; // { raiz, opcoes, selecionado, arquivo, cancelar[] }
 
@@ -28,7 +29,10 @@ async function iniciar() {
   }
   est.opcoes = res.data;
   est.raiz.append(
-    cabecalho({ titulo: "Adicionar produto", sub: "Reponha o estoque de um produto existente ou cadastre um produto novo.", icon: "mais" }),
+    cabecalho({ titulo: "Adicionar produto", sub: "Reponha o estoque de um produto existente ou cadastre um produto novo.", icon: "mais",
+      direita: h("div", { class: "pg-catalogo-acoes" },
+        h("button", { class: "btn", type: "button", id: "pg-add-imp-csv", onClick: abrirImportarCsv }, icone("arquivo", 18), "Importar CSV/PDF"),
+        h("button", { class: "btn", type: "button", id: "pg-add-imp-nfe", onClick: abrirImportarNfe }, icone("arquivo", 18), "Importar NF-e (XML)")) }),
     h("div", { class: "pg-catalogo-cols" }, painelExistente(), painelNovo())
   );
   carregarExistentes();

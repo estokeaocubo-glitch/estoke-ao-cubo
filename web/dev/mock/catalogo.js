@@ -733,6 +733,58 @@ function secaoEtiquetas(b) {
   };
 }
 
+// ---------------------------------------------------------------- IMPORTAÇÕES (CSV/PDF e NF-e)
+function secaoImportar(b) {
+  const { proteger, mudou, produtos, estado } = b;
+  const linhasCsv = [
+    { nome: "Caneta Azul", quantidade: 20, preco: 3.5 }, { nome: "Caderno 96f", quantidade: 8, preco: 18.9 }, { nome: "Lápis HB", quantidade: 50, preco: 1.2 },
+  ];
+  const erros = [{ linha: 5, produto: "Borracha", erro: "Preço '-1.0' não pode ser negativo." }, { linha: 6, produto: "Desconhecido", erro: "Nome do produto está em branco ou nulo." }];
+  const nfe = { numero_nfe: "123", fornecedor: { nome: "Fornecedor X", cnpj: "11222333000181" }, valor_total: "260.00", itens: [
+    { index: 0, descricao: "Camiseta Básica", codigo: "7891000100103", quantidade: 10, valor_unitario: "22.00", match_type: "ean", produto_id: 1, produto_nome: "Camiseta Básica" },
+    { index: 1, descricao: "Bolsa de Lona", codigo: "B2", quantidade: 5, valor_unitario: "8.00", match_type: "novo", produto_id: null, produto_nome: "" },
+  ], duplicatas: [{ numero: "001", vencimento: "2026-12-30", valor: "260.00" }] };
+  let nfeImportada = "";
+  return {
+    importar_csv_validar: proteger("adicionar", (id) => {
+      exigirIdArquivo(id);
+      return { total_linhas: 5, total_validos: linhasCsv.length, erros, erros_total: erros.length, mapeamentos: { Produto: "nome" },
+        preview: linhasCsv.map((l) => ({ nome: l.nome, preco: s2(l.preco), quantidade: l.quantidade })), pode_importar: true };
+    }),
+    importar_csv_confirmar: proteger("adicionar", (id) => {
+      exigirIdArquivo(id);
+      if (estado.trial && produtos.length + linhasCsv.length > 10) throw new Error("Limite do modo trial atingido (10 produtos). Ative a licença para cadastrar mais.");
+      for (const l of linhasCsv) produtos.push({ id: estado.proxProduto++, nome: l.nome, quantidade: l.quantidade, preco: l.preco, preco_compra: 0, categoria: "", subcategoria: "", codigo_barras: "", estoque_minimo: 5, imagem: "", lote_serie: "", tipo_produto: "produto", unidade_medida: "un", horas_trabalho: 0, valor_hora: 0, margem_lucro: 0 });
+      mudou("produto", "importado");
+      return { importados: linhasCsv.length, mensagem: `${linhasCsv.length} produtos importados com sucesso.` };
+    }),
+    importar_nfe_analisar: proteger("adicionar", (id) => {
+      exigirIdArquivo(id);
+      return { ...nfe, ja_importada: nfeImportada, catalogo: produtos.map((p) => ({ id: p.id, nome: p.nome, codigo_barras: p.codigo_barras })) };
+    }),
+    importar_nfe_confirmar: proteger("adicionar", (id, d) => {
+      exigirIdArquivo(id);
+      const o = d && typeof d === "object" ? d : {};
+      if (nfeImportada) throw new Error(`Esta NF-e já foi importada em ${nfeImportada}.`);
+      const mapa = o.mapeamentos && typeof o.mapeamentos === "object" ? o.mapeamentos : {};
+      for (const v of Object.values(mapa)) if (v !== null && !produtos.some((p) => p.id === Number(v))) throw new Error("Produto vinculado não encontrado.");
+      let criados = 0;
+      let atualizados = 0;
+      for (const it of nfe.itens) {
+        const alvo = it.index in mapa ? mapa[it.index] : it.produto_id;
+        if (alvo === null || alvo === undefined) criados += 1;
+        else {
+          produtos.find((p) => p.id === Number(alvo)).quantidade += it.quantidade;
+          atualizados += 1;
+        }
+      }
+      nfeImportada = "2026-01-01 12:00:00";
+      mudou("produto", "importado");
+      return { numero_nfe: "123", fornecedor: "Fornecedor X", produtos_criados: criados, produtos_atualizados: atualizados, contas_lancadas: o.lancar_duplicatas === false ? 0 : 1, valor_total: "260.00", mensagem: "NF-e #123 importada com sucesso!" };
+    }),
+  };
+}
+
 // @@SECOES@@
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
@@ -746,6 +798,7 @@ export function criarMockCatalogo(ctx) {
     ...secaoInventario(base),
     ...secaoCompras(base),
     ...secaoEtiquetas(base),
+    ...secaoImportar(base),
     // @@SPREADS@@
   };
 }

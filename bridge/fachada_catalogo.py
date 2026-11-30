@@ -262,3 +262,24 @@ class FachadaCatalogoMixin:
     @requer_permissao("etiquetas")
     def etiqueta_gerar(self, dados: Any, pasta_id: Any) -> Any:
         return self._cat().etiqueta_gerar(dados, pasta_id)
+
+    # -- importações (ações da tela ADICIONAR) --
+    @safe_call
+    @requer_permissao("adicionar")
+    def importar_csv_validar(self, arquivo_id: Any) -> Any:
+        return self._cat().importar_csv_validar(arquivo_id)
+
+    @safe_call
+    @requer_permissao("adicionar")
+    def importar_csv_confirmar(self, arquivo_id: Any) -> Any:
+        return self._cat().importar_csv_confirmar(arquivo_id)
+
+    @safe_call
+    @requer_permissao("adicionar")
+    def importar_nfe_analisar(self, arquivo_id: Any) -> Any:
+        return self._cat().importar_nfe_analisar(arquivo_id)
+
+    @safe_call
+    @requer_permissao("adicionar")
+    def importar_nfe_confirmar(self, arquivo_id: Any, dados: Any = None) -> Any:
+        return self._cat().importar_nfe_confirmar(arquivo_id, dados)
