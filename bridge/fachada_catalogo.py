@@ -115,3 +115,34 @@ class FachadaCatalogoMixin:
     @requer_permissao("adicionar")
     def reposicao_listar(self) -> Any:
         return self._est().reposicao_listar()
+
+    # -- categorias e fornecedores --
+    @safe_call
+    @requer_permissao("categorias")
+    def categoria_arvore(self, tipo: Any = "produto") -> Any:
+        return self._cat().categoria_arvore(tipo)
+
+    @safe_call
+    @requer_permissao("categorias")
+    def categoria_salvar(self, dados: Any) -> Any:
+        return self._cat().categoria_salvar(dados)
+
+    @safe_call
+    @requer_permissao("categorias")
+    def categoria_remover(self, dados: Any) -> Any:
+        return self._cat().categoria_remover(dados)
+
+    @safe_call
+    @requer_permissao("fornecedores")
+    def fornecedor_listar(self) -> Any:
+        return self._cat().fornecedor_listar()
+
+    @safe_call
+    @requer_permissao("fornecedores")
+    def fornecedor_adicionar(self, dados: Any) -> Any:
+        return self._cat().fornecedor_adicionar(dados)
+
+    @safe_call
+    @requer_permissao("fornecedores")
+    def fornecedor_remover(self, fornecedor_id: Any) -> Any:
+        return self._cat().fornecedor_remover(fornecedor_id)

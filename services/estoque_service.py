@@ -184,3 +184,42 @@ class EstoqueService:
             linhas = cur.fetchall()
         itens = [{"id": r[0], "nome": r[1], "quantidade": r[2], "estoque_minimo": r[3], "categoria": r[4], "qtd_repor": r[5]} for r in linhas]
         return {"itens": itens, "texto": self.texto_reposicao_whatsapp(itens)}
+
+
+    # ==================== Fornecedores (fornecedores_manager) ====================
+
+    def listar_fornecedores(self) -> list:
+        """Fornecedores (cadastro global, sem loja) como dicts id/nome/contato/produto_fornecido."""
+        from services.cadastro_service import CadastroService
+
+        with self.db._lock:
+            linhas = CadastroService(self.db).listar_fornecedores()
+        return [
+            {"id": int(r["id"]), "nome": r.get("nome") or "", "contato": r.get("contato") or "",
+             "produto_fornecido": r.get("produto_fornecido") or ""}
+            for r in linhas
+        ]
+
+    def adicionar_fornecedor(self, nome, contato, produto_fornecido) -> dict:
+        """Cadastra fornecedor; como no legado, os três campos são obrigatórios."""
+        from services.cadastro_service import CadastroService
+
+        valores = [str(v or "").strip() for v in (nome, contato, produto_fornecido)]
+        if not all(valores):
+            raise ValueError("Preencha todos os campos.")
+        with self.db._lock:
+            CadastroService(self.db).adicionar_fornecedor(*valores)
+        return {"mensagem": "Item adicionado!"}
+
+    def remover_fornecedor(self, fornecedor_id) -> dict:
+        from services.cadastro_service import CadastroService
+
+        try:
+            fid = int(str(fornecedor_id).strip())
+        except (TypeError, ValueError):
+            raise ValueError("Selecione um fornecedor.") from None
+        with self.db._lock:
+            if fid not in {r["id"] for r in self.listar_fornecedores()}:
+                raise ValueError("Fornecedor não encontrado.")
+            CadastroService(self.db).remover_fornecedor(fid)
+        return {"mensagem": "Item removido!"}

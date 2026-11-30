@@ -279,6 +279,108 @@ function secaoKits(b) {
   };
 }
 
+// ---------------------------------------------------------------- CATEGORIAS + FORNECEDORES
+function secaoCadastros(b) {
+  const { proteger, mudou } = b;
+  const arvores = {
+    produto: [{ nome: "Material", subs: [{ nome: "Malha", subsubs: ["Lisa", "Estampada"], tamanhos: ["P", "M", "G"] }] }, { nome: "Produto Pronto", subs: [] }],
+    gasto: [{ nome: "Aluguel", subs: [] }],
+  };
+  const fornecedores = [{ id: 1, nome: "Têxtil Sul", contato: "(11) 99999-0000", produto_fornecido: "Malha" }];
+  const tipoDe = (t) => {
+    const tipo = txt(t) || "produto";
+    if (!arvores[tipo]) throw new Error("Tipo de categoria inválido.");
+    return arvores[tipo];
+  };
+  const NIVEIS = ["categoria", "subcategoria", "sub_subcategoria", "tamanho"];
+  const achaCat = (lista, nome) => {
+    const c = lista.find((x) => x.nome === nome);
+    if (!c) throw new Error("Categoria não encontrada.");
+    return c;
+  };
+  const achaSub = (cat, nome) => {
+    const s = cat.subs.find((x) => x.nome === nome);
+    if (!s) throw new Error("Subcategoria não encontrada.");
+    return s;
+  };
+  return {
+    categoria_arvore: proteger("categorias", (tipo) => ({
+      tipo: txt(tipo) || "produto",
+      categorias: [...tipoDe(tipo)].sort((a, c) => a.nome.localeCompare(c.nome, "pt-BR")).map((c) => ({
+        nome: c.nome, subcategorias: c.subs.map((s) => ({ nome: s.nome, sub_subcategorias: [...s.subsubs], tamanhos: [...s.tamanhos] })),
+      })),
+    })),
+    categoria_salvar: proteger("categorias", (d) => {
+      exigirDict(d);
+      const lista = tipoDe(d.tipo);
+      if (!NIVEIS.includes(d.nivel)) throw new Error("Nível de categoria inválido.");
+      const nome = txt(d.nome);
+      if (d.nivel === "categoria") {
+        if (!nome) throw new Error("Digite um nome para a categoria.");
+        if (lista.some((c) => c.nome === nome)) throw new Error(`Categoria '${nome}' já existe.`);
+        lista.push({ nome, subs: [] });
+        mudou("categoria", "criada");
+        return { mensagem: `Categoria '${nome}' adicionada!` };
+      }
+      const cat = achaCat(lista, txt(d.categoria));
+      if (d.nivel === "subcategoria") {
+        if (!nome) throw new Error("Informe o nome da subcategoria.");
+        if (cat.subs.some((s) => s.nome === nome)) throw new Error("Subcategoria já existe.");
+        cat.subs.push({ nome, subsubs: [], tamanhos: [] });
+        mudou("categoria", "criada");
+        return { mensagem: `Subcategoria '${nome}' adicionada!` };
+      }
+      const sub = achaSub(cat, txt(d.subcategoria));
+      if (d.nivel === "sub_subcategoria") {
+        if (!nome) throw new Error("Informe a sub-subcategoria.");
+        if (sub.subsubs.includes(nome)) throw new Error("Sub-subcategoria já existe.");
+        sub.subsubs.push(nome);
+        mudou("categoria", "criada");
+        return { mensagem: `Sub-subcategoria '${nome}' adicionada!` };
+      }
+      if (!nome) throw new Error("Informe o tamanho.");
+      const tam = nome.toUpperCase();
+      if (!sub.tamanhos.includes(tam)) sub.tamanhos.push(tam);
+      mudou("categoria", "criada");
+      return { mensagem: `Tamanho '${tam}' adicionado!` };
+    }),
+    categoria_remover: proteger("categorias", (d) => {
+      exigirDict(d);
+      const lista = tipoDe(d.tipo);
+      if (!NIVEIS.includes(d.nivel)) throw new Error("Nível de categoria inválido.");
+      const nome = txt(d.nome);
+      const cat = achaCat(lista, d.nivel === "categoria" ? nome : txt(d.categoria));
+      if (d.nivel === "categoria") lista.splice(lista.indexOf(cat), 1);
+      else if (d.nivel === "subcategoria") cat.subs.splice(cat.subs.indexOf(achaSub(cat, nome)), 1);
+      else {
+        const sub = achaSub(cat, txt(d.subcategoria));
+        const alvo = d.nivel === "tamanho" ? sub.tamanhos : sub.subsubs;
+        const i = alvo.indexOf(nome);
+        if (i >= 0) alvo.splice(i, 1);
+      }
+      mudou("categoria", "removida");
+      return { mensagem: "Item removido!" };
+    }),
+    fornecedor_listar: proteger("fornecedores", () => ({ fornecedores: fornecedores.map((f) => ({ ...f })) })),
+    fornecedor_adicionar: proteger("fornecedores", (d) => {
+      exigirDict(d);
+      const v = [d.nome, d.contato, d.produto_fornecido].map(txt);
+      if (!v.every(Boolean)) throw new Error("Preencha todos os campos.");
+      fornecedores.push({ id: Math.max(0, ...fornecedores.map((f) => f.id)) + 1, nome: v[0], contato: v[1], produto_fornecido: v[2] });
+      mudou("fornecedor", "criado");
+      return { mensagem: "Item adicionado!" };
+    }),
+    fornecedor_remover: proteger("fornecedores", (id) => {
+      const i = fornecedores.findIndex((f) => f.id === Number(id));
+      if (!Number.isInteger(Number(id)) || typeof id === "boolean" || id === null || id === "") throw new Error("Selecione um fornecedor.");
+      if (i < 0) throw new Error("Fornecedor não encontrado.");
+      fornecedores.splice(i, 1);
+      mudou("fornecedor", "removido");
+      return { mensagem: "Item removido!" };
+    }),
+  };
+}
+
 // @@SECOES@@
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
@@ -287,6 +389,7 @@ export function criarMockCatalogo(ctx) {
   return {
     ...secaoProdutos(base),
     ...secaoKits(base),
+    ...secaoCadastros(base),
     // @@SPREADS@@
   };
 }

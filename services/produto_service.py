@@ -410,3 +410,93 @@ class ProdutoService:
 
         CadastroService(self.db).remover_tarefa_estabelecimento(self._tarefa_da_loja(tarefa_id, loja_id))
         return {"mensagem": "Item removido!"}
+
+
+    # ==================== Categorias (categorias_manager) ====================
+
+    NIVEIS_CATEGORIA = ("categoria", "subcategoria", "sub_subcategoria", "tamanho")
+
+    @staticmethod
+    def _tipo_categoria(tipo: Any) -> str:
+        t = _texto(tipo) or "produto"
+        if t not in ("produto", "gasto"):
+            raise ValueError("Tipo de categoria inválido.")
+        return t
+
+    def arvore_categorias(self, tipo: Any = "produto") -> dict[str, Any]:
+        """Categoria -> subcategorias -> (sub-subcategorias, tamanhos), do tipo 'produto' ou 'gasto'."""
+        from services.cadastro_service import CadastroService
+
+        t = self._tipo_categoria(tipo)
+        cad = CadastroService(self.db)
+        with self.db._lock:
+            categorias = []
+            for cat in cad.listar_categorias(t):
+                subs = [
+                    {
+                        "nome": sub,
+                        "sub_subcategorias": cad.listar_sub_subcategorias(cat, sub, t),
+                        "tamanhos": cad.listar_tamanhos(cat, sub, t),
+                    }
+                    for sub in cad.listar_subcategorias(cat, t)
+                ]
+                categorias.append({"nome": cat, "subcategorias": subs})
+        return {"tipo": t, "categorias": categorias}
+
+    def salvar_categoria(self, tipo: Any, nivel: Any, categoria: Any, subcategoria: Any, nome: Any) -> dict[str, Any]:
+        """Adiciona um item em um nível da árvore; duplicidade vira ValueError com a mensagem do legado."""
+        from services.cadastro_service import CadastroService
+
+        t, cat, sub = self._tipo_categoria(tipo), _texto(categoria), _texto(subcategoria)
+        if nivel not in self.NIVEIS_CATEGORIA:
+            raise ValueError("Nível de categoria inválido.")
+        cad = CadastroService(self.db)
+        with self.db._lock:
+            if nivel == "categoria":
+                n = _texto(nome)
+                if not cad.adicionar_categoria(n, t):
+                    raise ValueError(f"Categoria '{n}' já existe.")
+                return {"mensagem": f"Categoria '{n}' adicionada!"}
+            self._existe_categoria(cad, t, cat, sub if nivel != "subcategoria" else "")
+            if nivel == "subcategoria":
+                if not cad.adicionar_subcategoria(cat, nome, t):
+                    raise ValueError("Subcategoria já existe.")
+                return {"mensagem": f"Subcategoria '{_texto(nome)}' adicionada!"}
+            if nivel == "sub_subcategoria":
+                if not cad.adicionar_sub_subcategoria(cat, sub, nome, t):
+                    raise ValueError("Sub-subcategoria já existe.")
+                return {"mensagem": f"Sub-subcategoria '{_texto(nome)}' adicionada!"}
+            tam = _texto(nome).upper()  # o legado gravava tamanhos em maiúsculas
+            cad.adicionar_tamanho(cat, sub, tam, t)  # duplicado é ignorado em silêncio (como no legado)
+            return {"mensagem": f"Tamanho '{tam}' adicionado!"}
+
+    def remover_categoria(self, tipo: Any, nivel: Any, categoria: Any, subcategoria: Any, nome: Any) -> dict[str, Any]:
+        """Remove um item (categoria remove em cascata); item inexistente vira ValueError."""
+        from services.cadastro_service import CadastroService
+
+        t, cat, sub, n = self._tipo_categoria(tipo), _texto(categoria), _texto(subcategoria), _texto(nome)
+        if nivel not in self.NIVEIS_CATEGORIA:
+            raise ValueError("Nível de categoria inválido.")
+        cad = CadastroService(self.db)
+        if nivel == "categoria":
+            cat = n  # no nível raiz o item removido é a própria categoria
+        with self.db._lock:
+            self._existe_categoria(cad, t, cat, sub if nivel in ("sub_subcategoria", "tamanho") else "")
+            if nivel == "subcategoria":
+                if n not in cad.listar_subcategorias(cat, t):
+                    raise ValueError("Subcategoria não encontrada.")
+                cad.remover_subcategoria(cat, n, t)
+            elif nivel == "sub_subcategoria":
+                cad.remover_sub_subcategoria(cat, sub, n, t)
+            elif nivel == "tamanho":
+                cad.remover_tamanho(cat, sub, n, t)
+            else:
+                cad.remover_categoria(cat, t)
+        return {"mensagem": "Item removido!"}
+
+    @staticmethod
+    def _existe_categoria(cad: Any, tipo: str, categoria: str, subcategoria: str) -> None:
+        if categoria not in cad.listar_categorias(tipo):
+            raise ValueError("Categoria não encontrada.")
+        if subcategoria and subcategoria not in cad.listar_subcategorias(categoria, tipo):
+            raise ValueError("Subcategoria não encontrada.")

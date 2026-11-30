@@ -135,6 +135,52 @@ def _reposicao(h, c, base, tema, shot_dir):
     _capturar(h, c, tema, shot_dir, "reposicao")
 
 
+def _categorias(h, c, base, tema, shot_dir):
+    _montar(h, c, base, tema, "categorias_manager", "#pg-cat-nova")
+    h.wait_selector(c, "[data-cat='Material']")
+    _clicar(c, "#pg-cat-add")
+    _esperar_texto(h, c, "Digite um nome para a categoria.")
+    _definir(c, "#pg-cat-nova", "Material")
+    _clicar(c, "#pg-cat-add")
+    _esperar_texto(h, c, "Categoria 'Material' já existe.")
+    _definir(c, "#pg-cat-nova", "Brinde")
+    _clicar(c, "#pg-cat-add")
+    _esperar_texto(h, c, "Categoria 'Brinde' adicionada!")
+    h.wait_selector(c, "[data-cat='Brinde']")
+    _clicar(c, "[data-cat='Brinde'] [data-acao='subcategoria']")
+    h.wait_selector(c, "#pg-cat-nome")
+    _definir(c, "#pg-cat-nome", "Linho")
+    _clicar(c, "#pg-cat-nome-ok")
+    h.wait_selector(c, "[data-cat='Brinde'] [data-sub='Linho']")
+    _clicar(c, "[data-cat='Material'] [data-sub='Malha'] [data-acao='tamanho']")
+    h.wait_selector(c, "#pg-cat-nome")
+    _definir(c, "#pg-cat-nome", "xg")
+    _clicar(c, "#pg-cat-nome-ok")
+    _esperar_texto(h, c, "XG")
+    _capturar(h, c, tema, shot_dir, "categorias")
+
+
+def _fornecedores(h, c, base, tema, shot_dir):
+    _montar(h, c, base, tema, "fornecedores_manager", "#pg-forn-add")
+    h.wait_selector(c, "[data-forn-id]")
+    _clicar(c, "#pg-forn-add")
+    _esperar_texto(h, c, "Preencha todos os campos.")
+    _definir(c, "#pg-forn-nome", "Distribuidora Norte")
+    _definir(c, "#pg-forn-contato", "(21) 98888-1111")
+    _definir(c, "#pg-forn-produto_fornecido", "Aviamentos")
+    _clicar(c, "#pg-forn-add")
+    _esperar_texto(h, c, "Item adicionado!")
+    _esperar_texto(h, c, "Distribuidora Norte - (21) 98888-1111 - Aviamentos")
+    _clicar(c, "[data-forn-id='1'] [data-acao='remover']")
+    h.wait_selector(c, "[data-confirmar]")
+    _clicar(c, "[data-confirmar]")
+    _esperar_texto(h, c, "Item removido!")
+    _capturar(h, c, tema, shot_dir, "fornecedores")
+
+
+
+
+
 # @@TELAS@@
 
 TELAS = (
@@ -142,6 +188,8 @@ TELAS = (
     ("lista", _lista),
     ("kits", _kits),
     ("reposicao", _reposicao),
+    ("categorias", _categorias),
+    ("fornecedores", _fornecedores),
     # @@REGISTRO@@
 )
 

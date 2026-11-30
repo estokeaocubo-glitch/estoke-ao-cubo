@@ -114,3 +114,50 @@ class CatalogoBridge:
         res = self._produtos().remover_tarefa(tarefa_id, loja)
         self._emitir("tarefa", "removida")
         return res
+
+
+    # --- categorias e fornecedores (categorias_manager / fornecedores_manager; cadastros globais, sem loja) ---
+    def _produto_svc(self):
+        from services.produto_service import ProdutoService
+
+        return ProdutoService(self._root._db)
+
+    def categoria_arvore(self, tipo: Any = "produto") -> dict:
+        self._ctx()
+        return self._produto_svc().arvore_categorias(tipo)
+
+    def categoria_salvar(self, dados: Any) -> dict:
+        self._ctx()
+        d = _dict(dados)
+        res = self._produto_svc().salvar_categoria(d.get("tipo"), d.get("nivel"), d.get("categoria"), d.get("subcategoria"), d.get("nome"))
+        self._emitir("categoria", "criada")
+        return res
+
+    def categoria_remover(self, dados: Any) -> dict:
+        self._ctx()
+        d = _dict(dados)
+        res = self._produto_svc().remover_categoria(d.get("tipo"), d.get("nivel"), d.get("categoria"), d.get("subcategoria"), d.get("nome"))
+        self._emitir("categoria", "removida")
+        return res
+
+    def _estoque_svc(self):
+        from services.estoque_service import EstoqueService
+
+        return EstoqueService(self._root._db)
+
+    def fornecedor_listar(self) -> dict:
+        self._ctx()
+        return {"fornecedores": self._estoque_svc().listar_fornecedores()}
+
+    def fornecedor_adicionar(self, dados: Any) -> dict:
+        self._ctx()
+        d = _dict(dados)
+        res = self._estoque_svc().adicionar_fornecedor(d.get("nome"), d.get("contato"), d.get("produto_fornecido"))
+        self._emitir("fornecedor", "criado")
+        return res
+
+    def fornecedor_remover(self, fornecedor_id: Any) -> dict:
+        self._ctx()
+        res = self._estoque_svc().remover_fornecedor(fornecedor_id)
+        self._emitir("fornecedor", "removido")
+        return res

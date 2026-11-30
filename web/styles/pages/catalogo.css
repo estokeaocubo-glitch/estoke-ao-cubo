@@ -140,6 +140,27 @@
   justify-content: flex-end;
 }
 
+/* Categorias: árvore, chips e linhas de ficha técnica */
+.pg-catalogo-sub {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.pg-catalogo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.pg-catalogo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
 /* Modais da frente */
 .pg-catalogo-modal {
   max-height: calc(100vh - var(--sp-8));
