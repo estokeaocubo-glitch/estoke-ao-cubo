@@ -62,24 +62,38 @@ def main() -> int:
         def js(expr: str):
             return c.eval_js(expr)
 
+        def esperar(expr: str, limite: float = 20.0) -> bool:
+            # Espera por condição (o boot sob carga varia muito); sleep fixo deixava a prova intermitente
+            fim_espera = time.monotonic() + limite
+            while time.monotonic() < fim_espera:
+                try:
+                    if js(expr):
+                        return True
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            return False
+
+        esperar("!!(window.pywebview && window.pywebview.api && window.pywebview.api.login)")
         js("window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));")
         js("window.pywebview.api.complete_first_access('variados', true).then(r => window.__fa = r)")
-        time.sleep(1.5)
+        esperar("window.__fa !== undefined")
         js("window.pywebview.api.login('admincentral', 'admin9438').then(r => window.__lg = r)")
-        time.sleep(2)
+        esperar("window.__lg !== undefined")
         js("location.hash = '#/inicio'; setTimeout(() => location.reload(), 50)")
-        time.sleep(5)
+        time.sleep(1)
+        esperar("!!document.querySelector('.topbar')")
         js("window.__csp = window.__csp || []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));")
         diag = js("JSON.stringify({hash: location.hash, fa: window.__fa || null, lg: window.__lg ? window.__lg.ok : null, txt: document.body.innerText.slice(0, 120)})")
         graficos = 0
-        for _ in range(20):  # espera o dashboard montar os cards de gráfico
+        for _ in range(40):  # espera o dashboard montar os cards de gráfico
             graficos = js("document.querySelectorAll('.chart-card, .card svg').length") or 0
             if graficos >= 2:
                 break
             time.sleep(0.5)
         js("location.hash = '#/t/vender'")
-        time.sleep(3)
-        pdv = js("Boolean(document.querySelector('#pdv-busca'))")
+        pdv = esperar("!!document.querySelector('#pdv-busca')")
+        time.sleep(1)  # deixa o PDV terminar de montar antes de ler violações e console
         violacoes = js("JSON.stringify(window.__csp || [])")
         erros = list(c.console_errors)
         print(json.dumps({"diag": diag, "svgs_inicio": graficos, "pdv": pdv, "violacoes": violacoes, "erros_console": erros[:5]}, ensure_ascii=False))
