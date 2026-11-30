@@ -66,3 +66,33 @@ class FachadaFinanceiroMixin:
     @_exige("gastos")
     def saldo_adicionar_entrada(self, valor: Any, descricao: Any = "") -> Any:
         return _financeiro(self).saldo_adicionar_entrada(valor, descricao)
+
+    # -- contas a pagar (permissão "contas_pagar") -----------------------------
+    @safe_call
+    @_exige("contas_pagar")
+    def conta_pagar_listar(self, status: Any = "Pendente") -> Any:
+        return _financeiro(self).conta_pagar_listar(status)
+
+    @safe_call
+    @_exige("contas_pagar")
+    def conta_pagar_criar(
+        self,
+        descricao: Any,
+        valor: Any,
+        data_vencimento: Any,
+        fornecedor_id: Any = None,
+        categoria: Any = "Outro",
+        total_parcelas: Any = 1,
+        observacao: Any = "",
+    ) -> Any:
+        return _financeiro(self).conta_pagar_criar(descricao, valor, data_vencimento, fornecedor_id, categoria, total_parcelas, observacao)
+
+    @safe_call
+    @_exige("contas_pagar")
+    def conta_pagar_pagar(self, conta_id: Any) -> Any:
+        return _financeiro(self).conta_pagar_pagar(conta_id)
+
+    @safe_call
+    @_exige("contas_pagar")
+    def conta_pagar_cancelar(self, conta_id: Any) -> Any:
+        return _financeiro(self).conta_pagar_cancelar(conta_id)

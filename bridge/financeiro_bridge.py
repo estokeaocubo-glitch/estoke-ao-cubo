@@ -30,6 +30,11 @@ class FinanceiroBridge:
 
         return FinanceiroService(self._root._db)
 
+    def _contas(self):
+        from services.contas_pagar_service import ContasPagarService
+
+        return ContasPagarService(self._root._db)
+
     def _avisar(self, area: str, acao: str, loja_id: int) -> None:
         self._root._events.emit("financeiro_changed", {"area": area, "acao": acao, "loja_id": loja_id})
 
@@ -58,3 +63,35 @@ class FinanceiroBridge:
         res = self._financeiro().registrar_entrada(valor, descricao, loja)
         self._avisar("saldo", "entrada", loja)
         return {"mensagem": "Saldo adicionado!", **res}
+
+    # -- contas a pagar -------------------------------------------------------
+    def conta_pagar_listar(self, status: Any = "Pendente") -> dict:
+        return self._contas().estado(status, self._loja())
+
+    def conta_pagar_criar(
+        self,
+        descricao: Any,
+        valor: Any,
+        data_vencimento: Any,
+        fornecedor_id: Any = None,
+        categoria: Any = "Outro",
+        total_parcelas: Any = 1,
+        observacao: Any = "",
+    ) -> dict:
+        loja = self._loja()
+        res = self._contas().criar(descricao, valor, data_vencimento, fornecedor_id, categoria, total_parcelas, observacao, loja)
+        self._avisar("contas_pagar", "criada", loja)
+        return res
+
+    def conta_pagar_pagar(self, conta_id: Any) -> dict:
+        loja = self._loja()
+        res = self._contas().pagar(conta_id, loja)
+        self._avisar("contas_pagar", "paga", loja)
+        self._avisar("gastos", "conta_paga", loja)
+        return res
+
+    def conta_pagar_cancelar(self, conta_id: Any) -> dict:
+        loja = self._loja()
+        res = self._contas().cancelar(conta_id, loja)
+        self._avisar("contas_pagar", "cancelada", loja)
+        return res

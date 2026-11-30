@@ -75,9 +75,32 @@ def _acao_saldo(c: Any, h: Any) -> None:
     _limpar_toasts(c)
 
 
+def _acao_contas_pagar(c: Any, h: Any) -> None:
+    h.wait_text(c, "Total Pendente")
+    _clicar(c, "#pgf-cp-aba-nova")
+    h.wait_selector(c, "#pgf-cp-salvar")
+    _clicar(c, "#pgf-cp-salvar")
+    h.wait_text(c, "Preencha a descrição.")
+    _preencher(c, "#pgf-cp-desc", "Smoke conta")
+    _preencher(c, "#pgf-cp-valor", "200,00")
+    _preencher(c, "#pgf-cp-parcelas", "2")
+    _clicar(c, "#pgf-cp-salvar")
+    h.wait_text(c, "Conta registrada!")
+    h.wait_text(c, "Smoke conta")
+    assert "1/2" in _texto(c) and "2/2" in _texto(c), "parcelas não listadas"
+    c.eval_js("document.querySelector('input[name=pgf-cp-sel]').click()")
+    h.wait_selector(c, "#pgf-cp-pagar:not([disabled])")
+    _clicar(c, "#pgf-cp-pagar")
+    h.wait_text(c, "Marcar esta conta como PAGA?")
+    c.eval_js("document.querySelector('.modal .btn-primary').click()")
+    h.wait_text(c, "Conta quitada com sucesso!")
+    _limpar_toasts(c)
+
+
 ROTEIROS: list[tuple[str, str, str, Callable[[Any, Any], None]]] = [
     ("gastos", "/m/gastos", "#pgf-gasto-valor", _acao_gastos),
     ("saldo", "/m/saldo", "#pgf-saldo-entrada", _acao_saldo),
+    ("contas_pagar", "/m/contas-pagar", "#pgf-cp-total", _acao_contas_pagar),
 ]
 
 

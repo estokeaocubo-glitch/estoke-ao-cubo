@@ -61,6 +61,14 @@ export function criarMockFinanceiro(ctx) {
     { id: 2, data: somarDias(hoje, -3), valor: 380.0, descricao: "Venda de produtos" },
   ];
 
+  let proximaConta = 4;
+  const fornecedores = [{ id: 1, nome: "Tecidos Silva" }, { id: 2, nome: "Aviamentos Norte" }];
+  const contas = [
+    { id: 1, descricao: "Energia elétrica", valor: 310.4, data_vencimento: somarDias(hoje, -2), fornecedor_id: null, status: "Pendente", parcela_atual: 1, total_parcelas: 1, categoria: "Serviços" },
+    { id: 2, descricao: "Fornecedor de tecidos", valor: 450.0, data_vencimento: somarDias(hoje, 9), fornecedor_id: 1, status: "Pendente", parcela_atual: 1, total_parcelas: 2, categoria: "Material" },
+    { id: 3, descricao: "Internet", valor: 119.9, data_vencimento: somarDias(hoje, -20), fornecedor_id: null, status: "Pago", parcela_atual: 1, total_parcelas: 1, categoria: "Serviços" },
+  ];
+
   const saldo = () => entradas.reduce((s, e) => s + e.valor, 0) - gastos.reduce((s, g) => s + g.valor, 0);
   const guarda = (fn) => async (...args) => {
     try {
@@ -68,6 +76,14 @@ export function criarMockFinanceiro(ctx) {
     } catch (e) {
       return fail("INVALID_INPUT", e.message);
     }
+  };
+  const contaPendente = (id) => {
+    const n = Number(id);
+    if (!Number.isInteger(n)) return { erro: fail("INVALID_INPUT", "Selecione uma conta.") };
+    const conta = contas.find((x) => x.id === n);
+    if (!conta) return { erro: fail("INVALID_INPUT", "Conta não encontrada.") };
+    if (conta.status !== "Pendente") return { erro: fail("INVALID_INPUT", `Só contas pendentes podem ser alteradas (esta está ${conta.status.toLowerCase()}).`) };
+    return { conta };
   };
   const avisar = (area, acao) => emitMock("financeiro_changed", { area, acao, loja_id: 1 });
 
@@ -141,5 +157,63 @@ export function criarMockFinanceiro(ctx) {
       avisar("saldo", "entrada");
       return ok({ mensagem: "Saldo adicionado!", saldo: dinheiro(saldo()), valor: dinheiro(v) });
     }),
+
+    // ---- Contas a pagar ----
+    async conta_pagar_listar(status = "Pendente") {
+      const err = guardarSimulado("contas_pagar"); if (err) return err;
+      const filtro = String(status || "Pendente");
+      if (!["Pendente", "Pago", "Todos"].includes(filtro)) return fail("INVALID_INPUT", "Filtro de status inválido (Pendente, Pago ou Todos).");
+      const h0 = hojeISO();
+      const lista = contas
+        .filter((c) => filtro === "Todos" || c.status === filtro)
+        .sort((a, b) => (a.data_vencimento < b.data_vencimento ? -1 : a.data_vencimento > b.data_vencimento ? 1 : a.id - b.id));
+      return ok({
+        filtro,
+        hoje: h0,
+        total_pendente: dinheiro(contas.filter((c) => c.status === "Pendente").reduce((s, c) => s + c.valor, 0)),
+        contas: lista.map((c) => ({
+          id: c.id, descricao: c.descricao, valor: dinheiro(c.valor), data_vencimento: c.data_vencimento,
+          fornecedor_nome: fornecedores.find((f) => f.id === c.fornecedor_id)?.nome || "Sem fornecedor",
+          status: c.status, parcela_texto: `${c.parcela_atual}/${c.total_parcelas}`, categoria: c.categoria,
+          vencida: c.status === "Pendente" && c.data_vencimento < h0,
+        })),
+        fornecedores: fornecedores.map((f) => ({ ...f })),
+      });
+    },
+    conta_pagar_criar: guarda(async (descricao, valor, dataVencimento, fornecedorId = null, categoria = "Outro", totalParcelas = 1, observacao = "") => {
+      const err = guardarSimulado("contas_pagar"); if (err) return err;
+      const v = parseValor(valor, "Valor inválido.", "Valor inválido.");
+      if (!dataValida(dataVencimento)) throw new Error("Data de vencimento inválida (use AAAA-MM-DD).");
+      if (!String(descricao || "").trim()) throw new Error("Preencha a descrição.");
+      if (typeof totalParcelas === "number" && !Number.isInteger(totalParcelas)) throw new Error("Número de parcelas inválido (1 a 60).");
+      const n = Number.parseInt(String(totalParcelas ?? 1).trim() || "1", 10);
+      if (!/^\d+$/.test(String(totalParcelas ?? 1).trim() || "1") || n < 1 || n > 60) throw new Error("Número de parcelas inválido (1 a 60).");
+      let forn = null;
+      if (fornecedorId !== null && fornecedorId !== "" && fornecedorId !== 0 && fornecedorId !== "0") {
+        forn = Number(fornecedorId);
+        if (!fornecedores.some((f) => f.id === forn)) throw new Error("Fornecedor inválido.");
+      }
+      for (let p = 1; p <= n; p += 1) {
+        contas.push({ id: proximaConta++, descricao: String(descricao).trim(), valor: Math.round((v / n) * 100) / 100, data_vencimento: somarDias(dataVencimento, 30 * (p - 1)), fornecedor_id: forn, status: "Pendente", parcela_atual: p, total_parcelas: n, categoria: String(categoria || "").trim() || "Outro" });
+      }
+      avisar("contas_pagar", "criada");
+      return ok({ mensagem: "Conta registrada!", valor: dinheiro(v), parcelas: n });
+    }),
+    async conta_pagar_pagar(contaId) {
+      const err = guardarSimulado("contas_pagar"); if (err) return err;
+      const c = contaPendente(contaId); if (c.erro) return c.erro;
+      c.conta.status = "Pago";
+      gastos.push({ id: proximoGasto++, data: hojeISO(), valor: c.conta.valor, categoria: c.conta.categoria, descricao: `Pgto: ${c.conta.descricao}`, tipo: "Variável" });
+      avisar("contas_pagar", "paga");
+      avisar("gastos", "conta_paga");
+      return ok({ mensagem: "Conta quitada com sucesso!" });
+    },
+    async conta_pagar_cancelar(contaId) {
+      const err = guardarSimulado("contas_pagar"); if (err) return err;
+      const c = contaPendente(contaId); if (c.erro) return c.erro;
+      c.conta.status = "Cancelado";
+      avisar("contas_pagar", "cancelada");
+      return ok({ mensagem: "Conta cancelada." });
+    },
   };
 }
