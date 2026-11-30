@@ -197,12 +197,49 @@ def _lojas_usuarios(c, h, port, shot_dir, tema):
     _esperar(c, "!document.body.innerText.includes('Senha@Forte2026')")  # a senha nunca aparece na tela
 
 
+# --------------------------------------------------------------------------- config
+def _config(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/config", "#imp-form")
+    _esperar(c, "document.querySelector('#imp-tipo').value === 'windows'")
+    _clicar(c, "#imp-testar")
+    h.wait_text(c, "Envio concluído")
+    _enviar(c, "#imp-form")
+    h.wait_text(c, "Configurações salvas!")
+    _foto(c, h, shot_dir, "config", tema)
+    # backup: restaurar exige a 2ª confirmação (digitar RESTAURAR) e só avisa para reabrir
+    _clicar(c, "#cfg-backup")
+    h.wait_selector(c, "#bk-lista")
+    _clicar(c, "#bk-lista tbody tr .btn-danger")
+    _clicar(c, "#op-confirmar-ok")
+    h.wait_selector(c, "#bk-palavra")
+    _preencher(c, "#bk-palavra", "RESTAURAR")
+    _clicar(c, "#bk-restaurar-ok")
+    h.wait_text(c, "abra o Estoke novamente")
+    # nota: segredo só como "configurado" e campo para substituir
+    _clicar(c, "#cfg-nota")
+    h.wait_selector(c, "#nota-form")
+    h.wait_text(c, "Configurado: sim")
+    _preencher(c, "#nota-csc", "CSC-NOVO")
+    _enviar(c, "#nota-form")
+    _esperar(c, "!document.body.innerText.includes('CSC-NOVO') && !document.querySelector('#nota-csc')?.value")
+    _clicar(c, "#cfg-calculo")
+    h.wait_selector(c, "#calc-form")
+    _preencher(c, "#calc-custo", "50")
+    _preencher(c, "#calc-venda", "80")
+    _enviar(c, "#calc-form")
+    _texto_em(c, "#calc-resultado", "Lucro: R$ 30,00")
+    _clicar(c, "#cfg-lojas")  # Lojas e Usuários dentro da própria Config
+    h.wait_selector(c, "#lu-form-loja")
+    h.wait_text(c, "Matriz Centro")
+
+
 CENARIOS: list[tuple[str, Callable]] = [
     ("mesas", _mesas),
     ("comandas", _comandas),
     ("cozinha", _cozinha),
     ("estabelecimento", _estabelecimento),
     ("lojas_usuarios", _lojas_usuarios),
+    ("config", _config),
     ("anota_tudo", _anota_tudo),
     ("clientes", _clientes),
     ("vendedores", _vendedores),

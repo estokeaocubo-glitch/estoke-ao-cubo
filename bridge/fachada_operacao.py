@@ -231,3 +231,88 @@ class FachadaOperacaoMixin:
     @requer_permissao("ver_config")
     def usuario_alterar_senha(self, usuario: Any, nova_senha: Any) -> dict:
         return self._op_sistema().usuario_alterar_senha(usuario, nova_senha)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_impressora_obter(self) -> dict:
+        return self._op_sistema().config_impressora_obter()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_impressora_salvar(self, payload: Any) -> dict:
+        return self._op_sistema().config_impressora_salvar(payload)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_impressora_testar(self) -> dict:
+        return self._op_sistema().config_impressora_testar()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_backup_listar(self) -> dict:
+        return self._op_sistema().config_backup_listar()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_backup_criar(self) -> dict:
+        return self._op_sistema().config_backup_criar()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_backup_exportar(self, pasta: Any) -> dict:
+        return self._op_sistema().config_backup_exportar(pasta)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_backup_restaurar(self, nome: Any, confirmacao: Any) -> dict:
+        return self._op_sistema().config_backup_restaurar(nome, confirmacao)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_relatorio_exportar(self, tipo: Any, periodo: Any, pasta: Any = None) -> dict:
+        return self._op_sistema().config_relatorio_exportar(tipo, periodo, pasta)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_nota_obter(self) -> dict:
+        return self._op_sistema().config_nota_obter()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_nota_salvar(self, payload: Any) -> dict:
+        return self._op_sistema().config_nota_salvar(payload)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_nota_logo(self, arquivo: Any) -> dict:
+        return self._op_sistema().config_nota_logo(arquivo)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_nota_preview(self, payload: Any) -> dict:
+        return self._op_sistema().config_nota_preview(payload)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_calc_margem(self, custo: Any, venda: Any) -> dict:
+        return self._op_sistema().config_calc_margem(custo, venda)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_nicho_obter(self) -> dict:
+        return self._op_sistema().config_nicho_obter()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_nicho_salvar(self, tipo: Any) -> dict:
+        return self._op_sistema().config_nicho_salvar(tipo)
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_admin_obter(self) -> dict:
+        return self._op_sistema().config_admin_obter()
+
+    @safe_call
+    @requer_permissao("ver_config")
+    def config_admin_salvar(self, payload: Any) -> dict:
+        return self._op_sistema().config_admin_salvar(payload)

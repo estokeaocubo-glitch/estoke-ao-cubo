@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Sub-ponte de sistema da Frente C (Marco 4): lojas, usuários e (nos próximos commits) Configurações e Chat IA.
+Sub-ponte de sistema da Frente C (Marco 4): lojas, usuários e Configurações.
 
 Regras:
 - sem SQL nem regra de negócio (tudo em ``services/``); aqui entram só os dados da sessão,
@@ -113,3 +113,81 @@ class SistemaBridge:
         self._cad().redefinir_senha_usuario(uid, nova_senha, op.get("perfil"))
         self._emitir("usuario", "senha")
         return {"id": uid, "mensagem": "Senha alterada!"}
+
+    # -- configurações: impressora --------------------------------------------------
+    def config_impressora_obter(self) -> dict:
+        self._operador()
+        return self._cfg().impressora_obter()
+
+    def config_impressora_salvar(self, payload: Any) -> dict:
+        self._operador()
+        return {"mensagem": self._cfg().impressora_salvar(payload)}
+
+    def config_impressora_testar(self) -> dict:
+        self._operador()
+        return {"mensagem": self._cfg().impressora_testar()}
+
+    # -- configurações: backup e relatório ------------------------------------------
+    def config_backup_listar(self) -> dict:
+        self._operador()
+        return {"backups": self._cfg().backup_listar()}
+
+    def config_backup_criar(self) -> dict:
+        self._operador()
+        return self._cfg().backup_criar()
+
+    def config_backup_exportar(self, pasta: Any) -> dict:
+        self._operador()
+        return self._cfg().backup_exportar(self._arquivo(pasta, "pasta"))
+
+    def config_backup_restaurar(self, nome: Any, confirmacao: Any) -> dict:
+        self._operador()
+        res = self._cfg().backup_restaurar(nome, confirmacao)
+        self._root._events.emit("config_changed", {"dominio": "backup", "acao": "restaurado"})
+        return res
+
+    def config_relatorio_exportar(self, tipo: Any, periodo: Any, pasta: Any = None) -> dict:
+        self._operador()
+        destino = self._arquivo(pasta, "pasta") if pasta else None
+        return self._cfg().relatorio_exportar(tipo, periodo, destino)
+
+    # -- configurações: nota/recibo -------------------------------------------------
+    def config_nota_obter(self) -> dict:
+        self._operador()
+        return self._cfg().nota_obter()
+
+    def config_nota_salvar(self, payload: Any) -> dict:
+        self._operador()
+        return {"mensagem": self._cfg().nota_salvar(payload)}
+
+    def config_nota_logo(self, arquivo: Any) -> dict:
+        self._operador()
+        return {"logo": self._cfg().nota_logo(self._arquivo(arquivo, "arquivo"))}
+
+    def config_nota_preview(self, payload: Any) -> dict:
+        self._operador()
+        return {"imagem": self._cfg().nota_preview(payload)}
+
+    # -- configurações: calculadora, nicho e credencial administrativa --------------
+    def config_calc_margem(self, custo: Any, venda: Any) -> dict:
+        self._operador()
+        return self._cfg().calcular_margem(custo, venda)
+
+    def config_nicho_obter(self) -> dict:
+        self._operador()
+        return self._cfg().nicho_obter()
+
+    def config_nicho_salvar(self, tipo: Any) -> dict:
+        self._operador()
+        msg = self._cfg().nicho_salvar(tipo)
+        self._root._events.emit("config_changed", {"dominio": "nicho", "acao": "alterado"})
+        return {"mensagem": msg}
+
+    def config_admin_obter(self) -> dict:
+        self._operador()
+        return self._cfg().admin_obter()
+
+    def config_admin_salvar(self, payload: Any) -> dict:
+        if str(self._operador().get("perfil") or "") != "admin":
+            raise PermissionError("Apenas administradores podem alterar a credencial administrativa.")
+        return {"mensagem": self._cfg().admin_salvar(payload)}

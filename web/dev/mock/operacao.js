@@ -616,6 +616,161 @@ function mockLojasUsuarios(ctx) {
   };
 }
 
+// Identificador opaco do seletor (formato igual ao da ponte real): o mock também recusa caminho cru.
+const FORMATO_ID = /^arq_[A-Za-z0-9_-]{22,}$/;
+
+function mockConfig(ctx) {
+  const { ok, fail, guardarSimulado, previewCfg } = ctx;
+  const guarda = () => guardarSimulado("ver_config");
+  const invalido = (msg) => fail("INVALID_INPUT", msg);
+  const texto = (v) => String(v ?? "").trim();
+  const idSeletor = (v) => (FORMATO_ID.test(String(v ?? "")) ? null : fail("PERMISSION_DENIED", "Seleção de arquivo inválida. Escolha o arquivo pelo seletor do aplicativo."));
+  const impressora = { enabled: true, tipo: "windows", printer_name: "Epson TM-T20", interface: "file", params_json: "{}" };
+  const backups = [
+    { nome: "estoque_backup_20261129_210000_000001.db.enc", data: "29/11/2026 21:00:00", tamanho: "1.4 MB", criptografado: "Sim" },
+    { nome: "estoque_backup_20261128_210000_000001.db.enc", data: "28/11/2026 21:00:00", tamanho: "1.3 MB", criptografado: "Sim" },
+  ];
+  const nota = {
+    empresa_nome: "Estoke Ao Cubo", empresa_email: "contato@estoke.example", empresa_telefone: "(11) 3000-0000", empresa_endereco: "Av. Brasil, 100",
+    empresa_cnpj: "12.345.678/0001-90", empresa_ie: "", mp_point_device_id: "", mensagem_rodape: "Obrigado pela preferência!", id_csc: "1",
+    ambiente: "homologacao", emitir_nfce_automatico: false, logo: "", segredos: { token_api: true, csc: false },
+  };
+  const NICHOS = [
+    ["pet_shop_agro", "Pet Shop & Agro", "🐾"], ["oficina_mecanica", "Oficina Mecânica", "🔧"], ["restaurante", "Restaurante & Bar", "🍽️"],
+    ["loja_roupa", "Loja de Roupas", "👔"], ["padaria_acougue", "Padaria & Açougue", "🥖"], ["variados", "Variados / Comércio Geral", "🏪"],
+  ];
+  let nichoAtual = previewCfg.nicho || "variados";
+  let admin = { usuario: "admincentral", senha_configurada: true };
+  let proxBackup = 3;
+  return {
+    async config_impressora_obter() {
+      return guarda() || ok({ ...impressora, impressoras: ["Epson TM-T20", "HP LaserJet"], tipos: ["text", "windows", "escpos"], interfaces: ["file", "usb", "network", "serial"] });
+    },
+    async config_impressora_salvar(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (!payload || typeof payload !== "object") return invalido("Dados inválidos.");
+      const tipo = texto(payload.tipo) || "text";
+      if (!["text", "windows", "escpos"].includes(tipo)) return invalido("Tipo de impressora inválido. Use: text, windows, escpos.");
+      const interf = texto(payload.interface) || "file";
+      if (!["file", "usb", "network", "serial"].includes(interf)) return invalido("Interface inválida. Use: file, usb, network, serial.");
+      const params = texto(payload.params_json) || "{}";
+      if (tipo === "escpos") {
+        try {
+          const j = JSON.parse(params);
+          if (!j || typeof j !== "object" || Array.isArray(j)) throw new Error("x");
+        } catch {
+          return invalido('Parâmetros (JSON) inválidos: informe um objeto, ex.: {"host": "192.168.0.10"}.');
+        }
+      }
+      Object.assign(impressora, { enabled: !!payload.enabled, tipo, printer_name: texto(payload.printer_name), interface: interf, params_json: params });
+      return ok({ mensagem: "Configurações salvas!" });
+    },
+    async config_impressora_testar() {
+      return guarda() || ok({ mensagem: "Envio concluído (ou mensagem registrada)." });
+    },
+    async config_backup_listar() {
+      return guarda() || ok({ backups: backups.map((b) => ({ ...b })) });
+    },
+    async config_backup_criar() {
+      const err = guarda();
+      if (err) return err;
+      const nome = `estoque_backup_20261130_${String(proxBackup++).padStart(6, "0")}.db.enc`;
+      backups.unshift({ nome, data: "30/11/2026 12:00:00", tamanho: "1.5 MB", criptografado: "Sim" });
+      return ok({ mensagem: "Backup criado com sucesso!", arquivo: nome });
+    },
+    async config_backup_exportar(pasta) {
+      const err = guarda() || idSeletor(pasta);
+      if (err) return err;
+      return ok({ mensagem: "Kit de recuperação exportado.", arquivo: "EstokeAoCubo_Backup_20261130_120000" });
+    },
+    async config_backup_restaurar(nome, confirmacao) {
+      const err = guarda();
+      if (err) return err;
+      if (texto(confirmacao) !== "RESTAURAR") return invalido("Confirmação obrigatória: digite RESTAURAR para restaurar.");
+      if (!backups.some((b) => b.nome === nome)) return invalido("Backup não encontrado.");
+      return ok({ mensagem: "Backup restaurado. Feche e abra o Estoke novamente para concluir a restauração.", reabrir: true });
+    },
+    async config_relatorio_exportar(tipo, periodo, pasta = null) {
+      const err = guarda();
+      if (err) return err;
+      if (!["vendas", "estoque", "financeiro"].includes(texto(tipo) || "vendas")) return invalido("Tipo de relatório inválido. Use: vendas, estoque, financeiro.");
+      if (!["hoje", "semana", "mes", "ano", "todos"].includes(texto(periodo) || "mes")) return invalido("Período inválido. Use: hoje, semana, mes, ano, todos.");
+      if (pasta) {
+        const e = idSeletor(pasta);
+        if (e) return e;
+      }
+      return ok({ mensagem: pasta ? "Relatório salvo na pasta escolhida." : "Relatório salvo na pasta de relatórios do Estoke.", arquivo: `relatorio_${texto(tipo) || "vendas"}_20261130_120000.html` });
+    },
+    async config_nota_obter() {
+      return guarda() || ok({ ...nota, segredos: { ...nota.segredos }, ambientes: ["homologacao", "producao"] });
+    },
+    async config_nota_salvar(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (!payload || typeof payload !== "object") return invalido("Dados inválidos.");
+      const ambiente = texto(payload.ambiente) || "homologacao";
+      if (!["homologacao", "producao"].includes(ambiente)) return invalido("Ambiente inválido. Use: homologacao, producao.");
+      for (const k of ["empresa_nome", "empresa_email", "empresa_telefone", "empresa_endereco", "empresa_cnpj", "empresa_ie", "mp_point_device_id", "mensagem_rodape", "id_csc"]) {
+        if (texto(payload[k]).length > 200) return invalido(`'${k.replace(/_/g, " ")}' deve ter no máximo 200 caracteres.`);
+        nota[k] = texto(payload[k]);
+      }
+      nota.ambiente = ambiente;
+      nota.emitir_nfce_automatico = !!payload.emitir_nfce_automatico;
+      for (const k of ["token_api", "csc"]) if (texto(payload[k])) nota.segredos[k] = true; // o valor nunca é guardado nem devolvido
+      return ok({ mensagem: "Configuração da nota salva!" });
+    },
+    async config_nota_logo(arquivo) {
+      const err = guarda() || idSeletor(arquivo);
+      if (err) return err;
+      nota.logo = "logo_empresa.png";
+      return ok({ logo: nota.logo });
+    },
+    async config_nota_preview(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (!payload || typeof payload !== "object") return invalido("Dados inválidos.");
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="200"><rect width="360" height="200" fill="#fff"/><text x="20" y="40" font-size="18">CUPOM DE PREVIA</text><text x="20" y="80" font-size="14">1x Produto exemplo   R$ 10,00</text></svg>';
+      return ok({ imagem: `data:image/svg+xml;base64,${btoa(svg)}` });
+    },
+    async config_calc_margem(custo, venda) {
+      const err = guarda();
+      if (err) return err;
+      const c = Number(String(custo ?? "").trim().replace(",", "."));
+      const v = Number(String(venda ?? "").trim().replace(",", "."));
+      if (!Number.isFinite(c) || !Number.isFinite(v) || String(custo ?? "").trim() === "" || String(venda ?? "").trim() === "") return invalido("Valores inválidos!");
+      if (c <= 0) return invalido("Custo deve ser > 0");
+      const lucro = v - c;
+      return ok({ lucro: lucro.toFixed(2), markup_pct: ((lucro / c) * 100).toFixed(1), margem_pct: (v > 0 ? (lucro / v) * 100 : 0).toFixed(1), retorno_por_real: (v / c).toFixed(2) });
+    },
+    async config_nicho_obter() {
+      return guarda() || ok({ atual: nichoAtual, nichos: NICHOS.map(([key, title, icon]) => ({ key, title, icon })) });
+    },
+    async config_nicho_salvar(tipo) {
+      const err = guarda();
+      if (err) return err;
+      const n = NICHOS.find(([key]) => key === texto(tipo));
+      if (!n) return invalido("Tipo de negócio inválido.");
+      nichoAtual = n[0];
+      return ok({ mensagem: `Tipo alterado para: ${n[1]}. As mudanças foram salvas e valem para os menus ao recarregar a tela.` });
+    },
+    async config_admin_obter() {
+      return guarda() || ok({ ...admin });
+    },
+    async config_admin_salvar(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (previewCfg.perfil !== "admin") return fail("PERMISSION_DENIED", "Apenas administradores podem alterar a credencial administrativa.");
+      if (!payload || typeof payload !== "object") return invalido("Dados inválidos.");
+      if (!texto(payload.usuario)) return invalido("Usuário não pode ser vazio.");
+      if (String(payload.senha ?? "").length < 4) return invalido("Senha deve ter pelo menos 4 caracteres.");
+      if (String(payload.senha) !== String(payload.confirmacao ?? "")) return invalido("As senhas não coincidem!");
+      admin = { usuario: texto(payload.usuario), senha_configurada: true };
+      return ok({ mensagem: "Credenciais atualizadas com sucesso!" });
+    },
+  };
+}
+
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
 export function criarMockOperacao(ctx) {
   const rest = criarEstadoRestaurante();
@@ -625,6 +780,7 @@ export function criarMockOperacao(ctx) {
     ...mockCozinha(ctx, rest),
     ...mockEstabelecimento(ctx),
     ...mockLojasUsuarios(ctx),
+    ...mockConfig(ctx),
     get_sidebar_menu: menuComEstabelecimento(ctx),
     ...mockClientes(ctx),
     ...mockVendedores(ctx),

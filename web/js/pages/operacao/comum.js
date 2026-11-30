@@ -205,3 +205,23 @@ export function formatarDia(iso) {
 
 /** Ganchos entre telas (evita import circular): Mesas deixa em `comandaAlvo` a comanda que a tela Comandas deve abrir. */
 export const ganchos = { comandaAlvo: null };
+
+/** Seletor nativo: devolve {id, nome} ou null (cancelado). O caminho nunca passa pelo JS. */
+export async function escolher(tipo) {
+  const res = tipo === "pasta" ? await call("selecionar_pasta") : await call("selecionar_arquivo", ["imagem"]);
+  if (!res.ok) {
+    toast(res.error?.message || "Não foi possível abrir o seletor.", "danger");
+    return null;
+  }
+  return res.data;
+}
+
+/** Desabilita o botão enquanto a ação roda. */
+export async function ocupado(botao, acao) {
+  botao.disabled = true;
+  try {
+    return await acao();
+  } finally {
+    botao.disabled = false;
+  }
+}
