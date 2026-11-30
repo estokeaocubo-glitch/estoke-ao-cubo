@@ -154,7 +154,7 @@ export async function montarLojasUsuarios(pai, ciclo, abaInicial = "lojas") {
     if (!(await confirmar({ titulo: "Confirmar", mensagem: "Desativar este usuário?", rotuloOk: "Desativar", perigo: true }))) return;
     const res = await call("usuario_desativar", u.id);
     if (!ciclo.ativo()) return;
-    if (!res.ok) return toast(res.error?.message || "Não foi possível desativar.", "danger");
+    if (!res.ok) return toast(res.error?.code === "PERMISSION_DENIED" ? `Acesso negado: ${res.error.message}` : res.error?.message || "Não foi possível desativar.", "danger");
     toast(res.data.mensagem, "success");
     await recarregar();
   }

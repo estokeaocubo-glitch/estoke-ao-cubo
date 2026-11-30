@@ -70,7 +70,9 @@ class SistemaBridge:
     def loja_remover(self, loja: Any) -> dict:
         self._operador()
         lid = _inteiro(loja, "loja")
-        self._cad().desativar_loja_da_tela(lid, self._root._session.loja_ativa_id)
+        sessao = self._root._session
+        ativa = int(sessao.loja_ativa_id or self._operador().get("loja_id") or 1)  # igual às demais pontes
+        self._cad().desativar_loja_da_tela(lid, ativa)
         self._emitir("loja", "desativada")
         return {"id": lid, "mensagem": "Loja desativada."}
 
@@ -203,7 +205,7 @@ class SistemaBridge:
         op = self._operador()
         uid = int(op.get("id") or 0)
         d = _dados(payload)
-        imagem = self._arquivo(d["imagem"], "arquivo") if d.get("imagem") else None  # só identificador do seletor
+        imagem = self._arquivo(d.get("imagem"), "arquivo") if d.get("imagem") else None  # só identificador do seletor
         svc = ChatIaService(self._root._db)
         pergunta = svc.validar(d.get("pergunta"), imagem)
         cancelado = threading.Event()
