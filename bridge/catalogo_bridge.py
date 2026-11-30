@@ -161,3 +161,18 @@ class CatalogoBridge:
         res = self._estoque_svc().remover_fornecedor(fornecedor_id)
         self._emitir("fornecedor", "removido")
         return res
+
+    # --- etiquetas (etiquetas_dialog) ---
+    def _etiquetas(self):
+        from services.etiqueta_service import EtiquetaService
+
+        return EtiquetaService(self._root._db)
+
+    def etiqueta_produtos(self, busca: Any = "") -> dict:
+        _, loja = self._ctx()
+        return self._etiquetas().produtos(loja, busca)
+
+    def etiqueta_gerar(self, dados: Any, pasta_id: Any) -> dict:
+        _, loja = self._ctx()
+        pasta = self._root._arquivos().resolver(pasta_id, "pasta")  # só identificador do seletor; caminho cru é recusado
+        return self._etiquetas().gerar(dados, loja, pasta)

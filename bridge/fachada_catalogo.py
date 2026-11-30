@@ -251,3 +251,14 @@ class FachadaCatalogoMixin:
     @requer_permissao("adicionar")
     def compras_pedidos(self, dados: Any = None) -> Any:
         return self._est().compras_pedidos(dados)
+
+    # -- etiquetas --
+    @safe_call
+    @requer_permissao("etiquetas")
+    def etiqueta_produtos(self, busca: Any = "") -> Any:
+        return self._cat().etiqueta_produtos(busca)
+
+    @safe_call
+    @requer_permissao("etiquetas")
+    def etiqueta_gerar(self, dados: Any, pasta_id: Any) -> Any:
+        return self._cat().etiqueta_gerar(dados, pasta_id)

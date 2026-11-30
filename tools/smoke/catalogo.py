@@ -288,6 +288,21 @@ def _compras(h, c, base, tema, shot_dir):
     _esperar_texto(h, c, "O envio automático por WhatsApp ainda não está ligado nesta versão.")
 
 
+def _etiquetas(h, c, base, tema, shot_dir):
+    _montar(h, c, base, tema, "etiquetas_dialog", "#pg-etq-gerar")
+    h.wait_selector(c, "#pg-etq-tabela [data-prod-id]")
+    _clicar(c, "#pg-etq-gerar")
+    _esperar_texto(h, c, "Selecione ao menos um produto.")
+    _clicar(c, "[data-prod-id='1']")
+    _clicar(c, "[data-prod-id='4']")
+    _esperar_texto(h, c, "2 produto(s) selecionado(s).")
+    _definir(c, "#pg-etq-copias", "2")
+    c.eval_js("document.querySelector('#pg-etq-qr').click()")
+    _clicar(c, "#pg-etq-gerar")
+    _esperar_texto(h, c, "4 etiqueta(s) gerada(s) na pasta escolhida.")
+    _capturar(h, c, tema, shot_dir, "etiquetas")
+
+
 # @@TELAS@@
 
 TELAS = (
@@ -302,6 +317,7 @@ TELAS = (
     ("producao", _producao),
     ("inventario", _inventario),
     ("compras", _compras),
+    ("etiquetas", _etiquetas),
     # @@REGISTRO@@
 )
 

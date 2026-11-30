@@ -198,6 +198,16 @@
   border-color: var(--accent);
 }
 
+/* Etiquetas e importações: avisos com quebra de linha e listas roláveis */
+.pg-catalogo-preline {
+  white-space: pre-line;
+}
+
+.pg-catalogo-rolagem {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
 /* Modais da frente */
 .pg-catalogo-modal {
   max-height: calc(100vh - var(--sp-8));

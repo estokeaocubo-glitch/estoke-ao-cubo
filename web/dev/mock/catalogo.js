@@ -701,6 +701,38 @@ function secaoCompras(b) {
   };
 }
 
+// ---------------------------------------------------------------- ETIQUETAS
+function secaoEtiquetas(b) {
+  const { proteger, produtos } = b;
+  return {
+    etiqueta_produtos: proteger("etiquetas", (busca) => {
+      const termo = txt(busca).toLowerCase();
+      const lista = produtos.filter((p) => !termo || p.nome.toLowerCase().includes(termo) || p.codigo_barras.toLowerCase().includes(termo))
+        .sort((a, c) => a.nome.localeCompare(c.nome, "pt-BR"));
+      return { disponivel: true, aviso: "", produtos: lista.map((p) => ({ id: p.id, nome: p.nome, preco: s2(p.preco), codigo_barras: p.codigo_barras })) };
+    }),
+    etiqueta_gerar: proteger("etiquetas", (d, pastaId) => {
+      exigirIdArquivo(pastaId);
+      exigirDict(d);
+      const ids = [...new Set((Array.isArray(d.produto_ids) ? d.produto_ids : []).filter((v) => typeof v !== "boolean" && Number.isInteger(Number(v)) && Number(v) > 0).map(Number))];
+      if (!ids.length) throw new Error("Selecione ao menos um produto.");
+      if (ids.length > 200) throw new Error("Selecione no máximo 200 produtos por geração.");
+      let copias = Number(String(d.copias ?? 1).trim());
+      if (!Number.isInteger(copias)) copias = 1;
+      copias = Math.max(1, copias);
+      if (copias > 50) throw new Error("Cópias por produto: use de 1 a 50.");
+      if (ids.length * copias > 500) throw new Error("Limite de 500 etiquetas por geração. Reduza produtos ou cópias.");
+      const formato = txt(d.formato || "png").toLowerCase();
+      if (!["png", "pdf"].includes(formato)) throw new Error("Formato inválido. Use PNG ou PDF.");
+      const achados = ids.filter((id) => produtos.some((p) => p.id === id));
+      if (!achados.length) throw new Error("Nenhuma etiqueta gerada.");
+      const total = achados.length * copias;
+      const arquivos = formato === "pdf" ? ["etiquetas_20260101_120000.pdf"] : achados.flatMap((id) => Array.from({ length: copias }, (_, i) => `etiqueta_${id}_20260101_120000${i ? `_${i + 1}` : ""}.png`));
+      return { gerados: total, arquivos: arquivos.slice(0, 20), total_arquivos: arquivos.length, mensagem: `${total} etiqueta(s) gerada(s) na pasta escolhida.` };
+    }),
+  };
+}
+
 // @@SECOES@@
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
@@ -713,6 +745,7 @@ export function criarMockCatalogo(ctx) {
     ...secaoProducao(base),
     ...secaoInventario(base),
     ...secaoCompras(base),
+    ...secaoEtiquetas(base),
     // @@SPREADS@@
   };
 }
