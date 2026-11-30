@@ -60,8 +60,10 @@ def test_parametros_validos_e_padroes(bridge, isolated_db):
     login_perfil(bridge, isolated_db, "gerente")
     for janela in (30, 60, 90, "60"):
         assert ok(bridge.compras_sugestao({"janela_dias": janela}))["janela_dias"] == int(janela)
-    for ruim in (45, 0, "abc", None, 3.5):
+    for ruim in (45, 0, "abc", 3.5):
         fail(bridge.compras_sugestao({"janela_dias": ruim}), "INVALID_INPUT", "Janela de análise inválida. Use 30, 60 ou 90 dias.")
+    for vazia in (None, "", "  "):  # None/vazia caem em 30, como no legado
+        assert ok(bridge.compras_sugestao({"janela_dias": vazia}))["janela_dias"] == 30
     r = ok(bridge.compras_sugestao({"janela_dias": 30, "dias_cobertura": "x", "lead_time_dias": ""}))
     assert (r["dias_cobertura"], r["lead_time_dias"]) == (15, 7)  # fallback silencioso do legado
     r = ok(bridge.compras_sugestao({"janela_dias": 30, "dias_cobertura": 0, "lead_time_dias": -4}))

@@ -293,8 +293,11 @@ class ComprasService:
     def parametros(dados: Any) -> tuple[int, int, int]:
         """Janela (30/60/90), cobertura e lead time; cobertura/lead inválidos caem no padrão (15/7), como no legado."""
         d = dados if isinstance(dados, dict) else {}
+        bruto = d.get("janela_dias")
+        if bruto is None or (isinstance(bruto, str) and not bruto.strip()):
+            bruto = 30  # ausente/None/vazio: padrão do legado
         try:
-            janela = int(str(d.get("janela_dias", 30)).strip())
+            janela = int(str(bruto).strip())
         except (TypeError, ValueError):
             janela = 0
         if janela not in (30, 60, 90):
