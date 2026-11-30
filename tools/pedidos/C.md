@@ -9,3 +9,25 @@ Métodos novos em `database.py`, migrações ou mudanças em arquivos congelados
 - **Pedido ao integrador:** abrir a lista do teste para os mixins das frentes (ex.: ignorar métodos definidos em `Fachada*Mixin` ou montar `chamadas` por frente). Depois disso, trocar `_permissao` por `requer_permissao` (alteração de uma linha, o decorador é o único ponto).
 
 - **Resolvido pelo integrador:** o teste aceita `@requer_permissao` em mixins; a fachada voltou a usar `requer_permissao` direto (`_permissao` removido).
+
+## 2. Reinício do app depois de restaurar backup (main.py / app_desktop.py, congelados)
+- **O quê:** o legado fecha o app após `db.restaurar_backup` (`_on_closing(confirmar=False)`). A ponte NÃO fecha a janela: `config_backup_restaurar` devolve `{mensagem, reabrir: true}` e emite `config_changed {dominio: "backup", acao: "restaurado"}`. A tela mostra o aviso "feche e abra o Estoke novamente".
+- **Pedido ao integrador:** ligar o encerramento/reinício controlado do app ao evento `config_changed` (dominio `backup`) ou ao retorno `reabrir`.
+- **Stub:** só o aviso na tela.
+
+## 3. Restaurar backup de arquivo externo: tipo de seletor "backup" (bridge/arquivos_bridge.py, congelado)
+- **O quê:** `TIPOS_ARQUIVO` não tem filtro para `.db.enc`/`.db`. Hoje a Config restaura apenas backups da lista interna (por nome validado contra `db.listar_backups()`, nunca por caminho).
+- **Pedido:** adicionar `"backup": "Backup do Estoke (*.enc;*.db)"`; a Frente C passa a aceitar `resolver(id, "arquivo")` em `config_backup_restaurar`.
+
+## 4. Aba "API Mobile" da Config adiada (QR de pareamento)
+- **O quê:** o legado gera QR com `api_server.criar_sessao_pareamento(user, ip_local)` (instância do app, `main.py`) e o payload contém token de sessão. A ponte não tem acesso ao `api_server` e o token não pode voltar ao JS.
+- **Pedido:** expor `EstokeBridge._api_server` (ou método do app) e definir se a ponte devolve só a imagem do QR (PNG em data URL, sem o payload em texto).
+- **Stub:** aba não existe na SPA.
+
+## 5. Menu real sem item para Lojas e Usuários (services/nicho_service.py, fora do manifesto)
+- **O quê:** no legado a tela abre pela CONFIG; na SPA a Config tem a aba "Lojas e Usuários". A ação `lojas_usuarios_dialog` está registrada (o mock do preview adiciona o item "LOJAS E USUÁRIOS" ao menu para o smoke).
+- **Pedido:** se quiserem item próprio no menu, mapear `"LOJAS E USUÁRIOS" -> "lojas_usuarios_dialog"` em `BOTAO_ACAO_MAP` com permissão `ver_config`.
+
+## 6. Menu não reflete o novo tipo de negócio sem recarregar
+- **O quê:** `config_nicho_salvar` grava `set_business_type` e emite `config_changed {dominio: "nicho"}`; o shell (`web/js/pages/shell.js`, congelado) não escuta esse evento.
+- **Pedido:** recarregar bootstrap/menu ao receber `config_changed` com `dominio == "nicho"`.

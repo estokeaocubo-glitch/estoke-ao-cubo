@@ -9,6 +9,7 @@ import { renderComandas, desmontarComandas } from "./comandas.js";
 import { renderCozinha, desmontarCozinha } from "./cozinha.js";
 import { renderEstabelecimento, desmontarEstabelecimento } from "./estabelecimento.js";
 import { renderConfig, desmontarConfig } from "./config.js";
+import { renderChatIa, desmontarChatIa } from "./chat_ia.js";
 import { renderLojasUsuarios, desmontarLojasUsuarios } from "./lojas_usuarios.js";
 
 registrarTela("mesas_manager", { render: renderMesas, unmount: desmontarMesas });
@@ -20,3 +21,4 @@ registrarTela("clientes_manager", { render: renderClientes, unmount: desmontarCl
 registrarTela("vendedores_dialog", { render: renderVendedores, unmount: desmontarVendedores });
 registrarTela("lojas_usuarios_dialog", { render: renderLojasUsuarios, unmount: desmontarLojasUsuarios });
 registrarTela("config_dialog", { render: renderConfig, unmount: desmontarConfig });
+registrarTela("chat_ai", { render: renderChatIa, unmount: desmontarChatIa });

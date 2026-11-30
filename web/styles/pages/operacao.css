@@ -195,3 +195,33 @@
 .pg-operacao-raiz [hidden] {
   display: none;
 }
+
+/* Chat IA */
+.pg-operacao-chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 280px;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.pg-operacao-msg {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pg-operacao-msg-ia {
+  background: var(--surface-nested);
+}
+
+.pg-operacao-msg-voce {
+  align-self: flex-end;
+  max-width: 85%;
+  color: var(--accent);
+  border: var(--border);
+}
+

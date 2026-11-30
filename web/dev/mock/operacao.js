@@ -771,6 +771,57 @@ function mockConfig(ctx) {
   };
 }
 
+function mockChatIa(ctx) {
+  const { ok, fail, guardarSimulado, emitMock } = ctx;
+  const guarda = () => guardarSimulado("chat_ia");
+  const FORMATO_ID = /^arq_[A-Za-z0-9_-]{22,}$/;
+  let ativo = null; // { jobId, timer, cancelado }
+  let proximo = 1;
+
+  // Respostas simuladas (nada de IA real): consulta, ação no banco ("✅") e padrão.
+  function responder(pergunta) {
+    const p = pergunta.toLowerCase();
+    if (/^(chave para ia|api key)\s*:/.test(p)) return { resposta: "✅ Chave de API salva e IA ativada com sucesso! Em que posso ajudar com seu estoque?", atualizou: true };
+    if (p.includes("registre um gasto")) return { resposta: "✅ Gasto registrado em Material.", atualizou: true };
+    if (p.includes("resumo do dia")) return { resposta: "Resumo do dia: 12 vendas, R$ 1.250,00 em caixa e 3 produtos com estoque baixo.", atualizou: false };
+    return { resposta: "Desculpe, não entendi.\n\nTente comandos como:\n'Registre um gasto de 50 em Material'\n'Qual é o meu saldo?'", atualizou: false };
+  }
+
+  return {
+    async chat_ia_enviar(payload) {
+      const err = guarda();
+      if (err) return err;
+      if (!payload || typeof payload !== "object") return fail("INVALID_INPUT", "Dados inválidos.");
+      const pergunta = typeof payload.pergunta === "string" ? payload.pergunta.trim() : "";
+      if (!pergunta) return fail("INVALID_INPUT", "Digite uma pergunta ou comando.");
+      if (pergunta.length > 2000) return fail("INVALID_INPUT", "A pergunta deve ter no máximo 2000 caracteres.");
+      if (payload.imagem && !FORMATO_ID.test(String(payload.imagem))) return fail("PERMISSION_DENIED", "Seleção de arquivo inválida. Escolha o arquivo pelo seletor do aplicativo.");
+      if (ativo) return fail("INVALID_INPUT", "Aguarde a resposta anterior ou cancele-a.");
+      const jobId = `chat${proximo++}`;
+      const estado = { jobId, cancelado: false, timer: null };
+      estado.timer = setTimeout(() => {
+        ativo = null;
+        const res = responder(pergunta);
+        if (estado.cancelado) {
+          emitMock("job_failed", { job_id: jobId, nome: "chat_ia", ok: false, data: null, error: { code: "JOB_CANCELLED", message: "Resposta descartada porque você cancelou." } });
+          return;
+        }
+        if (res.atualizou) emitMock("dashboard:tick", { origem: "chat_ia" });
+        emitMock("job_done", { job_id: jobId, nome: "chat_ia", ok: true, data: res, error: null });
+      }, 700);
+      ativo = estado;
+      return ok({ job_id: jobId });
+    },
+    async chat_ia_cancelar(jobId) {
+      const err = guarda();
+      if (err) return err;
+      if (!ativo || ativo.jobId !== jobId) return ok({ cancelado: false });
+      ativo.cancelado = true;
+      return ok({ cancelado: true });
+    },
+  };
+}
+
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
 export function criarMockOperacao(ctx) {
   const rest = criarEstadoRestaurante();
@@ -781,6 +832,7 @@ export function criarMockOperacao(ctx) {
     ...mockEstabelecimento(ctx),
     ...mockLojasUsuarios(ctx),
     ...mockConfig(ctx),
+    ...mockChatIa(ctx),
     get_sidebar_menu: menuComEstabelecimento(ctx),
     ...mockClientes(ctx),
     ...mockVendedores(ctx),

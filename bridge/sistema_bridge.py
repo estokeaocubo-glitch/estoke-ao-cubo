@@ -11,8 +11,10 @@ Regras:
 from __future__ import annotations
 
 import logging
+import threading
 from typing import TYPE_CHECKING, Any
 
+from bridge import BridgeError
 from bridge.cadastro_bridge import _dados, _inteiro, _txt
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -25,6 +27,8 @@ PERFIS = ("admin", "gerente", "vendedor", "caixa")
 class SistemaBridge:
     def __init__(self, root: "EstokeBridge") -> None:
         self._root = root
+        self._chat_lock = threading.Lock()
+        self._chat_ativos: dict[int, list] = {}  # usuário -> [job_id, evento de cancelamento]
 
     # -- acesso a services/sessão ------------------------------------------------
     def _cad(self) -> Any:
@@ -191,3 +195,58 @@ class SistemaBridge:
         if str(self._operador().get("perfil") or "") != "admin":
             raise PermissionError("Apenas administradores podem alterar a credencial administrativa.")
         return {"mensagem": self._cfg().admin_salvar(payload)}
+
+    # -- chat IA (job assíncrono com eventos job_*; uma pergunta por vez por usuário) ----
+    def chat_ia_enviar(self, payload: Any) -> dict:
+        from services.chat_ia_service import ChatIaService
+
+        op = self._operador()
+        uid = int(op.get("id") or 0)
+        d = _dados(payload)
+        imagem = self._arquivo(d["imagem"], "arquivo") if d.get("imagem") else None  # só identificador do seletor
+        svc = ChatIaService(self._root._db)
+        pergunta = svc.validar(d.get("pergunta"), imagem)
+        cancelado = threading.Event()
+        with self._chat_lock:
+            if uid in self._chat_ativos:
+                raise ValueError("Aguarde a resposta anterior ou cancele-a.")
+            self._chat_ativos[uid] = [None, cancelado]
+
+        def _executar() -> dict:
+            try:
+                if cancelado.is_set():
+                    raise BridgeError("JOB_CANCELLED", "Operação cancelada.")
+                try:
+                    res = svc.responder(pergunta, imagem)
+                except Exception as exc:  # nunca registra a pergunta (pode conter a chave da API)
+                    logger.warning("Chat IA falhou: %s", type(exc).__name__)
+                    raise BridgeError("AI_ERROR", "Erro ao consultar IA. Verifique a conexão e a chave de API.") from None
+                if res["atualizou"]:  # a IA mexeu no banco: o dashboard já escuta este evento
+                    self._root._events.emit("dashboard:tick", {"origem": "chat_ia"})
+                if cancelado.is_set():
+                    extra = " A ação pedida já tinha sido concluída." if res["atualizou"] else ""
+                    raise BridgeError("JOB_CANCELLED", "Resposta descartada porque você cancelou." + extra)
+                return res
+            finally:
+                with self._chat_lock:
+                    self._chat_ativos.pop(uid, None)
+
+        try:
+            job_id = self._root._jobs.iniciar("chat_ia", _executar)
+        except Exception:
+            with self._chat_lock:
+                self._chat_ativos.pop(uid, None)
+            raise
+        with self._chat_lock:
+            if uid in self._chat_ativos:
+                self._chat_ativos[uid][0] = job_id
+        return {"job_id": job_id}
+
+    def chat_ia_cancelar(self, job_id: Any) -> dict:
+        uid = int(self._operador().get("id") or 0)
+        with self._chat_lock:
+            ativo = self._chat_ativos.get(uid)
+            if not ativo or ativo[0] != job_id:
+                return {"cancelado": False}
+            ativo[1].set()
+        return {"cancelado": True}

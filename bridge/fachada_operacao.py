@@ -316,3 +316,15 @@ class FachadaOperacaoMixin:
     @requer_permissao("ver_config")
     def config_admin_salvar(self, payload: Any) -> dict:
         return self._op_sistema().config_admin_salvar(payload)
+
+    # -- chat IA (chave "chat_ia": a mesma do botão CHAT IA) --
+    @safe_call
+    @requer_permissao("chat_ia")
+    def chat_ia_enviar(self, payload: Any) -> dict:
+        return self._op_sistema().chat_ia_enviar(payload)
+
+    @safe_call
+    @requer_permissao("chat_ia")
+    def chat_ia_cancelar(self, job_id: Any) -> dict:
+        return self._op_sistema().chat_ia_cancelar(job_id)
+

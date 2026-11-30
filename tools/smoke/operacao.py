@@ -233,6 +233,31 @@ def _config(c, h, port, shot_dir, tema):
     h.wait_text(c, "Matriz Centro")
 
 
+# --------------------------------------------------------------------------- chat ia
+def _chat_ia(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/chat-ia", "#chat-pergunta")
+    h.wait_text(c, "Sou seu assistente inteligente")
+    _preencher(c, "#chat-pergunta", "Resumo do dia")
+    _enviar(c, "#chat-form")
+    h.wait_text(c, "Resumo do dia: 12 vendas")
+    _preencher(c, "#chat-pergunta", "Registre um gasto de 50 em Material")
+    _enviar(c, "#chat-form")
+    h.wait_text(c, "Gasto registrado em Material.")  # resposta com a marca de acao no banco
+    _foto(c, h, shot_dir, "chat_ia", tema)
+    # cancelamento: a resposta e descartada e o campo volta a aceitar perguntas
+    _preencher(c, "#chat-pergunta", "pergunta qualquer")
+    _enviar(c, "#chat-form")
+    _esperar(c, "!document.querySelector('#chat-cancelar').hidden")
+    _clicar(c, "#chat-cancelar")
+    h.wait_text(c, "Resposta descartada")
+    _esperar(c, "!document.querySelector('#chat-enviar').disabled")
+    # a chave da API digitada no chat nunca fica visivel
+    _preencher(c, "#chat-pergunta", "Chave para ia: CHAVE-SECRETA-123")
+    _enviar(c, "#chat-form")
+    h.wait_text(c, "Chave para IA: ")
+    _esperar(c, "!document.body.innerText.includes('CHAVE-SECRETA-123')")
+
+
 CENARIOS: list[tuple[str, Callable]] = [
     ("mesas", _mesas),
     ("comandas", _comandas),
@@ -240,6 +265,7 @@ CENARIOS: list[tuple[str, Callable]] = [
     ("estabelecimento", _estabelecimento),
     ("lojas_usuarios", _lojas_usuarios),
     ("config", _config),
+    ("chat_ia", _chat_ia),
     ("anota_tudo", _anota_tudo),
     ("clientes", _clientes),
     ("vendedores", _vendedores),
