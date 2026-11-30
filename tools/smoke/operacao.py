@@ -157,9 +157,19 @@ def _comandas(c, h, port, shot_dir, tema):
     _esperar(c, "!!document.querySelector('#cmd-historico')")
 
 
+# --------------------------------------------------------------------------- cozinha
+def _cozinha(c, h, port, shot_dir, tema):
+    _abrir(c, h, port, tema, "/m/cozinha", "#coz-colunas", nicho="restaurante")
+    _esperar(c, "document.querySelectorAll('#coz-colunas [data-item-id]').length >= 2")
+    _clicar(c, "[data-coluna='Recebido'] [data-item-id] .btn-primary")  # Recebido -> Preparando
+    _esperar(c, "document.querySelectorAll('[data-coluna=\"Preparando\"] [data-item-id]').length === 2")
+    _foto(c, h, shot_dir, "cozinha", tema)
+
+
 CENARIOS: list[tuple[str, Callable]] = [
     ("mesas", _mesas),
     ("comandas", _comandas),
+    ("cozinha", _cozinha),
     ("anota_tudo", _anota_tudo),
     ("clientes", _clientes),
     ("vendedores", _vendedores),

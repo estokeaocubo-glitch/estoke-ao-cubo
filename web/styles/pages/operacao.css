@@ -142,11 +142,23 @@
   color: var(--warning);
 }
 
-/* comandas (linhas e cartões) */
+/* comandas (linhas e cartões) e cozinha (colunas) */
 .pg-operacao-comanda {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--sp-3);
+}
+
+.pg-operacao-cozinha {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+@media (max-width: 900px) {
+  .pg-operacao-cozinha {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

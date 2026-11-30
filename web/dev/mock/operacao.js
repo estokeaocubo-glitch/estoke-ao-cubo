@@ -417,12 +417,42 @@ function mockComandas(ctx, rest) {
   };
 }
 
+function mockCozinha(ctx, rest) {
+  const { ok, fail, guardarSimulado } = ctx;
+  const guarda = () => guardarSimulado("mesas");
+  const pendente = (i) => ["Recebido", "Preparando"].includes(i.status) && rest.comandas.find((c) => c.id === i.comanda_id)?.status === "aberta";
+  return {
+    async cozinha_listar() {
+      const err = guarda();
+      if (err) return err;
+      const itens = rest.itens.filter(pendente).map((i) => {
+        const c = rest.comandas.find((x) => x.id === i.comanda_id);
+        const mesa = rest.mesas.find((m) => m.id === c.mesa_id);
+        const tipo = String(c.tipo_atendimento || "");
+        return { id: i.id, status: i.status, local: mesa ? `Mesa ${mesa.numero}` : tipo.charAt(0).toUpperCase() + tipo.slice(1), quantidade: i.quantidade, produto_nome: i.produto_nome, observacao: i.observacao, hora: String(i.data_hora).slice(11, 16), proximo_status: PROXIMO[i.status] || "" };
+      });
+      return ok({ itens, colunas: ["Recebido", "Preparando", "Pronto"] });
+    },
+    async cozinha_avancar(itemId) {
+      const err = guarda();
+      if (err) return err;
+      const id = inteiro(itemId, "item_id", ctx);
+      if (id.erro) return id.erro;
+      const it = rest.itens.find((x) => x.id === id.valor && pendente(x));
+      if (!it) return fail("INVALID_INPUT", "Item não encontrado.");
+      it.status = PROXIMO[it.status];
+      return ok({ id: it.id, status: it.status });
+    },
+  };
+}
+
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
 export function criarMockOperacao(ctx) {
   const rest = criarEstadoRestaurante();
   return {
     ...mockMesas(ctx, rest),
     ...mockComandas(ctx, rest),
+    ...mockCozinha(ctx, rest),
     get_sidebar_menu: menuComEstabelecimento(ctx),
     ...mockClientes(ctx),
     ...mockVendedores(ctx),

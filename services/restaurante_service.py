@@ -394,6 +394,16 @@ class RestauranteService:
         it = self._item_da_comanda(comanda_id, item_id, loja_id)
         return self._avancar(it, int(it["id"]))
 
+    def avancar_item_da_cozinha(self, item_id: Any, loja_id: int | None) -> str:
+        try:
+            iid = int(item_id)
+        except (TypeError, ValueError):
+            raise ValueError("Item inválido.") from None
+        it = next((i for i in self.itens_cozinha_pendentes(loja_id=loja_id) if int(i["id"]) == iid), None)
+        if not it:
+            raise ValueError("Item não encontrado.")
+        return self._avancar(it, iid)
+
     def _avancar(self, item: dict[str, Any], item_id: int) -> str:
         status = str(item.get("status") or "")
         if status not in self.FLUXO_ITEM[:-1]:

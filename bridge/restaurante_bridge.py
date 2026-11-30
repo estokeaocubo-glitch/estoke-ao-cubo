@@ -24,6 +24,7 @@ logger = logging.getLogger("EstokeAoCubo.bridge.restaurante")
 AREAS_MESA = ("Salão", "Varanda", "Área Externa", "VIP", "Balcão")
 
 
+COLUNAS_COZINHA = ("Recebido", "Preparando", "Pronto")
 _PROXIMO = {"Recebido": "Preparando", "Preparando": "Pronto", "Pronto": "Entregue"}
 
 
@@ -188,3 +189,28 @@ class RestauranteBridge:
         """Fechamento com pagamento reaproveita o PDV: fica para o integrador (D5)."""
         self._rest().comanda_aberta_da_loja(comanda_id, self._loja_id())
         raise BridgeError("NOT_IMPLEMENTED", "O fechamento da comanda com pagamento ainda não está disponível nesta versão. Use o PDV.")
+
+    # -- cozinha -------------------------------------------------------------------
+    def cozinha_listar(self) -> dict:
+        itens = []
+        for i in self._rest().itens_cozinha_pendentes(loja_id=self._loja_id()):
+            status = _txt(i.get("status"))
+            mesa = _limpo(i.get("mesa_numero"))
+            itens.append(
+                {
+                    "id": int(i["id"]),
+                    "status": status,
+                    "local": f"Mesa {int(mesa)}" if mesa is not None else _txt(i.get("tipo_atendimento")).capitalize(),
+                    "quantidade": int(i.get("quantidade") or 0),
+                    "produto_nome": _txt(i.get("produto_nome")),
+                    "observacao": _txt(i.get("observacao")),
+                    "hora": _txt(i.get("data_hora"))[11:16],
+                    "proximo_status": _proximo(status),
+                }
+            )
+        return {"itens": itens, "colunas": list(COLUNAS_COZINHA)}
+
+    def cozinha_avancar(self, item_id: Any) -> dict:
+        novo = self._rest().avancar_item_da_cozinha(item_id, self._loja_id())
+        self._emitir("cozinha", "item_status")
+        return {"id": int(item_id), "status": novo}

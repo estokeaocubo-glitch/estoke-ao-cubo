@@ -159,3 +159,13 @@ class FachadaOperacaoMixin:
     @requer_permissao("mesas")
     def comanda_fechar(self, comanda_id: Any) -> dict:
         return self._op_restaurante().comanda_fechar(comanda_id)
+
+    @safe_call
+    @requer_permissao("mesas")
+    def cozinha_listar(self) -> dict:
+        return self._op_restaurante().cozinha_listar()
+
+    @safe_call
+    @requer_permissao("mesas")
+    def cozinha_avancar(self, item_id: Any) -> dict:
+        return self._op_restaurante().cozinha_avancar(item_id)
