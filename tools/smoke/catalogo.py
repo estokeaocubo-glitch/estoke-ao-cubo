@@ -245,6 +245,32 @@ def _producao(h, c, base, tema, shot_dir):
     _capturar(h, c, tema, shot_dir, "producao")
 
 
+def _inventario(h, c, base, tema, shot_dir):
+    _montar(h, c, base, tema, "inventario_dialog", "#pg-inv-scan")
+    h.wait_selector(c, "#pg-inv-sessao option[value]")
+    _definir(c, "#pg-inv-scan", "999")
+    _clicar(c, "#pg-inv-registrar")
+    _esperar_texto(h, c, "Produto não encontrado para '999'.")
+    _definir(c, "#pg-inv-scan", "30*7891000100103")
+    _clicar(c, "#pg-inv-registrar")
+    _esperar_texto(h, c, "Camiseta Básica -> Contado: 30")
+    _esperar_texto(h, c, "Cego")
+    _clicar(c, "#pg-inv-exportar")
+    _esperar_texto(h, c, "Clique em 'Revelar Divergências' antes de exportar o relatório completo.")
+    _clicar(c, "#pg-inv-revelar")
+    _esperar_texto(h, c, "Divergentes: 1")
+    _clicar(c, "#pg-inv-exportar")
+    _esperar_texto(h, c, "Relatório salvo na pasta escolhida: inventario_")
+    _capturar(h, c, tema, shot_dir, "inventario")
+    _clicar(c, "#pg-inv-aplicar")
+    h.wait_selector(c, "#pg-inv-motivo-ok")
+    _clicar(c, "#pg-inv-motivo-ok")
+    _esperar_texto(h, c, "Motivo do ajuste é obrigatório.")
+    _definir(c, "#pg-inv-motivo", "Contagem anual")
+    _clicar(c, "#pg-inv-motivo-ok")
+    _esperar_texto(h, c, "Ajuste concluído com sucesso! 1 item(ns) atualizado(s) no estoque.")
+
+
 # @@TELAS@@
 
 TELAS = (
@@ -257,6 +283,7 @@ TELAS = (
     ("trocas", _trocas),
     ("insumos", _insumos),
     ("producao", _producao),
+    ("inventario", _inventario),
     # @@REGISTRO@@
 )
 

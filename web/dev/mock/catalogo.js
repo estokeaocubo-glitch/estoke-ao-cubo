@@ -517,6 +517,123 @@ function secaoProducao(b) {
   };
 }
 
+// ---------------------------------------------------------------- INVENTÁRIO
+const ID_ARQUIVO = /^arq_[A-Za-z0-9_-]{22,}$/;
+/** Espelha `ArquivosBridge.resolver`: só aceita identificador emitido pelo seletor (nunca caminho cru). */
+function exigirIdArquivo(id) {
+  if (typeof id !== "string" || !ID_ARQUIVO.test(id)) {
+    const e = new Error("Seleção de arquivo inválida. Escolha o arquivo pelo seletor do aplicativo.");
+    e.codigo = "PERMISSION_DENIED";
+    throw e;
+  }
+  return id;
+}
+
+function secaoInventario(b) {
+  const { ctx, proteger, mudou, produtos } = b;
+  const sessoes = [];
+  const itensPor = new Map(); // sessao_id -> [{produto_id, codigo_barras, nome_produto, qtd_sistema, qtd_contada}]
+  const reveladas = new Set();
+  const agora = () => new Date().toISOString().slice(0, 19).replace("T", " ");
+  const isento = () => ["admin", "gerente"].includes(ctx.previewCfg.perfil);
+  const qtd = (n) => (Number.isInteger(n) ? n : Math.round(n * 1000) / 1000);
+  const sessao = (id) => {
+    const sid = Number(id);
+    if (id === null || id === undefined || typeof id === "boolean" || !Number.isInteger(sid) || sid <= 0) throw new Error("Crie ou selecione uma sessão de inventário.");
+    const s = sessoes.find((x) => x.id === sid);
+    if (!s) throw new Error("Sessão de inventário não encontrada.");
+    return s;
+  };
+  const visao = (s) => {
+    const cego = s.status === "aberto" && !reveladas.has(s.id);
+    let total = 0;
+    let diverg = 0;
+    const itens = (itensPor.get(s.id) || []).slice().reverse().map((i) => {
+      const base = { produto_id: i.produto_id, codigo_barras: i.codigo_barras, nome_produto: i.nome_produto, qtd_contada: qtd(i.qtd_contada), contado_em: i.contado_em, qtd_sistema: null, divergencia: null, impacto: null };
+      if (cego) return base;
+      const d = i.qtd_contada - i.qtd_sistema;
+      const imp = Math.round(d * i.custo * 100) / 100;
+      total += imp;
+      diverg += d !== 0 ? 1 : 0;
+      return { ...base, qtd_sistema: qtd(i.qtd_sistema), divergencia: qtd(d), impacto: s2(imp) };
+    });
+    return { sessao: { ...s }, cego, itens, resumo: { itens_contados: itens.length, itens_divergentes: cego ? null : diverg, impacto_total: cego ? null : s2(total) } };
+  };
+  return {
+    inventario_sessoes: proteger("editar", () => ({ sessoes: sessoes.slice().reverse().slice(0, 25).map((s) => ({ ...s })), isento_supervisor: isento() })),
+    inventario_criar: proteger("editar", (obs) => {
+      const s = { id: sessoes.length + 1, status: "aberto", data_inicio: agora(), data_fim: "", observacoes: txt(obs).slice(0, 200) || "Nova contagem física" };
+      sessoes.push(s);
+      itensPor.set(s.id, []);
+      mudou("inventario", "criado");
+      return { sessao_id: s.id, mensagem: `Sessão #${s.id} criada.` };
+    }),
+    inventario_itens: proteger("editar", (id) => visao(sessao(id))),
+    inventario_registrar: proteger("editar", (id, entrada, somar = true) => {
+      const s = sessao(id);
+      if (s.status !== "aberto") throw new Error(`Sessão #${s.id} já está encerrada (${s.status}). Inicie uma nova sessão para continuar contando.`);
+      const bruto = txt(entrada);
+      if (!bruto) throw new Error("Informe o código de barras ou nome do produto.");
+      const m = bruto.match(/^\s*([0-9]+(?:[.,][0-9]+)?)\s*\*\s*(.+?)\s*$/);
+      let n = 1;
+      let termo = bruto;
+      if (m) {
+        n = Number(m[1].replace(",", "."));
+        termo = m[2].trim();
+        if (!(n > 0)) throw new Error("A quantidade informada antes de '*' deve ser maior que zero.");
+      }
+      const p = produtos.find((x) => x.codigo_barras === termo) || produtos.find((x) => x.nome.toLowerCase() === termo.toLowerCase());
+      if (!p) throw new Error(`Produto não encontrado para '${termo}'.`);
+      const lista = itensPor.get(s.id);
+      let it = lista.find((x) => x.produto_id === p.id);
+      if (it) {
+        it.qtd_contada = Math.round((somar ? it.qtd_contada + n : n) * 1000) / 1000;
+        it.contado_em = agora();
+        lista.splice(lista.indexOf(it), 1);
+        lista.push(it);
+      } else {
+        it = { produto_id: p.id, codigo_barras: p.codigo_barras, nome_produto: p.nome, qtd_sistema: p.quantidade, qtd_contada: n, custo: p.preco_compra, contado_em: agora() };
+        lista.push(it);
+      }
+      mudou("inventario", "contagem");
+      return { produto_id: p.id, nome_produto: p.nome, codigo_barras: p.codigo_barras, qtd_contada: qtd(it.qtd_contada) };
+    }),
+    inventario_revelar: proteger("editar", (id) => {
+      const s = sessao(id);
+      reveladas.add(s.id);
+      return visao(s);
+    }),
+    inventario_aplicar: proteger("editar", (id, motivo = "", grantId = null) => {
+      const s = sessao(id);
+      if (s.status !== "aberto") throw new Error(`Sessão #${s.id} já foi finalizada (${s.status}).`);
+      if (!reveladas.has(s.id)) throw new Error("Revele as divergências antes de aplicar o ajuste.");
+      const lista = itensPor.get(s.id);
+      if (!lista.length) throw new Error("Nenhum item foi contado nesta sessão de inventário.");
+      if (!isento() && !grantId) {
+        const e = new Error("Autorização de supervisor obrigatória para esta operação.");
+        e.codigo = "PERMISSION_DENIED";
+        throw e;
+      }
+      if (isento() && !txt(motivo)) throw new Error("Motivo do ajuste é obrigatório.");
+      for (const it of lista) produtos.find((p) => p.id === it.produto_id).quantidade = it.qtd_contada;
+      s.status = "concluido";
+      s.data_fim = agora();
+      mudou("inventario", "ajustado");
+      mudou("produto", "estoque");
+      return { itens_ajustados: lista.length, mensagem: `Ajuste concluído com sucesso! ${lista.length} item(ns) atualizado(s) no estoque.` };
+    }),
+    inventario_exportar_csv: proteger("editar", (id, pastaId) => {
+      exigirIdArquivo(pastaId);
+      const s = sessao(id);
+      const v = visao(s);
+      if (v.cego) throw new Error("Clique em 'Revelar Divergências' antes de exportar o relatório completo.");
+      if (!v.itens.length) throw new Error("Nenhum item contado para exportar.");
+      const nome = `inventario_${s.id}_20260101_120000.csv`;
+      return { arquivo: nome, mensagem: `Relatório salvo na pasta escolhida: ${nome}` };
+    }),
+  };
+}
+
 // @@SECOES@@
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
@@ -527,6 +644,7 @@ export function criarMockCatalogo(ctx) {
     ...secaoKits(base),
     ...secaoCadastros(base),
     ...secaoProducao(base),
+    ...secaoInventario(base),
     // @@SPREADS@@
   };
 }

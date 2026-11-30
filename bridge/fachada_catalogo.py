@@ -199,3 +199,39 @@ class FachadaCatalogoMixin:
     @requer_permissao("producao")
     def producao_registrar(self, dados: Any) -> Any:
         return self._est().producao_registrar(dados)
+
+    # -- inventário --
+    @safe_call
+    @requer_permissao("editar")
+    def inventario_sessoes(self) -> Any:
+        return self._est().inventario_sessoes()
+
+    @safe_call
+    @requer_permissao("editar")
+    def inventario_criar(self, observacoes: Any = "") -> Any:
+        return self._est().inventario_criar(observacoes)
+
+    @safe_call
+    @requer_permissao("editar")
+    def inventario_itens(self, sessao_id: Any) -> Any:
+        return self._est().inventario_itens(sessao_id)
+
+    @safe_call
+    @requer_permissao("editar")
+    def inventario_registrar(self, sessao_id: Any, entrada: Any, somar: Any = True) -> Any:
+        return self._est().inventario_registrar(sessao_id, entrada, somar)
+
+    @safe_call
+    @requer_permissao("editar")
+    def inventario_revelar(self, sessao_id: Any) -> Any:
+        return self._est().inventario_revelar(sessao_id)
+
+    @safe_call
+    @requer_permissao("editar")
+    def inventario_aplicar(self, sessao_id: Any, motivo: Any = "", grant_id: Any = None) -> Any:
+        return self._est().inventario_aplicar(sessao_id, motivo, grant_id)
+
+    @safe_call
+    @requer_permissao("editar")
+    def inventario_exportar_csv(self, sessao_id: Any, pasta_id: Any) -> Any:
+        return self._est().inventario_exportar_csv(sessao_id, pasta_id)

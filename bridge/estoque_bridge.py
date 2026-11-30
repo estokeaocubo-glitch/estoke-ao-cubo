@@ -22,6 +22,7 @@ def _dict_obrigatorio(valor: Any) -> dict:
 class EstoqueBridge:
     def __init__(self, root: "EstokeBridge") -> None:
         self._root = root
+        self._reveladas: set[tuple[int, int]] = set()  # (operador, sessão de inventário) com divergências reveladas
 
     def _ctx(self) -> tuple[dict, int]:
         sessao = self._root._session
@@ -120,3 +121,70 @@ class EstoqueBridge:
         res = self._producao().produzir_da_loja(d.get("ficha_id"), d.get("quantidade"), d.get("observacao"), loja)
         self._emitir("producao", "registrada")
         return res
+
+    # --- inventário (inventario_dialog) ---
+    def _inventario(self):
+        from services.inventario_service import InventarioService
+
+        return InventarioService(self._root._db)
+
+    def inventario_sessoes(self) -> dict:
+        from bridge import PERFIS_MULTI_LOJA
+
+        user, loja = self._ctx()
+        return {"sessoes": self._inventario().listar_sessoes(loja), "isento_supervisor": str(user.get("perfil") or "") in PERFIS_MULTI_LOJA}
+
+    def inventario_criar(self, observacoes: Any = "") -> dict:
+        user, loja = self._ctx()
+        res = self._inventario().criar_sessao(int(user.get("id") or 0), loja, observacoes)
+        self._emitir("inventario", "criado")
+        return res
+
+    def inventario_itens(self, sessao_id: Any) -> dict:
+        user, loja = self._ctx()
+        svc = self._inventario()
+        sid = svc.sessao_da_loja(sessao_id, loja)["id"]
+        return svc.itens(sid, loja, (int(user.get("id") or 0), sid) in self._reveladas)
+
+    def inventario_registrar(self, sessao_id: Any, entrada: Any, somar: Any = True) -> dict:
+        _, loja = self._ctx()
+        res = self._inventario().registrar(sessao_id, entrada, bool(somar), loja)
+        self._emitir("inventario", "contagem")
+        return res
+
+    def inventario_revelar(self, sessao_id: Any) -> dict:
+        user, loja = self._ctx()
+        svc = self._inventario()
+        sid = svc.sessao_da_loja(sessao_id, loja)["id"]
+        uid = int(user.get("id") or 0)
+        if (uid, sid) not in self._reveladas:
+            svc.registrar_revelacao(sid, loja, uid)
+            self._reveladas.add((uid, sid))
+        return svc.itens(sid, loja, True)
+
+    def inventario_aplicar(self, sessao_id: Any, motivo: Any = "", grant_id: Any = None) -> dict:
+        user, loja = self._ctx()
+        uid = int(user.get("id") or 0)
+        svc = self._inventario()
+        sessao = svc.sessao_da_loja(sessao_id, loja)
+        sid = sessao["id"]
+        if sessao["status"] == "aberto" and (uid, sid) not in self._reveladas:
+            raise ValueError("Revele as divergências antes de aplicar o ajuste.")
+        if sessao["status"] == "aberto" and not svc.itens(sid, loja, True)["itens"]:
+            raise ValueError("Nenhum item foi contado nesta sessão de inventário.")
+        auth = self._root._session.consumir_grant("inventario_ajuste", grant_id=grant_id, contexto={"inventario_id": str(sid)})
+        texto = str(motivo or "").strip() or ("" if auth.get("isento") else str(auth.get("motivo") or "").strip())
+        if not texto:
+            raise ValueError("Motivo do ajuste é obrigatório.")
+        res = svc.aplicar(sid, loja, texto, auth.get("supervisor_id") or uid, uid)
+        self._reveladas.discard((uid, sid))
+        self._emitir("inventario", "ajustado")
+        self._emitir("produto", "estoque")
+        return res
+
+    def inventario_exportar_csv(self, sessao_id: Any, pasta_id: Any) -> dict:
+        user, loja = self._ctx()
+        pasta = self._root._arquivos().resolver(pasta_id, "pasta")
+        svc = self._inventario()
+        sid = svc.sessao_da_loja(sessao_id, loja)["id"]
+        return svc.exportar_csv(sid, loja, (int(user.get("id") or 0), sid) in self._reveladas, pasta)
