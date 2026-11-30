@@ -81,12 +81,13 @@ def test_vendas_periodo_cancelavel_e_loja(bridge, isolated_db):
     _vender(isolated_db, 999.0, 1.0, loja_id=loja2, tx="t3")
     logar_admin(bridge)
     v = ok(bridge.relatorio_vendas("hoje"))
-    assert [i["transacao_id"] for i in v["itens"]] == ["t1"] and v["itens"][0]["cancelavel"] is True
+    assert [(i["transacao_id"], i["status"]) for i in v["itens"]] == [("t2", "Cancelada"), ("t1", "Concluída")]  # canceladas listadas
+    assert [i["cancelavel"] for i in v["itens"]] == [False, True]
     assert v["total_valor"] == "50.00" and v["total_lucro"] == "20.00" and v["qtd_vendas"] == 1
     assert v["formas_pagamento_mes"] == [{"forma": "PIX", "total": "50.00", "qtd": 1}]
     assert ok(bridge.relatorio_vendas())["periodo"] == "mes"
     for per in ("semana", "ano", "todos"):
-        assert len(ok(bridge.relatorio_vendas(per))["itens"]) == 1
+        assert len(ok(bridge.relatorio_vendas(per))["itens"]) == 2
     fail(bridge.relatorio_vendas("decada"), "INVALID_INPUT", "Período inválido")
     assert ok(bridge.relatorio_vendas("hoje", loja_id=loja2))["total_valor"] == "50.00"  # loja_id do JS é descartado
 

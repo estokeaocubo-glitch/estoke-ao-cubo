@@ -723,13 +723,15 @@ class RelatorioTelaService:
         per = _periodo_vendas(periodo)
         loja = int(loja_id)
         inicio = _inicio(per)
-        filtro = f"v.status != 'Cancelada' AND (v.loja_id = ? OR v.loja_id IS NULL){' AND v.data_venda >= ?' if inicio else ''}"
+        base = f"(v.loja_id = ? OR v.loja_id IS NULL){' AND v.data_venda >= ?' if inicio else ''}"
+        filtro = f"v.status != 'Cancelada' AND {base}"  # totais/KPIs seguem sem canceladas
         params: tuple = (loja, inicio) if inicio else (loja,)
+        # A lista inclui as canceladas (coluna Status = "Cancelada"), como o legado.
         lin = self._linhas(
             f"""SELECT v.id, v.data_venda, COALESCE(p.nome, 'Kit/Outro'), v.quantidade, v.valor_total, COALESCE(v.lucro, 0),
                        COALESCE(v.forma_pagamento, 'N/A'), COALESCE(v.cliente, 'N/A'), COALESCE(v.status, 'N/A'), COALESCE(v.transacao_id, '')
                 FROM vendas v LEFT JOIN produtos p ON v.produto_id = p.id
-                WHERE {filtro} ORDER BY v.data_venda DESC, v.id DESC LIMIT ?""",
+                WHERE {base} ORDER BY v.data_venda DESC, v.id DESC LIMIT ?""",
             params + (LIMITE_LINHAS + 1,),
         )
         tot = self._linhas(

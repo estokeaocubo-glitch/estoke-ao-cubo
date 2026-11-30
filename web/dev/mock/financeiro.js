@@ -299,10 +299,10 @@ export function criarMockFinanceiro(ctx) {
       const err = guardarSimulado("ver_relatorio"); if (err) return err;
       const per = String(periodo || "mes").trim();
       if (!["hoje", "semana", "mes", "ano", "todos"].includes(per)) return fail("INVALID_INPUT", "Período inválido (hoje, semana, mes, ano ou todos).");
-      const itens = vendasMock.filter((v) => v.status !== "Cancelada");
+      const itens = vendasMock.filter((v) => v.status !== "Cancelada"); // totais/KPIs sem canceladas
       return ok({
         periodo: per,
-        itens: itens.map((v) => ({ ...v, valor_total: dinheiro(v.valor_total), lucro: dinheiro(v.lucro), cancelavel: v.status === "Concluída" && Boolean(v.transacao_id) })),
+        itens: vendasMock.map((v) => ({ ...v, valor_total: dinheiro(v.valor_total), lucro: dinheiro(v.lucro), cancelavel: v.status === "Concluída" && Boolean(v.transacao_id) })),
         truncado: false,
         total_valor: dinheiro(itens.reduce((s, v) => s + v.valor_total, 0)),
         total_lucro: dinheiro(itens.reduce((s, v) => s + v.lucro, 0)),

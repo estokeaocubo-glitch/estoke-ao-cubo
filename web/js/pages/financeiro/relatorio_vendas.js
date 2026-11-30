@@ -80,7 +80,9 @@ export async function painelVendas(painel, ctx) {
               (v) =>
                 v.cancelavel
                   ? h("button", { class: "btn btn-danger", type: "button", dataset: { cancelar: String(v.id) }, "aria-label": `Cancelar venda ${v.id}`, onClick: () => cancelar(v, recarregar) }, "Cancelar")
-                  : "—",
+                  : v.status === "Cancelada" && v.transacao_id
+                    ? h("button", { class: "btn btn-sm", type: "button", dataset: { cancelada: String(v.id) }, "aria-label": `Venda ${v.id} já cancelada`, onClick: () => cancelar(v, recarregar) }, "Cancelada")
+                    : "—",
             ],
           ],
           d.itens,
