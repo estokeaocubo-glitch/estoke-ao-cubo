@@ -157,3 +157,29 @@ class FachadaCatalogoMixin:
     @requer_permissao("vender")
     def troca_registrar(self, dados: Any) -> Any:
         return self._est().troca_registrar(dados)
+
+    # -- insumos e fichas técnicas --
+    @safe_call
+    @requer_permissao("insumos")
+    def insumo_painel(self) -> Any:
+        return self._est().insumo_painel()
+
+    @safe_call
+    @requer_permissao("insumos")
+    def insumo_baixar(self, dados: Any) -> Any:
+        return self._est().insumo_baixar(dados)
+
+    @safe_call
+    @requer_permissao("insumos")
+    def insumo_ficha_itens(self, ficha_id: Any) -> Any:
+        return self._est().ficha_itens(ficha_id)
+
+    @safe_call
+    @requer_permissao("insumos")
+    def insumo_ficha_criar(self, dados: Any) -> Any:
+        return self._est().ficha_criar(dados)
+
+    @safe_call
+    @requer_permissao("insumos")
+    def insumo_ficha_remover(self, ficha_id: Any) -> Any:
+        return self._est().ficha_remover(ficha_id)

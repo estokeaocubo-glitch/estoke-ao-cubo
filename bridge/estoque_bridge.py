@@ -13,6 +13,12 @@ if TYPE_CHECKING:  # pragma: no cover
     from bridge import EstokeBridge
 
 
+def _dict_obrigatorio(valor: Any) -> dict:
+    if not isinstance(valor, dict):
+        raise ValueError("Parâmetro 'dados' inválido.")
+    return valor
+
+
 class EstoqueBridge:
     def __init__(self, root: "EstokeBridge") -> None:
         self._root = root
@@ -69,4 +75,37 @@ class EstoqueBridge:
             raise ValueError("Parâmetro 'dados' inválido.")
         res = TrocaService(self._root._db).registrar_da_loja(dados, loja)
         self._emitir("troca", "registrada")
+        return res
+
+    # --- insumos, fichas técnicas e produção (insumos_manager / producao_dialog) ---
+    def _producao(self):
+        from services.producao_service import ProducaoService
+
+        return ProducaoService(self._root._db)
+
+    def insumo_painel(self) -> dict:
+        _, loja = self._ctx()
+        return self._producao().painel_insumos(loja)
+
+    def insumo_baixar(self, dados: Any) -> dict:
+        _, loja = self._ctx()
+        d = _dict_obrigatorio(dados)
+        res = self._producao().baixar_insumo_da_loja(d.get("insumo_id"), d.get("quantidade"), d.get("motivo"), loja)
+        self._emitir("insumo", "baixa")
+        return res
+
+    def ficha_itens(self, ficha_id: Any) -> dict:
+        _, loja = self._ctx()
+        return self._producao().itens_da_ficha(ficha_id, loja)
+
+    def ficha_criar(self, dados: Any) -> dict:
+        _, loja = self._ctx()
+        res = self._producao().criar_ficha_da_loja(_dict_obrigatorio(dados), loja)
+        self._emitir("ficha", "criada")
+        return res
+
+    def ficha_remover(self, ficha_id: Any) -> dict:
+        _, loja = self._ctx()
+        res = self._producao().remover_ficha_da_loja(ficha_id, loja)
+        self._emitir("ficha", "removida")
         return res

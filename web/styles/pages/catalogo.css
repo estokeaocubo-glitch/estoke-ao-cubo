@@ -161,6 +161,14 @@
   gap: var(--sp-1);
 }
 
+.pg-catalogo-ficha-linha > select {
+  flex: 1 1 220px;
+}
+
+.pg-catalogo-ficha-qtd {
+  flex: 0 0 100px;
+}
+
 /* Modais da frente */
 .pg-catalogo-modal {
   max-height: calc(100vh - var(--sp-8));

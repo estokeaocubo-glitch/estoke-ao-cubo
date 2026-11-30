@@ -199,6 +199,35 @@ def _trocas(h, c, base, tema, shot_dir):
     _capturar(h, c, tema, shot_dir, "trocas")
 
 
+def _insumos(h, c, base, tema, shot_dir):
+    _montar(h, c, base, tema, "insumos_manager", "[data-insumo-id]")
+    _esperar_texto(h, c, "BAIXO")
+    _clicar(c, "[data-aba='baixa']")
+    h.wait_selector(c, "#pg-ins-baixar")
+    _clicar(c, "#pg-ins-baixar")
+    _esperar_texto(h, c, "Quantidade inválida.")
+    _definir(c, "#pg-ins-insumo", "202")
+    _definir(c, "#pg-ins-qtd", "2,5")
+    _clicar(c, "#pg-ins-baixar")
+    _esperar_texto(h, c, "Baixa de 2.5 de 'Açúcar' registrada.")
+    _esperar_texto(h, c, "-2,5 · Uso diário")
+    _clicar(c, "[data-aba='fichas']")
+    h.wait_selector(c, "[data-ficha-id='1']")
+    _clicar(c, "[data-ficha-id='1'] [data-acao='ver']")
+    _esperar_texto(h, c, "Fermento")
+    _clicar(c, ".pg-catalogo-modal button[aria-label='Fechar']")
+    _clicar(c, "#pg-ins-nova-ficha")
+    h.wait_selector(c, "#pg-ficha-salvar")
+    _clicar(c, "#pg-ficha-salvar")
+    _esperar_texto(h, c, "Nome da ficha é obrigatório.")
+    _definir(c, "#pg-ficha-nome", "Receita Bolo")
+    _definir(c, "#pg-ficha-rend", "5")
+    c.eval_js("(() => { const l = document.querySelector('.pg-catalogo-ficha-linha'); const q = l.querySelector('input'); q.value = '1'; q.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    _clicar(c, "#pg-ficha-salvar")
+    _esperar_texto(h, c, "Ficha 'Receita Bolo' criada!")
+    h.wait_text(c, "Receita Bolo")
+    _capturar(h, c, tema, shot_dir, "insumos")
+
 
 
 # @@TELAS@@
@@ -211,6 +240,7 @@ TELAS = (
     ("categorias", _categorias),
     ("fornecedores", _fornecedores),
     ("trocas", _trocas),
+    ("insumos", _insumos),
     # @@REGISTRO@@
 )
 

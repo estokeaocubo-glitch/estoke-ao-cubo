@@ -446,6 +446,54 @@ function secaoProducao(b) {
       mudou("troca", "registrada");
       return { mensagem: `${tipo === "troca" ? "Troca" : "Devolução"} registrada com sucesso!` };
     }),
+    insumo_painel: proteger("insumos", () => ({
+      insumos: [...insumos].sort((a, c) => a.nome.localeCompare(c.nome, "pt-BR")).map((i) => ({ ...i, baixo: i.quantidade <= i.estoque_minimo })),
+      baixas: baixas.map((x) => ({ ...x })),
+      fichas: fichas.map(fichaResumo),
+      produtos_finais: vendaveis().map((p) => ({ id: p.id, nome: p.nome })),
+    })),
+    insumo_baixar: proteger("insumos", (d) => {
+      exigirDict(d);
+      const ins = idValido(d.insumo_id) ? insumoPorId(d.insumo_id) : null;
+      if (!idValido(d.insumo_id)) throw new Error("Selecione um insumo.");
+      const q = num(d.quantidade);
+      if (!(q > 0) || q === Infinity) throw new Error("Quantidade inválida.");
+      if (!ins) throw new Error("Insumo não encontrado.");
+      if (q > ins.quantidade) throw new Error(`Estoque insuficiente. Disponível: ${ins.quantidade}`);
+      const motivo = txt(d.motivo) || "Uso diário";
+      ins.quantidade = Math.round((ins.quantidade - q) * 1000) / 1000;
+      baixas.unshift({ id: baixas.length + 1, data: hoje(), quantidade: q, motivo, insumo_nome: ins.nome, loja_id: 1 });
+      mudou("insumo", "baixa");
+      return { mensagem: `Baixa de ${q} de '${ins.nome}' registrada.` };
+    }),
+    insumo_ficha_itens: proteger("insumos", (id) => { const f = fichaPorId(id); return { ficha: { id: f.id, nome: f.nome, rendimento: f.rendimento }, itens: itensFicha(f) }; }),
+    insumo_ficha_criar: proteger("insumos", (d) => {
+      exigirDict(d);
+      const prod = idValido(d.produto_id) ? vendaveis().find((p) => p.id === Number(d.produto_id)) : null;
+      if (idValido(d.produto_id) && !prod) throw new Error("Produto não encontrado.");
+      if (!prod) throw new Error("Selecione o produto final.");
+      const nome = txt(d.nome);
+      if (!nome) throw new Error("Nome da ficha é obrigatório.");
+      const rend = Number(String(d.rendimento ?? "").trim());
+      if (!Number.isInteger(rend) || rend <= 0) throw new Error("Rendimento deve ser um número inteiro positivo.");
+      const itens = [];
+      for (const it of Array.isArray(d.itens) ? d.itens : []) {
+        if (!idValido(it?.insumo_id)) continue;
+        if (!insumoPorId(it.insumo_id)) throw new Error("Insumo não encontrado.");
+        const q = num(it.quantidade);
+        if (q > 0 && q !== Infinity) itens.push({ insumo_id: Number(it.insumo_id), quantidade: q });
+      }
+      if (!itens.length) throw new Error("Adicione ao menos um insumo à ficha.");
+      const id = Math.max(0, ...fichas.map((f) => f.id)) + 1;
+      fichas.push({ id, produto_id: prod.id, nome, rendimento: rend, itens });
+      mudou("ficha", "criada");
+      return { id, mensagem: `Ficha '${nome}' criada!` };
+    }),
+    insumo_ficha_remover: proteger("insumos", (id) => {
+      fichas.splice(fichas.indexOf(fichaPorId(id)), 1);
+      mudou("ficha", "removida");
+      return { mensagem: "Ficha técnica removida!" };
+    }),
   };
 }
 
