@@ -1,0 +1,134 @@
+# -*- coding: utf-8 -*-
+"""
+Smoke da Frente A (catálogo/estoque) no preview (web/dev/preview.html + mock-bridge).
+
+``rodar(port, shot_dir, h)`` é chamado por ``tools/harness_smoke.py --mode frentes`` (``h`` = o módulo do
+harness). Para cada tela: abre no preview, exercita a ação principal, exige console limpo e grava
+``pg_catalogo_<tela>_1366x768_<tema>.png`` em light e dark.
+
+Rotas: itens da sidebar existem no menu do mock (KITS, INVENTÁRIO, COMPRAS, ETIQUETAS) e abrem por
+``/m/<slug>``; o menu do mock não tem os demais botões, então essas telas são montadas pelo registro
+(``montarTela``), que é exatamente o caminho que o main.js usa em produção.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import time
+
+TEMAS = ("light", "dark")
+
+
+def _url(base: str, tema: str, rota: str) -> str:
+    return f"{base}?perfil=admin&theme={tema}&route={rota}&caixa=aberto&clean=1"
+
+
+def _definir(c, seletor: str, valor: str) -> None:
+    """Define o valor de um campo e dispara input/change/blur como o teclado faria."""
+    c.eval_js(
+        f"(() => {{ const el = document.querySelector({json.dumps(seletor)}); el.value = {json.dumps(valor)}; "
+        "el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); "
+        "el.dispatchEvent(new Event('blur')); })()"
+    )
+
+
+def _clicar(c, seletor: str) -> None:
+    c.eval_js(f"document.querySelector({json.dumps(seletor)}).click()")
+
+
+def _montar(h, c, base: str, tema: str, chave: str, seletor: str) -> None:
+    """Abre o shell no início e monta a tela registrada por `chave` (mesmo caminho do main.js)."""
+    h._navegar(c, _url(base, tema, "/inicio"), ".topbar .tb-btn")
+    time.sleep(0.3)
+    c.eval_js(
+        "(async () => { const r = await import('/js/telas/registro.js'); "
+        f"r.montarTela({json.dumps(chave)}, document.getElementById('content'), {{}}); return true; }})()"
+    )
+    h.wait_selector(c, seletor)
+
+
+def _capturar(h, c, tema: str, shot_dir: pathlib.Path, tela: str) -> None:
+    c.eval_js("const t = document.querySelector('#toasts'); if (t) t.innerHTML = '';")
+    h._fixar_tema_e_capturar(c, tema, shot_dir / f"pg_catalogo_{tela}_1366x768_{tema}.png", f"catalogo {tela}")
+
+
+def _sem_erros(c, rotulo: str) -> None:
+    assert c.console_errors == [], f"Erros no console ({rotulo}): {c.console_errors}"
+
+
+def _texto(c, seletor: str) -> str:
+    return c.eval_js(f"(document.querySelector({json.dumps(seletor)}) || {{}}).innerText || ''") or ""
+
+
+def _esperar_texto(h, c, texto: str) -> None:
+    h.wait_text(c, texto)
+
+
+# ---------------------------------------------------------------- telas
+def _adicionar(h, c, base, tema, shot_dir):
+    h._navegar(c, _url(base, tema, "/t/adicionar"), "#pg-add-nome")
+    h.wait_selector(c, "[data-prod-id]")
+    # produto existente: seleciona e repõe estoque
+    _clicar(c, "[data-prod-id='2']")
+    _definir(c, "#pg-add-qtd", "5")
+    _clicar(c, "#pg-add-estoque")
+    _esperar_texto(h, c, "Estoque atualizado: +5 em 'Tecido Malha 1m'.")
+    # produto novo: validação (nome vazio) e cadastro
+    _clicar(c, "#pg-add-confirmar")
+    _esperar_texto(h, c, "Nome é obrigatório")
+    _definir(c, "#pg-add-nome", "Bolsa de Lona")
+    _definir(c, "#pg-add-nqtd", "7")
+    _definir(c, "#pg-add-compra", "20,00")
+    _definir(c, "#pg-add-venda", "39,90")
+    h.wait_selector(c, "#pg-add-lucro:not(:empty)")
+    _clicar(c, "#pg-add-confirmar")
+    _esperar_texto(h, c, "Produto cadastrado com sucesso!")
+    _capturar(h, c, tema, shot_dir, "adicionar")
+
+
+def _lista(h, c, base, tema, shot_dir):
+    h._navegar(c, _url(base, tema, "/t/lista"), "[data-prod-id]")
+    _esperar_texto(h, c, "4 itens")
+    _definir(c, "#pg-lista-busca", "camiseta")
+    time.sleep(0.6)
+    _esperar_texto(h, c, "1 item")
+    _definir(c, "#pg-lista-busca", "")
+    time.sleep(0.6)
+    _clicar(c, "[data-prod-id='1'] [data-acao='editar']")
+    h.wait_selector(c, "#pg-ed-salvar")
+    _definir(c, "#pg-ed-qtd", "30")
+    _clicar(c, "#pg-ed-salvar")
+    _esperar_texto(h, c, "Produto atualizado!")
+    c.eval_js("document.querySelector(\"[data-aba='tarefa']\").click()")
+    h.wait_selector(c, "[data-tarefa-id]")
+    _clicar(c, "[data-tarefa-id='3'] [data-acao='remover']")
+    h.wait_selector(c, "[data-confirmar]")
+    _clicar(c, "[data-confirmar]")
+    _esperar_texto(h, c, "Item removido!")
+    _capturar(h, c, tema, shot_dir, "lista")
+
+
+# @@TELAS@@
+
+TELAS = (
+    ("adicionar", _adicionar),
+    ("lista", _lista),
+    # @@REGISTRO@@
+)
+
+
+def rodar(port: int, shot_dir: pathlib.Path, h) -> None:
+    base = f"http://127.0.0.1:{port}/dev/preview.html"
+    for nome, funcao in TELAS:
+        for tema in TEMAS:
+            p, wurl, _ = h.start_chrome(_url(base, tema, "/inicio"), 1366, 768)
+            c = h.CDPClient(wurl)
+            try:
+                c.call("Runtime.enable")
+                c.call("Page.enable")
+                c.call("Emulation.setDeviceMetricsOverride", {"width": 1366, "height": 768, "deviceScaleFactor": 1, "mobile": False})
+                funcao(h, c, base, tema, shot_dir)
+                _sem_erros(c, f"{nome} {tema}")
+            finally:
+                h.close_chrome(c, p)
+        print(f"SMOKE_CATALOGO_OK {nome}", flush=True)

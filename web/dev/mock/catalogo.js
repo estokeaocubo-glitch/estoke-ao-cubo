@@ -1,9 +1,253 @@
 // Mock da Frente A — catálogo/estoque (Marco 4; somente desenvolvimento, fora do build).
 // Só a frente dona edita este arquivo. Cada método espelha o contrato e as validações da ponte real
 // e devolve o envelope { ok, data, error } pelos helpers recebidos em `ctx`.
+// Organização: utilitários -> uma função `secao*` por tela (devolve os métodos dela) -> criarMockCatalogo.
+
+const MSG_NUMERICOS = "Verifique os campos numéricos.";
+
+// ---------------------------------------------------------------- utilitários de validação
+function textoDecimal(valor, campo, { permitirZero = true } = {}) {
+  if (typeof valor === "boolean" || (typeof valor === "number" && !Number.isInteger(valor))) {
+    throw new Error(`'${campo}' deve ser enviado como texto decimal, nunca float/booleano.`);
+  }
+  let bruto = String(valor ?? "").trim().replace("R$", "").trim();
+  if (bruto.includes(",")) bruto = bruto.replace(/\./g, "").replace(",", ".");
+  if (!bruto) {
+    if (permitirZero) return 0;
+    throw new Error(`Informe '${campo}'.`);
+  }
+  if (!/^-?\d+(\.\d+)?$/.test(bruto)) throw new Error(`Valor inválido para '${campo}'.`);
+  const n = Number(bruto);
+  if (permitirZero ? n < 0 : n <= 0) throw new Error(permitirZero ? `'${campo}' não pode ser negativo.` : `'${campo}' deve ser maior que zero.`);
+  return Math.round(n * 100) / 100;
+}
+
+function dinheiroNum(valor, campo) {
+  try {
+    return textoDecimal(valor, campo);
+  } catch {
+    throw new Error(MSG_NUMERICOS);
+  }
+}
+
+function inteiro(valor, minimo = 0) {
+  if (typeof valor === "boolean" || (typeof valor === "number" && !Number.isInteger(valor))) throw new Error(MSG_NUMERICOS);
+  const t = String(valor ?? "").trim();
+  if (!/^-?\d+$/.test(t) || Number(t) < minimo) throw new Error(MSG_NUMERICOS);
+  return Number(t);
+}
+
+const s2 = (n) => (Math.round(Number(n) * 100) / 100).toFixed(2);
+const txt = (v) => String(v ?? "").trim();
+const exigirDict = (v, nome = "dados") => {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw new Error(`Parâmetro '${nome}' inválido.`);
+  return v;
+};
+
+/** Helpers e dados compartilhados entre as seções (um "banco" em memória por carga da página). */
+function criarBase(ctx) {
+  const { ok, fail, guardarSimulado, emitMock } = ctx;
+  /** Executa `fn` sob a chave RBAC, convertendo Error em INVALID_INPUT como o safe_call da ponte real. */
+  const proteger = (chave, fn) => async (...args) => {
+    const bloqueio = guardarSimulado(chave);
+    if (bloqueio) return bloqueio;
+    try {
+      return ok(await fn(...args));
+    } catch (e) {
+      return fail(e.codigo || "INVALID_INPUT", e.message || "Entrada inválida.");
+    }
+  };
+  const mudou = (entidade, acao) => emitMock("catalogo_changed", { entidade, acao });
+  const categorias = ["Material", "Produto Pronto", "Insumo", "Outro"];
+  const subcats = { Material: { Malha: { tamanhos: ["P", "M", "G"], subsub: ["Lisa", "Estampada"] } } };
+  const produtos = [
+    { id: 1, nome: "Camiseta Básica", quantidade: 24, preco: 49.9, preco_compra: 22, categoria: "Produto Pronto", subcategoria: "", codigo_barras: "7891000100103", estoque_minimo: 5, imagem: "", lote_serie: "", tipo_produto: "produto", unidade_medida: "un", horas_trabalho: 0, valor_hora: 0, margem_lucro: 0.3 },
+    { id: 2, nome: "Tecido Malha 1m", quantidade: 3, preco: 18, preco_compra: 9, categoria: "Material", subcategoria: "Malha", codigo_barras: "", estoque_minimo: 5, imagem: "", lote_serie: "L-2026", tipo_produto: "produto", unidade_medida: "m", horas_trabalho: 0, valor_hora: 0, margem_lucro: 0.2 },
+    { id: 3, nome: "Linha Preta", quantidade: 0, preco: 4.5, preco_compra: 2, categoria: "Insumo", subcategoria: "", codigo_barras: "7891000200205", estoque_minimo: 10, imagem: "", lote_serie: "", tipo_produto: "insumo", unidade_medida: "un", horas_trabalho: 0, valor_hora: 0, margem_lucro: 0.2 },
+    { id: 4, nome: "Caneca Personalizada", quantidade: 12, preco: 35, preco_compra: 14, categoria: "Produto Pronto", subcategoria: "", codigo_barras: "7891000300307", estoque_minimo: 4, imagem: "", lote_serie: "", tipo_produto: "produto", unidade_medida: "un", horas_trabalho: 1, valor_hora: 20, margem_lucro: 0.3 },
+  ];
+  const achar = (id) => {
+    if (id === null || id === undefined || typeof id === "boolean") throw new Error("Selecione um produto.");
+    const p = produtos.find((x) => x.id === Number(id));
+    if (!p) throw new Error("Produto não encontrado.");
+    return p;
+  };
+  return { ctx, ok, fail, proteger, mudou, categorias, subcats, produtos, achar, estado: { proxProduto: 100, trial: false } };
+}
+
+// ---------------------------------------------------------------- ADICIONAR + LISTA
+function secaoProdutos(b) {
+  const { ctx, proteger, mudou, categorias, subcats, produtos, achar, estado } = b;
+  const nichoExtras = {
+    padaria_acougue: ["unidade", "tipo_produto"], artesanato: ["tipo_produto", "sob_encomenda"],
+    casa_construcao: ["unidade"], pet_shop_agro: ["unidade"], farmacia_suplementos: ["unidade"],
+    loja_roupa: ["tamanhos_pmgg", "variacoes"], moda_customizacao: ["tamanhos_pmgg", "variacoes"],
+  };
+  const tarefas = [
+    { id: 1, area_local: "Estoque", tarefa: "Repor Linha Preta (atual: 0, mín: 10)", prioridade: "Alta", status: "Pendente" },
+    { id: 2, area_local: "Loja", tarefa: "Organizar vitrine", prioridade: "Média", status: "Em Progresso" },
+    { id: 3, area_local: "Caixa", tarefa: "Conferir troco", prioridade: "Baixa", status: "Concluído" },
+  ];
+  const formatar = (p) => ({ ...p, preco: s2(p.preco), preco_compra: s2(p.preco_compra), valor_hora: s2(p.valor_hora) });
+
+  function listarProdutos(f) {
+    exigirDict(f, "filtros");
+    const cat = txt(f.categoria);
+    const sub = txt(f.subcategoria);
+    const termo = txt(f.busca).toLowerCase();
+    const itens = produtos
+      .filter((p) => (!cat || cat === "Todas" || p.categoria === cat) && (!sub || sub === "Todas" || p.subcategoria === sub) &&
+        (!termo || p.nome.toLowerCase().includes(termo) || p.codigo_barras.toLowerCase().includes(termo) || p.categoria.toLowerCase().includes(termo)))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    return { itens: itens.slice(0, Math.max(1, Math.min(Number(f.limite) || 500, 2000))).map(formatar), total: itens.length };
+  }
+
+  function criarProduto(dados) {
+    exigirDict(dados);
+    if (estado.trial && produtos.length >= 10) throw new Error("Limite do modo trial atingido (10 produtos). Ative a licença para cadastrar mais.");
+    const nome = txt(dados.nome);
+    if (!nome) throw new Error("Nome é obrigatório");
+    const categoria = txt(dados.categoria);
+    if (!categoria) throw new Error("Categoria é obrigatória.");
+    const quantidade = inteiro(dados.quantidade);
+    const preco = dinheiroNum(dados.preco_venda, "preco_venda");
+    const custo = dinheiroNum(dados.preco_compra, "preco_compra");
+    const minimo = dados.estoque_minimo === undefined || dados.estoque_minimo === "" ? 5 : inteiro(dados.estoque_minimo);
+    dinheiroNum(dados.horas_trabalho, "horas_trabalho");
+    dinheiroNum(dados.valor_hora, "valor_hora");
+    const variacoes = [];
+    for (const v of dados.variacoes || []) {
+      const tam = txt(v.tamanho);
+      const q = inteiro(v.quantidade || 0);
+      if (tam && q > 0) variacoes.push({ nome: `${nome} - ${v.tipo === "sapato" ? "Nº" : "Tam"} ${tam}`, q });
+    }
+    const base = { quantidade, preco, preco_compra: custo, categoria, subcategoria: txt(dados.subcategoria), codigo_barras: txt(dados.codigo_barras), estoque_minimo: minimo, imagem: "", lote_serie: txt(dados.lote_serie), tipo_produto: txt(dados.tipo_produto) || "produto", unidade_medida: txt(dados.unidade_medida) || "un", horas_trabalho: 0, valor_hora: 0, margem_lucro: 0.2 };
+    const id = estado.proxProduto++;
+    produtos.push({ id, nome, ...base });
+    for (const v of variacoes) produtos.push({ id: estado.proxProduto++, ...base, nome: v.nome, quantidade: v.q });
+    mudou("produto", "criado");
+    return { id, variacoes: variacoes.length, mensagem: "Produto cadastrado com sucesso!" };
+  }
+
+  function atualizarProduto(id, dados) {
+    const p = achar(id);
+    exigirDict(dados);
+    let nome; let quantidade; let preco; let custo;
+    try {
+      nome = txt(dados.nome);
+      if (!nome) throw new Error("x");
+      quantidade = inteiro(dados.quantidade);
+      preco = dinheiroNum(dados.preco_venda, "preco_venda");
+      custo = dinheiroNum(dados.preco_compra, "preco_compra");
+      dinheiroNum(dados.horas_trabalho, "horas_trabalho");
+      dinheiroNum(dados.valor_hora, "valor_hora");
+    } catch {
+      throw new Error("Valores inválidos.");
+    }
+    Object.assign(p, { nome, quantidade, preco, preco_compra: custo, categoria: txt(dados.categoria) || p.categoria, codigo_barras: txt(dados.codigo_barras), lote_serie: txt(dados.lote_serie) });
+    mudou("produto", "atualizado");
+    return { mensagem: "Produto atualizado!" };
+  }
+
+  function calcularMargem(custo, preco, quantidade = 0) {
+    const c = textoDecimal(custo, "custo");
+    const p = textoDecimal(preco, "preco");
+    if (c <= 0) return p > 0 ? { texto: `Lucro unitário: R$ ${p.toFixed(2)} (sem custo informado)`, sem_custo: true } : { texto: "", sem_custo: true };
+    const q = inteiro(quantidade || 0);
+    const lucro = Math.round((p - c) * 100) / 100;
+    const margem = p > 0 ? ((p - c) / p) * 100 : 0;
+    return { texto: `Lucro unit: R$ ${lucro.toFixed(2)} (${margem.toFixed(1)}%)  |  Total estoque: R$ ${(lucro * q).toFixed(2)}`, sem_custo: false, lucro: lucro.toFixed(2), margem_pct: margem.toFixed(1), markup_pct: (((p - c) / c) * 100).toFixed(1) };
+  }
+
+  function sugerirPreco(d) {
+    exigirDict(d);
+    try {
+      const custo = textoDecimal(d.custo_material, "custo");
+      const horas = textoDecimal(d.horas_trabalho, "horas");
+      const vh = textoDecimal(d.valor_hora, "valor_hora");
+      const margem = Number(String(d.margem_pct || "30").replace(",", ".")) / 100;
+      const risco = Number(String(d.risco_pct || "0").replace(",", ".")) / 100;
+      if (!Number.isFinite(margem) || !Number.isFinite(risco)) throw new Error("x");
+      const base = custo + horas * vh;
+      return { preco_sugerido: s2((base * (1 + risco)) / Math.max(0.01, 1 - margem)), detalhes: `Custo base: R$ ${s2(base)}\nRisco: ${(risco * 100).toFixed(0)}%\nMargem: ${(margem * 100).toFixed(0)}%` };
+    } catch {
+      throw new Error("Verifique se todos os campos numéricos estão preenchidos corretamente.");
+    }
+  }
+
+  function filtrarTarefas(f) {
+    exigirDict(f, "filtros");
+    const st = txt(f.status);
+    const termo = txt(f.busca).toLowerCase();
+    const ordem = { Alta: 1, Média: 2, Baixa: 3 };
+    const itens = tarefas
+      .filter((t) => (!st || st === "Todos" || t.status === st) && (!termo || t.tarefa.toLowerCase().includes(termo) || t.area_local.toLowerCase().includes(termo)))
+      .sort((a, c) => (ordem[a.prioridade] || 4) - (ordem[c.prioridade] || 4) || a.id - c.id);
+    return { itens: itens.map((t) => ({ ...t })), total: itens.length };
+  }
+
+  const tarefaPorId = (id) => {
+    const t = tarefas.find((x) => x.id === Number(id));
+    if (!t) throw new Error("Tarefa não encontrada.");
+    return t;
+  };
+
+  return {
+    produto_opcoes_cadastro: proteger("adicionar", () => ({
+      nicho: ctx.previewCfg.nicho, categorias: [...categorias], unidades: ["un", "kg", "g", "L", "ml", "m", "cx", "pct"], tipos_produto: ["produto", "insumo"],
+      campos_extras: [...(nichoExtras[ctx.previewCfg.nicho] || [])], estoque_minimo_padrao: 5,
+    })),
+    produto_subcategorias: proteger("adicionar", (cat) => ({ subcategorias: Object.keys(subcats[txt(cat)] || {}) })),
+    produto_sub_opcoes: proteger("adicionar", (cat, sub) => {
+      const s = (subcats[txt(cat)] || {})[txt(sub)];
+      return { tamanhos: s ? [...s.tamanhos] : [], sub_subcategorias: s ? [...s.subsub] : [] };
+    }),
+    produto_buscar: proteger("adicionar", (f) => listarProdutos(f || {})),
+    produto_criar: proteger("adicionar", (dados) => criarProduto(dados)),
+    produto_adicionar_estoque: proteger("adicionar", (id, qtd) => {
+      const p = achar(id);
+      let q;
+      try { q = inteiro(qtd, 1); } catch { throw new Error("Informe uma quantidade válida maior que zero."); }
+      p.quantidade += q;
+      mudou("produto", "estoque");
+      return { mensagem: `Estoque atualizado: +${q} em '${p.nome}'.`, quantidade: p.quantidade };
+    }),
+    produto_calcular_margem: proteger("adicionar", (c, p, q) => calcularMargem(c, p, q)),
+    produto_sugerir_preco: proteger("adicionar", (d) => sugerirPreco(d)),
+    produto_listar: proteger("editar", (f) => listarProdutos(f || {})),
+    produto_atualizar: proteger("editar", (id, dados) => atualizarProduto(id, dados)),
+    produto_remover: proteger("remover", (id) => {
+      produtos.splice(produtos.indexOf(achar(id)), 1);
+      mudou("produto", "removido");
+      return { mensagem: "Item removido!" };
+    }),
+    tarefa_listar: proteger("editar", (f) => filtrarTarefas(f || {})),
+    tarefa_atualizar: proteger("editar", (id, d) => {
+      const t = tarefaPorId(id);
+      exigirDict(d);
+      const prioridade = txt(d.prioridade) || "Média";
+      const status = txt(d.status) || "Pendente";
+      if (!txt(d.area_local) || !txt(d.tarefa)) throw new Error("Preencha Área e Tarefa.");
+      if (!["Baixa", "Média", "Alta"].includes(prioridade) || !["Pendente", "Em Progresso", "Concluído"].includes(status)) throw new Error("Prioridade ou status inválido.");
+      Object.assign(t, { area_local: txt(d.area_local), tarefa: txt(d.tarefa), prioridade, status });
+      mudou("tarefa", "atualizada");
+      return { mensagem: "Tarefa atualizada!" };
+    }),
+    tarefa_remover: proteger("remover", (id) => {
+      tarefas.splice(tarefas.indexOf(tarefaPorId(id)), 1);
+      mudou("tarefa", "removida");
+      return { mensagem: "Item removido!" };
+    }),
+  };
+}
+
+// @@SECOES@@
 
 /** @param {{ ok: Function, fail: Function, previewCfg: object, emitMock: Function, guardarSimulado: Function }} ctx */
 export function criarMockCatalogo(ctx) {
-  void ctx;
-  return {};
+  const base = criarBase(ctx);
+  return {
+    ...secaoProdutos(base),
+    // @@SPREADS@@
+  };
 }
