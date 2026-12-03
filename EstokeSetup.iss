@@ -69,6 +69,9 @@ Name: "firewallrule"; Description: "Liberar porta 5050 TCP no Firewall do Window
 ; Pacote completo --onedir gerado pelo PyInstaller
 Source: "{#MyDistSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; Visual C++ 2013 Redistributable x64 (exigido por pyzbar/libzbar — msvcr120.dll)
+Source: "build_assets\vcredist_2013_x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
+
 ; Visual C++ 2015-2022 Redistributable x64 (>= 14.44 para Python 3.14 MSVC v1944)
 Source: "build_assets\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
@@ -83,6 +86,9 @@ Name: "{group}\Desinstalar Estoke Ao Cubo"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Estoke Ao Cubo"; Filename: "{app}\{#MyExeName}"; Tasks: desktopicon
 
 [Run]
+; Instala VC++ 2013 Redistributable x64 silenciosamente se ausente (exigido por pyzbar/libzbar)
+Filename: "{tmp}\vcredist_2013_x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Instalando Microsoft Visual C++ 2013 Redistributable (x64)..."; Check: NeedsVC2013 and FileExists(ExpandConstant('{tmp}\vcredist_2013_x64.exe')); Flags: waituntilterminated
+
 ; Instala VC++ Redistributable x64 silenciosamente se ausente ou < 14.44
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Instalando Microsoft Visual C++ Redistributable (x64)..."; Check: NeedsVCRedist and FileExists(ExpandConstant('{tmp}\vc_redist.x64.exe')); Flags: waituntilterminated
 
@@ -134,6 +140,19 @@ begin
     MsgBox('O Microsoft Edge WebView2 Runtime nao foi encontrado neste computador.' + #13#10 +
            'Ele sera instalado agora e precisa de conexao com a internet.', mbInformation, MB_OK);
 end;
+// Verifica se o VC++ 2013 x64 está instalado (exigido por pyzbar/libzbar — msvcr120.dll)
+function NeedsVC2013(): Boolean;
+var
+  Installed: Cardinal;
+begin
+  Result := True;
+  if RegQueryDWordValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\VisualStudio\12.0\VC\Runtimes\x64', 'Installed', Installed) then
+  begin
+    if Installed = 1 then
+      Result := False;
+  end;
+end;
+
 function NeedsVCRedist(): Boolean;
 var
   Installed, Major, Minor: Cardinal;

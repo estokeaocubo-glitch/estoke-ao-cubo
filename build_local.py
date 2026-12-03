@@ -226,6 +226,49 @@ def audit_dist_bundle(bundle_dir: Path, exe_name: str) -> list[str]:
     return encontrados
 
 
+def audit_dll_runtimes(bundle_dir: Path, project_dir: Path, strict: bool = False) -> dict:
+    """
+    Audita imports de runtime C/C++ nas DLLs empacotadas usando tools/auditar_dlls.py.
+    Em modo strict (--release), aborta se algum redistribuível exigido estiver ausente.
+    Retorna o dicionário de runtimes detectados.
+    """
+    print("\n" + "=" * 64)
+    print(" 3b. Auditando imports de runtime C/C++ nas DLLs...")
+    print("=" * 64)
+    internal = bundle_dir / "_internal"
+    build_assets = project_dir / "build_assets"
+
+    # Importa a função de auditoria do script em tools/
+    tools_dir = project_dir / "tools"
+    if str(tools_dir) not in sys.path:
+        sys.path.insert(0, str(tools_dir))
+    from auditar_dlls import auditar_dlls as _auditar, verificar_redists
+
+    deps = _auditar(internal)
+    if not deps:
+        print("  [OK] Nenhum import de runtime C/C++ conhecido detectado.")
+        return {}
+
+    for rt, dlls in sorted(deps.items()):
+        print(f"  [{rt}] ({len(dlls)} DLLs):")
+        for d in dlls[:5]:  # Mostra até 5 para não poluir
+            print(f"    - {d}")
+        if len(dlls) > 5:
+            print(f"    ... e mais {len(dlls) - 5}")
+
+    faltantes = verificar_redists(deps, build_assets)
+    if faltantes:
+        msg = f"Redistribuíveis ausentes em {build_assets}: {', '.join(faltantes)}"
+        if strict:
+            raise RuntimeError(f"[RELEASE] {msg}. Build abortado.")
+        else:
+            print(f"  [AVISO] {msg}")
+    else:
+        print(f"  [OK] Todos os redistribuíveis necessários encontrados em {build_assets}")
+
+    return deps
+
+
 def run_isolated_smoke_test(bundle_dir: Path, exe_name: str) -> dict:
     """
     Copia o diretório gerado para uma pasta temporária 100% fora do repositório
@@ -399,6 +442,9 @@ def main() -> None:
         clean_build_and_dist(project_dir, work_dir, dist_tmp_dir)
         bundle_dir = run_pyinstaller(project_dir, work_dir, dist_tmp_dir, args.edition)
         audit_dist_bundle(bundle_dir, exe_name)
+        # Auditoria de imports de runtime C/C++ (Item B da F8c)
+        # Em modo release (futuro), strict=True abortará se faltar redistribuível
+        audit_dll_runtimes(bundle_dir, project_dir, strict=False)
         run_isolated_smoke_test(bundle_dir, exe_name)
         installer = run_inno_setup(project_dir, args.edition, args.version, source_bundle_dir=bundle_dir)
         manifest_path = generate_release_manifest(project_dir, args.version)
