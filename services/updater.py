@@ -32,6 +32,7 @@ logger = logging.getLogger("EstokeAoCubo.updater")
 
 APP_VERSION = "5.0.0"
 DEFAULT_UPDATE_MANIFEST_URL = "https://estoke-updates.pages.dev/version.json"
+DEFAULT_BETA_MANIFEST_URL = "https://estoke-updates.pages.dev/beta/version.json"
 # Chave pública que valida o version.json do auto-update (par gerado no hotfix v4.6.1;
 # a privada fica fora do repositório).
 DEFAULT_ED25519_PUBLIC_KEY_B64 = "D1csAKUbmtRR6bIvsVqW9wu0cJyPVduZJRN/vrOHkUo="
@@ -438,12 +439,21 @@ def check_for_updates(
     cfg = app_config.load_config()
     lic = get_license_status(cfg, public_key=public_key)
     edition = lic["edition"]
-    url = (
-        manifest_url
-        or os.environ.get("ESTOKE_UPDATE_URL")
-        or str(cfg.get("update_manifest_url") or "").strip()
-        or DEFAULT_UPDATE_MANIFEST_URL
-    )
+    # Canal de update: "estavel" (padrão) ou "beta" (Item C da F8c)
+    canal = str(cfg.get("canal_update") or "estavel").strip().lower()
+    if canal not in ("estavel", "beta"):
+        canal = "estavel"
+    # URL do manifesto: parâmetro explícito > env > config > default por canal
+    if manifest_url:
+        url = manifest_url
+    elif os.environ.get("ESTOKE_UPDATE_URL"):
+        url = os.environ.get("ESTOKE_UPDATE_URL")
+    elif str(cfg.get("update_manifest_url") or "").strip():
+        url = str(cfg.get("update_manifest_url")).strip()
+    elif canal == "beta":
+        url = DEFAULT_BETA_MANIFEST_URL
+    else:
+        url = DEFAULT_UPDATE_MANIFEST_URL
 
     try:
         manifest_raw = fetcher(url) if callable(fetcher) else fetch_manifest(url)

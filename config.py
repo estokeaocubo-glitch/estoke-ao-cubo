@@ -22,7 +22,9 @@ default_config = {
         "type": "windows",
         "interface": "file",
         "settings": {}
-    }
+    },
+    # Canal de update: "estavel" (padrão) ou "beta" — Item C da F8c
+    "canal_update": "estavel",
 }
 
 

@@ -31,6 +31,14 @@ restrita, e fecha o isolamento por loja. Detalhes por campo em `docs/MUDANCAS_MA
 - Instalador verifica o WebView2 Runtime e o instala se faltar.
 - Versão 5.0.0 em `services/updater.py`, `crash_handler.py`, `build_local.py`, `version_info.txt`, `EstokeSetup.iss`.
 
+**F8c (release estrita, VC++ correto, canal beta)**
+- Build distingue `--mode release` (exige todos os insumos) de `--mode dev` (padrão; marca instalador como
+  "DEV - NAO DISTRIBUIR" e permite insumos ausentes).
+- Auditoria de DLLs (`tools/auditar_dlls.py`) mapeia imports de runtime C/C++; pyzbar exige VC++ 2013
+  (`msvcr120.dll`), agora instalado silenciosamente pelo ISS quando ausente.
+- Canal de update: `canal_update` no `config.json` (`"estavel"` padrão ou `"beta"`); clientes estáveis nunca
+  veem manifestos beta e vice-versa. A 5.0.0 será publicada SÓ no canal beta inicialmente.
+
 ## Pendências antes de publicar
 
 1. **Bootstrapper do WebView2 (pendência do Brian).** Os instaladores de teste foram gerados sem ele, porque
