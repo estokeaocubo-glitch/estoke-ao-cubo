@@ -318,9 +318,10 @@ def run_isolated_smoke_test(bundle_dir: Path, exe_name: str) -> dict:
         shutil.rmtree(smoke_root, ignore_errors=True)
 
 
-def run_inno_setup(project_dir: Path, edition: str, version: str, source_bundle_dir: Path | None = None) -> Path:
+def run_inno_setup(project_dir: Path, edition: str, version: str, source_bundle_dir: Path | None = None, dev_mode: bool = False) -> Path:
+    modo_label = "DEV" if dev_mode else "RELEASE"
     print("\n" + "=" * 64)
-    print(f" 5. Gerando instalador Inno Setup 6 ({edition.upper()} v{version})...")
+    print(f" 5. Gerando instalador Inno Setup ({modo_label}, {edition.upper()} v{version})...")
     print("=" * 64)
     iscc = find_iscc()
     cmd = [
@@ -328,6 +329,8 @@ def run_inno_setup(project_dir: Path, edition: str, version: str, source_bundle_
         f"/DMyAppVersion={version}",
         f"/DMyAppEdition={edition}",
     ]
+    if dev_mode:
+        cmd.append("/DDevBuild=1")
     if source_bundle_dir is not None:
         cmd.append(f"/DMyDistSource={source_bundle_dir}")
     cmd.append("EstokeSetup.iss")
@@ -422,18 +425,67 @@ def generate_release_manifest(project_dir: Path, version: str) -> Path:
     return manifest_path
 
 
+def validate_release_inputs(project_dir: Path) -> list[str]:
+    """
+    Valida que todos os insumos obrigatórios para build --release existem.
+    Retorna lista de insumos faltantes (vazia = tudo OK).
+    """
+    faltantes = []
+    # WebView2 bootstrapper
+    webview2 = project_dir / "redist" / "MicrosoftEdgeWebview2Setup.exe"
+    if not webview2.exists():
+        faltantes.append(f"WebView2 bootstrapper: {webview2}")
+    # VC++ 2013 x64
+    vc2013 = project_dir / "build_assets" / "vcredist_2013_x64.exe"
+    if not vc2013.exists():
+        faltantes.append(f"VC++ 2013 x64: {vc2013}")
+    # VC++ 2015-22 x64
+    vc2015 = project_dir / "build_assets" / "vc_redist.x64.exe"
+    if not vc2015.exists():
+        faltantes.append(f"VC++ 2015-22 x64: {vc2015}")
+    # dist_package (documentação e termos)
+    dist_pkg = project_dir / "dist_package"
+    if not dist_pkg.is_dir():
+        faltantes.append(f"Pasta dist_package/: {dist_pkg}")
+    else:
+        # Verifica arquivos críticos dentro de dist_package
+        for nome in ("TERMOS_DE_USO.txt", "GUIA_DO_USUARIO.txt"):
+            if not (dist_pkg / nome).exists():
+                faltantes.append(f"Arquivo dist_package/{nome}")
+    return faltantes
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pipeline único de build Windows Estoke Ao Cubo (--onedir + Inno Setup).")
     parser.add_argument("--edition", choices=["full", "trial"], default="full", help="Edição do build (full ou trial)")
     parser.add_argument("--version", default=APP_VERSION, help="Versão semântica do instalador")
     parser.add_argument("--skip-tests", action="store_true", help="Pula execução de pytest pré-build")
+    parser.add_argument(
+        "--mode",
+        choices=["release", "dev"],
+        default="dev",
+        help="Modo de build: 'release' exige todos os insumos; 'dev' permite insumos ausentes e marca instalador como não-distribuível",
+    )
     args = parser.parse_args()
 
     project_dir = Path(__file__).resolve().parent
+    is_release = args.mode == "release"
     temp_root = Path(tempfile.gettempdir())
     work_dir = temp_root / "EstokeAoCubo_build_work"
     dist_tmp_dir = temp_root / "EstokeAoCubo_dist_tmp"
     exe_name = "EstokeAoCubo_Trial.exe" if args.edition == "trial" else "EstokeAoCubo.exe"
+
+    # Validação estrita de insumos em modo release (Item A da F8c)
+    if is_release:
+        faltantes = validate_release_inputs(project_dir)
+        if faltantes:
+            print("\n[ERRO] Build --release abortado. Insumos faltantes:")
+            for f in faltantes:
+                print(f"  - {f}")
+            sys.exit(1)
+        print("[+] Modo RELEASE: todos os insumos validados.")
+    else:
+        print("[+] Modo DEV: insumos opcionais, instalador marcado como não-distribuível.")
 
     try:
         verify_vc_redist(project_dir)
@@ -443,10 +495,14 @@ def main() -> None:
         bundle_dir = run_pyinstaller(project_dir, work_dir, dist_tmp_dir, args.edition)
         audit_dist_bundle(bundle_dir, exe_name)
         # Auditoria de imports de runtime C/C++ (Item B da F8c)
-        # Em modo release (futuro), strict=True abortará se faltar redistribuível
-        audit_dll_runtimes(bundle_dir, project_dir, strict=False)
+        # Em modo release, strict=True aborta se faltar redistribuível
+        audit_dll_runtimes(bundle_dir, project_dir, strict=is_release)
         run_isolated_smoke_test(bundle_dir, exe_name)
-        installer = run_inno_setup(project_dir, args.edition, args.version, source_bundle_dir=bundle_dir)
+        installer = run_inno_setup(
+            project_dir, args.edition, args.version,
+            source_bundle_dir=bundle_dir,
+            dev_mode=not is_release,
+        )
         manifest_path = generate_release_manifest(project_dir, args.version)
 
         print("\n" + "=" * 64)

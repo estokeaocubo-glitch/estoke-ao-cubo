@@ -11,16 +11,22 @@
   #define MyAppEdition "full"
 #endif
 
+#ifdef DevBuild
+  #define MyDevSuffix " DEV - NAO DISTRIBUIR"
+#else
+  #define MyDevSuffix ""
+#endif
+
 #if MyAppEdition == "trial"
-  #define MyAppName "Estoke Ao Cubo (Trial)"
+  #define MyAppName "Estoke Ao Cubo (Trial)" + MyDevSuffix
   #define MyDistFolder "EstokeAoCubo_Trial"
   #define MyExeName "EstokeAoCubo_Trial.exe"
-  #define MyOutputBaseFilename "EstokeAoCubo_Trial_Setup_v" + MyAppVersion
+  #define MyOutputBaseFilename "EstokeAoCubo_Trial_Setup_v" + MyAppVersion + MyDevSuffix
 #else
-  #define MyAppName "Estoke Ao Cubo"
+  #define MyAppName "Estoke Ao Cubo" + MyDevSuffix
   #define MyDistFolder "EstokeAoCubo"
   #define MyExeName "EstokeAoCubo.exe"
-  #define MyOutputBaseFilename "EstokeAoCubo_Setup_v" + MyAppVersion
+  #define MyOutputBaseFilename "EstokeAoCubo_Setup_v" + MyAppVersion + MyDevSuffix
 #endif
 
 #ifndef MyDistSource
@@ -57,6 +63,11 @@ VersionInfoDescription=Estoke Ao Cubo - Sistema de Gestao Comercial e PDV
 VersionInfoCopyright=Copyright (C) 2026 Estoke Ao Cubo
 VersionInfoProductName=Estoke Ao Cubo
 VersionInfoProductVersion={#MyAppVersion}
+
+#ifdef DevBuild
+[Messages]
+brazilianportuguese.WelcomeLabel2=ATENÇÃO: ESTA É UMA VERSÃO DE DESENVOLVIMENTO.%n%nNÃO DISTRIBUIR PARA CLIENTES.%n%nEste instalador foi gerado em modo DEV e não passou pela validação completa de release. Use apenas para testes internos.
+#endif
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
