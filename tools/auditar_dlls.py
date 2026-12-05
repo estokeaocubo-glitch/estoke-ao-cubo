@@ -40,7 +40,9 @@ RUNTIME_MAP = {
 
 # Arquivos de redistribuível esperados em build_assets/
 REDIST_FILES = {
-    "vc2013": "vcredist_2013_x64.exe",
+    # F8c-r: vc2013 agora é app-local (DLLs copiadas para {app});
+    # verificar_redists checa msvcr120.dll e msvcp120.dll em vez do instalador
+    "vc2013": ["msvcr120.dll", "msvcp120.dll"],
     "vc2015_22": "vc_redist.x64.exe",
 }
 
@@ -87,12 +89,22 @@ def auditar_dlls(pasta_dist: Path) -> dict[str, list[str]]:
 
 
 def verificar_redists(runtime_deps: dict[str, list[str]], build_assets: Path) -> list[str]:
-    """Retorna lista de runtimes exigidos cujo redistribuível está ausente."""
+    """Retorna lista de runtimes exigidos cujo redistribuível/DLL está ausente.
+    F8c-r: suporta valores como string (instalador) ou lista de strings (DLLs app-local).
+    """
     faltantes = []
     for rt in runtime_deps:
-        arquivo = REDIST_FILES.get(rt)
-        if arquivo and not (build_assets / arquivo).exists():
-            faltantes.append(f"{rt} ({arquivo})")
+        alvo = REDIST_FILES.get(rt)
+        if alvo is None:
+            continue
+        # F8c-r: vc2013 agora é lista de DLLs app-local; outros são string (instalador)
+        if isinstance(alvo, list):
+            for dll_name in alvo:
+                if not (build_assets / dll_name).exists():
+                    faltantes.append(f"{rt} ({dll_name})")
+        else:
+            if not (build_assets / alvo).exists():
+                faltantes.append(f"{rt} ({alvo})")
     return faltantes
 
 
