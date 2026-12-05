@@ -204,3 +204,12 @@ logs/
 Obsidian_Vault/.obsidian/workspace.json
 config.json
 .data_key
+
+# F8c-r: binários de terceiros nunca entram no git
+build_assets/*.exe
+build_assets/*.msi
+build_assets/*.dll
+redist/*.exe
+redist/*.msi
+redist/*.dll
+*.msi
