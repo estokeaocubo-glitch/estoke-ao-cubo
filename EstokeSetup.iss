@@ -85,8 +85,10 @@ Source: "{#MyDistSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdi
  #define InsumosDir "C:\dev\EstokeAoCubo-builds\insumos"
 #endif
 
-; Visual C++ 2013 Redistributable x64 (exigido por pyzbar/libzbar — msvcr120.dll)
-Source: "{#InsumosDir}\vcredist_2013_x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
+; F8c-r: VC++ 2013 app-local (msvcr120.dll e msvcp120.dll empacotadas dentro do app)
+; Substitui o instalador do redistribuível; exigido por pyzbar/libzbar
+Source: "{#InsumosDir}\msvcr120.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#InsumosDir}\msvcp120.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 ; Visual C++ 2015-2022 Redistributable x64 (>= 14.44 para Python 3.14 MSVC v1944)
 Source: "{#InsumosDir}\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
@@ -102,8 +104,7 @@ Name: "{group}\Desinstalar Estoke Ao Cubo"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Estoke Ao Cubo"; Filename: "{app}\{#MyExeName}"; Tasks: desktopicon
 
 [Run]
-; Instala VC++ 2013 Redistributable x64 silenciosamente se ausente (exigido por pyzbar/libzbar)
-Filename: "{tmp}\vcredist_2013_x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Instalando Microsoft Visual C++ 2013 Redistributable (x64)..."; Check: NeedsVC2013 and FileExists(ExpandConstant('{tmp}\vcredist_2013_x64.exe')); Flags: waituntilterminated
+; F8c-r: VC++ 2013 agora é app-local (DLLs copiadas para {app}); instalador removido.
 
 ; Instala VC++ Redistributable x64 silenciosamente se ausente ou < 14.44
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Instalando Microsoft Visual C++ Redistributable (x64)..."; Check: NeedsVCRedist and FileExists(ExpandConstant('{tmp}\vc_redist.x64.exe')); Flags: waituntilterminated
