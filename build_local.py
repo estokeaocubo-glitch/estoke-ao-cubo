@@ -25,6 +25,16 @@ from pathlib import Path
 
 APP_VERSION = "5.0.0"
 
+# F8c-r: insumos externos ao repo (binários de terceiros nunca entram no git).
+# Caminho configurável via ESTOKE_INSUMOS_DIR; default: C:\dev\EstokeAoCubo-builds\insumos
+DEFAULT_INSUMOS_DIR = r"C:\dev\EstokeAoCubo-builds\insumos"
+
+
+def get_insumos_dir() -> Path:
+    """Retorna o diretório de insumos externos (configurável via env var)."""
+    return Path(os.environ.get("ESTOKE_INSUMOS_DIR", DEFAULT_INSUMOS_DIR))
+
+
 ISCC_CANDIDATES = [
     os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Inno Setup 6", "ISCC.exe"),
     r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
@@ -64,12 +74,13 @@ def _get_file_version_tuple(filepath: Path) -> tuple[int, int, int, int] | None:
 
 
 def verify_vc_redist(project_dir: Path) -> Path:
-    """Garante que build_assets/vc_redist.x64.exe existe e possui FileVersion >= 14.44."""
-    vc_path = project_dir / "build_assets" / "vc_redist.x64.exe"
+    """Garante que vc_redist.x64.exe existe (insumos externos) e possui FileVersion >= 14.44."""
+    insumos = get_insumos_dir()
+    vc_path = insumos / "vc_redist.x64.exe"
     if not vc_path.exists():
         raise FileNotFoundError(
             f"vc_redist.x64.exe não encontrado em {vc_path}. "
-            "Baixe de https://aka.ms/vs/17/release/vc_redist.x64.exe e salve em build_assets/."
+            f"Baixe de https://aka.ms/vs/17/release/vc_redist.x64.exe e salve em {insumos}/."
         )
     ver = _get_file_version_tuple(vc_path)
     if ver is None:
@@ -236,7 +247,7 @@ def audit_dll_runtimes(bundle_dir: Path, project_dir: Path, strict: bool = False
     print(" 3b. Auditando imports de runtime C/C++ nas DLLs...")
     print("=" * 64)
     internal = bundle_dir / "_internal"
-    build_assets = project_dir / "build_assets"
+    insumos = get_insumos_dir()
 
     # Importa a função de auditoria do script em tools/
     tools_dir = project_dir / "tools"
@@ -256,15 +267,15 @@ def audit_dll_runtimes(bundle_dir: Path, project_dir: Path, strict: bool = False
         if len(dlls) > 5:
             print(f"    ... e mais {len(dlls) - 5}")
 
-    faltantes = verificar_redists(deps, build_assets)
+    faltantes = verificar_redists(deps, insumos)
     if faltantes:
-        msg = f"Redistribuíveis ausentes em {build_assets}: {', '.join(faltantes)}"
+        msg = f"Redistribuíveis ausentes em {insumos}: {', '.join(faltantes)}"
         if strict:
             raise RuntimeError(f"[RELEASE] {msg}. Build abortado.")
         else:
             print(f"  [AVISO] {msg}")
     else:
-        print(f"  [OK] Todos os redistribuíveis necessários encontrados em {build_assets}")
+        print(f"  [OK] Todos os redistribuíveis necessários encontrados em {insumos}")
 
     return deps
 
@@ -331,6 +342,9 @@ def run_inno_setup(project_dir: Path, edition: str, version: str, source_bundle_
     ]
     if dev_mode:
         cmd.append("/DDevBuild=1")
+    # F8c-r: repassa caminho externo de insumos ao ISS
+    insumos = get_insumos_dir()
+    cmd.append(f"/DInsumosDir={insumos}")
     if source_bundle_dir is not None:
         cmd.append(f"/DMyDistSource={source_bundle_dir}")
     cmd.append("EstokeSetup.iss")
@@ -431,16 +445,17 @@ def validate_release_inputs(project_dir: Path) -> list[str]:
     Retorna lista de insumos faltantes (vazia = tudo OK).
     """
     faltantes = []
+    insumos = get_insumos_dir()
     # WebView2 bootstrapper
-    webview2 = project_dir / "redist" / "MicrosoftEdgeWebview2Setup.exe"
+    webview2 = insumos / "MicrosoftEdgeWebview2Setup.exe"
     if not webview2.exists():
         faltantes.append(f"WebView2 bootstrapper: {webview2}")
     # VC++ 2013 x64
-    vc2013 = project_dir / "build_assets" / "vcredist_2013_x64.exe"
+    vc2013 = insumos / "vcredist_2013_x64.exe"
     if not vc2013.exists():
         faltantes.append(f"VC++ 2013 x64: {vc2013}")
     # VC++ 2015-22 x64
-    vc2015 = project_dir / "build_assets" / "vc_redist.x64.exe"
+    vc2015 = insumos / "vc_redist.x64.exe"
     if not vc2015.exists():
         faltantes.append(f"VC++ 2015-22 x64: {vc2015}")
     # dist_package (documentação e termos)

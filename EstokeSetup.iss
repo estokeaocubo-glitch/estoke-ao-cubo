@@ -80,15 +80,20 @@ Name: "firewallrule"; Description: "Liberar porta 5050 TCP no Firewall do Window
 ; Pacote completo --onedir gerado pelo PyInstaller
 Source: "{#MyDistSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; F8c-r: insumos externos ao repo (caminho configurável via /DInsumosDir)
+#ifndef InsumosDir
+ #define InsumosDir "C:\dev\EstokeAoCubo-builds\insumos"
+#endif
+
 ; Visual C++ 2013 Redistributable x64 (exigido por pyzbar/libzbar — msvcr120.dll)
-Source: "build_assets\vcredist_2013_x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
+Source: "{#InsumosDir}\vcredist_2013_x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 ; Visual C++ 2015-2022 Redistributable x64 (>= 14.44 para Python 3.14 MSVC v1944)
-Source: "build_assets\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
+Source: "{#InsumosDir}\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
-; Bootstrapper evergreen do WebView2 Runtime: colocar em redist\ antes de compilar
+; Bootstrapper evergreen do WebView2 Runtime
 ; (link oficial: https://go.microsoft.com/fwlink/p/?LinkId=2124703). Sem o arquivo, o instalador sai sem ele.
-Source: "redist\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
+Source: "{#InsumosDir}\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\Estoke Ao Cubo"; Filename: "{app}\{#MyExeName}"; IconFilename: "{app}\{#MyExeName}"
