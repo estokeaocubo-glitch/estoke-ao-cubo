@@ -35,9 +35,23 @@ restrita, e fecha o isolamento por loja. Detalhes por campo em `docs/MUDANCAS_MA
 - Build distingue `--mode release` (exige todos os insumos) de `--mode dev` (padrão; marca instalador como
   "DEV - NAO DISTRIBUIR" e permite insumos ausentes).
 - Auditoria de DLLs (`tools/auditar_dlls.py`) mapeia imports de runtime C/C++; pyzbar exige VC++ 2013
-  (`msvcr120.dll`), agora instalado silenciosamente pelo ISS quando ausente.
+  (`msvcr120.dll`), agora empacotado como app-local (DLLs copiadas para `{app}` pelo ISS).
 - Canal de update: `canal_update` no `config.json` (`"estavel"` padrão ou `"beta"`); clientes estáveis nunca
   veem manifestos beta e vice-versa. A 5.0.0 será publicada SÓ no canal beta inicialmente.
+
+**F8c-r (fechamento: binários fora do git, insumos externos, VC++ app-local)**
+- Binários de terceiros removidos do git; `.gitignore` bloqueia `*.exe`, `*.msi`, `*.dll` em `build_assets/` e `redist/`.
+- Insumos movidos para `C:\dev\EstokeAoCubo-builds\insumos\` (fora do repo); caminho configurável via `ESTOKE_INSUMOS_DIR`.
+- VC++ 2013 agora é app-local: `msvcr120.dll` e `msvcp120.dll` copiadas para `{app}`; função `NeedsVC2013()` removida do ISS.
+
+### Tabela de insumos ativos (F8c-r)
+
+| Arquivo | Origem | SHA-256 | Assinatura Authenticode |
+|---|---|---|---|
+| `MicrosoftEdgeWebview2Setup.exe` | `C:/dev/insumos_build/` | `10fd2720374297d03886c70bb3ef26dcdf985d55b30ef885da05233037fa0375` | Valid, CN=Microsoft Corporation |
+| `vc_redist.x64.exe` | `C:/dev/insumos_build/` | `cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b` | Valid, CN=Microsoft Corporation |
+| `msvcr120.dll` | `C:\Windows\System32` | `753ac30c30aae62415cc225e3d057b8b6254afe280696e0a43f1a7c3132632a6` | Valid, CN=Microsoft Corporation |
+| `msvcp120.dll` | `C:\Windows\System32` | `3b92e964404e3f94531e7d7c4c7419561d9eca6accd98dc3979c9e3596db444c` | Valid, CN=Microsoft Corporation |
 
 ## Pendências antes de publicar
 
