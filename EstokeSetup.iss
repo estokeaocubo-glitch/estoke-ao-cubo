@@ -157,18 +157,7 @@ begin
     MsgBox('O Microsoft Edge WebView2 Runtime nao foi encontrado neste computador.' + #13#10 +
            'Ele sera instalado agora e precisa de conexao com a internet.', mbInformation, MB_OK);
 end;
-// Verifica se o VC++ 2013 x64 está instalado (exigido por pyzbar/libzbar — msvcr120.dll)
-function NeedsVC2013(): Boolean;
-var
-  Installed: Cardinal;
-begin
-  Result := True;
-  if RegQueryDWordValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\VisualStudio\12.0\VC\Runtimes\x64', 'Installed', Installed) then
-  begin
-    if Installed = 1 then
-      Result := False;
-  end;
-end;
+// F8c-r: NeedsVC2013 removida — VC++ 2013 agora é app-local (msvcr120.dll e msvcp120.dll copiadas para {app})
 
 function NeedsVCRedist(): Boolean;
 var

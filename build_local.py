@@ -439,25 +439,30 @@ def generate_release_manifest(project_dir: Path, version: str) -> Path:
     return manifest_path
 
 
-def validate_release_inputs(project_dir: Path) -> list[str]:
+def validate_release_inputs(project_dir: Path, insumos_dir: Path | None = None) -> list[str]:
     """
     Valida que todos os insumos obrigatórios para build --release existem.
     Retorna lista de insumos faltantes (vazia = tudo OK).
+    F8c-r: exige DLLs app-local do VC++ 2013 (msvcr120.dll, msvcp120.dll)
+    em vez do instalador do redistribuível.
     """
     faltantes = []
-    insumos = get_insumos_dir()
+    insumos = insumos_dir or get_insumos_dir()
     # WebView2 bootstrapper
     webview2 = insumos / "MicrosoftEdgeWebview2Setup.exe"
     if not webview2.exists():
         faltantes.append(f"WebView2 bootstrapper: {webview2}")
-    # VC++ 2013 x64
-    vc2013 = insumos / "vcredist_2013_x64.exe"
-    if not vc2013.exists():
-        faltantes.append(f"VC++ 2013 x64: {vc2013}")
-    # VC++ 2015-22 x64
+    # VC++ 2015-22 x64 (instalador silencioso via ISS)
     vc2015 = insumos / "vc_redist.x64.exe"
     if not vc2015.exists():
         faltantes.append(f"VC++ 2015-22 x64: {vc2015}")
+    # VC++ 2013 app-local (DLLs copiadas para {app})
+    msvcr120 = insumos / "msvcr120.dll"
+    if not msvcr120.exists():
+        faltantes.append(f"VC++ 2013 app-local msvcr120.dll: {msvcr120}")
+    msvcp120 = insumos / "msvcp120.dll"
+    if not msvcp120.exists():
+        faltantes.append(f"VC++ 2013 app-local msvcp120.dll: {msvcp120}")
     # dist_package (documentação e termos)
     dist_pkg = project_dir / "dist_package"
     if not dist_pkg.is_dir():
